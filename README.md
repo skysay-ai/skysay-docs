@@ -172,6 +172,7 @@ Before merging, run what the build and the reviewers rely on:
 ```bash
 npm ci && npm run build
 python3 -m unittest discover -s tests
+python3 -m unittest discover -s release_log_tests   # the release-log rule
 python3 scripts/scan_secrets.py
 python3 scripts/generate_openapi_reference.py --check   # the page matches api/openapi.json
 ```
@@ -239,7 +240,8 @@ A feature pull request does not edit `content/docs/changelog.mdx`. It puts its
 proposed entry in the pull request description under the heading
 `Release log entry`, in the same `###` heading and bullet format, without the
 date heading; the release agent copies it into the release-log pull request at
-release. CI (`tests/test_release_log_scope.py`) refuses a pull request that
+release. CI (the "Release log rule" check,
+`release_log_tests/test_release_log_scope.py`) refuses a pull request that
 changes the release log together with any file other than `release-state.json`
 and the generated API reference (`api/openapi.json`,
 `api/customer-api-coverage.json`, `content/docs/api-reference.mdx`).
