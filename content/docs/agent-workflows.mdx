@@ -438,24 +438,26 @@ where callers go instead and how to fix it:
 | `tool_missing` | The AI agent has no tool with the step's name. |
 | `tool_not_write` | The tool exists, but it only looks things up; an Action needs a tool set up as an action that changes something. |
 | `integration_action_unavailable` | The Integration action saved on the AI agent no longer matches an action of its integration in this project (it was removed, renamed or moved). |
-| `transfer_number_missing` | The step transfers the caller, and the AI agent's Transfer to a human tool has no phone number. |
+| `transfer_number_missing` | The step transfers the caller, and the AI agent's Transfer to a human tool has no destination set. |
 | `transfer_number_invalid` | The Transfer to a human tool's phone number can't be dialled. Enter it in international format, starting with `+` and the country code. |
+| `transfer_destination_invalid` | The Transfer to a human tool carries both a phone number and a phone server, or an incomplete or invalid phone-server destination. Choose the destination again on the AI agent. |
 
 On a call such a step takes its `on_error` route. In the Receptionist starter,
-for example, a caller who asks for a person on an agent with no transfer number
-goes to the step's error route instead of being connected.
+for example, a caller who asks for a person on an agent with no transfer
+destination goes to the step's error route instead of being connected.
 
 The warning never blocks publishing. It appears in the draft's validation (the
 editor's **Validation** view and the publish panel, and `validation.warnings`
 over the API) and in the publish response's `warnings`. Unlike other warnings it
 is never acknowledged: you don't send it in `acknowledged_warning_codes`, and
 the editor's publish panel lists each step without asking you to tick it. Health that can change after publishing, such as a
-calendar or integration that is switched off later, is not part of this
-warning; the step's `on_error` route handles it on the call.
+calendar or integration that is switched off later, or a phone server that stops
+being verified, is not part of this warning; the step's `on_error` route handles
+it on the call.
 
 **Removing a tool a published workflow uses.** Saving the agent's tools with
 `PATCH /v1/agents/{id}` or `PATCH /v1/agents/{id}/voice-stack` still succeeds
-when it takes away a tool, or clears a transfer number, that a step of the
+when it takes away a tool, or clears a transfer destination, that a step of the
 published workflow needs. The response then carries `workflow_warnings`: one
 entry per step this save left unable to run, with the agent, the workflow and
 its published `version`, the step and the reason, in the same shape as the
@@ -1080,9 +1082,10 @@ short line in the call's language: “I'll connect you to *name*. Shall I go
 ahead?” The name comes from the step's own name: a step called “Transfer to
 reception” says “I'll connect you to reception”. If the step's name does not
 name a person, team or place, the agent says “someone from our team”. The
-read-back never says the destination number or the caller's own number. A
-later explicit yes permits one dial attempt; a no or changed request does not.
-The workspace's outbound policy and the tool's destination restrictions still apply.
+read-back never says the destination number, the extension, or the caller's own
+number. A later explicit yes permits one dial attempt; a no or changed request
+does not. The workspace's outbound policy and the tool's destination
+restrictions still apply.
 
 After the dial is accepted, the workflow waits for its actual outcome. An
 answered call connects the caller and person, ending the workflow with status
@@ -1096,16 +1099,18 @@ Say** step before it ("One moment, I'll put you through.") if the caller should
 hear one after the yes. While the person's phone rings the caller hears it
 ringing: silence for about the first five seconds, then a ring every five
 seconds, until the person answers or the ring time ends. The workflow says
-nothing over the ringing. A call with a person on it dials from your number the caller reached
-(inbound) or the number the call was placed from (outbound). Transfer Actions
-run on Standard and GPT-Live workflows alike.
+nothing over the ringing. A hand-over to a phone number dials from your number
+the caller reached (inbound) or the number the call was placed from (outbound);
+a hand-over to a phone server dials the tested extension through the phone
+server's own connection, showing the phone server's Skysay number. Transfer
+Actions run on Standard and GPT-Live workflows alike.
 
 The run's trace records how the step went: `tool_status` `success` when the
 person answered, otherwise `error` with a `policy_reason` such as
 `transfer:busy`, `transfer:no_answer`, `transfer:rejected`, `transfer:failed`
 or `transfer:caller_hangup`, or `write_not_configured` when the AI agent has no
 Transfer to a human tool. The workflow warns about a missing tool or transfer
-number before you publish; see [A step this AI agent can't run](#a-step-this-ai-agent-cant-run).
+destination before you publish; see [A step this AI agent can't run](#a-step-this-ai-agent-cant-run).
 
 A browser **Talk** test has no phone number on the line and cannot dial a
 person. **Chat** and scripted simulations use recorded-only outcomes after

@@ -277,6 +277,7 @@
                 "sms.received",
                 "sms.sent",
                 "campaign.launched",
+                "campaign.wave_queued",
                 "campaign.contact.completed",
                 "campaign.completed",
                 "sms.delivery_updated"
@@ -332,6 +333,7 @@
                 "sms.received",
                 "sms.sent",
                 "campaign.launched",
+                "campaign.wave_queued",
                 "campaign.contact.completed",
                 "campaign.completed",
                 "sms.delivery_updated"
@@ -2312,13 +2314,32 @@
         "type": "object"
       },
       "BuiltinAgentTool": {
-        "description": "A built-in tool the AI agent can invoke during a call. `phone_number` is conditionally required: see its own description.",
+        "description": "A built-in tool the AI agent can invoke during a call. For `transfer_to_human`, set exactly one destination: either `phone_number` (full E.164, e.g. `+12025550100`) or `phone_server_id` plus `extension` (3 to 20 ASCII digits, leading zeroes kept, e.g. `0204`) on a verified phone server whose extension passed a test call at its current revision; the phone system sees the server's Skysay number.",
+        "examples": [
+          {
+            "name": "transfer_to_human",
+            "phone_number": "+12025550100",
+            "type": "builtin"
+          },
+          {
+            "extension": "0204",
+            "name": "transfer_to_human",
+            "phone_server_id": "psrv_example",
+            "type": "builtin"
+          }
+        ],
         "properties": {
           "connection_id": {
             "description": "Required for calendar builtins: one active, owner-configured calendar connection in the AI agent's organization/project. The model cannot select it.",
             "type": "string"
           },
           "country": {
+            "description": "Optional country hint for a `phone_number` transfer destination; ignored when transferring to a phone server.",
+            "type": "string"
+          },
+          "extension": {
+            "description": "Extension to ring on `phone_server_id` for `transfer_to_human` (3 to 20 ASCII digits; leading zeroes are kept, for example `0204`). Must be one of the server's `tested_extensions` from a passing test call at its current revision.",
+            "pattern": "^[0-9]{3,20}$",
             "type": "string"
           },
           "name": {
@@ -2335,7 +2356,11 @@
             "type": "string"
           },
           "phone_number": {
-            "description": "Destination for `transfer_to_human`, and required when that tool is enabled. Must be full E.164 including the leading `+` and country code (for example `+12025550100`); a blank, partial, or non-dialable number is rejected when the agent is created or updated, rather than failing mid-call. Ignored by `end_call` and `send_sms`.",
+            "description": "Phone-number destination for `transfer_to_human`, mutually exclusive with `phone_server_id` and `extension` (set exactly one). Must be full E.164 including the leading `+` and country code (for example `+12025550100`); a blank, partial, or non-dialable number is rejected when the agent is created or updated, rather than failing mid-call. Ignored by `end_call` and `send_sms`.",
+            "type": "string"
+          },
+          "phone_server_id": {
+            "description": "Phone-server destination for `transfer_to_human`, paired with `extension` and mutually exclusive with `phone_number` (set exactly one). Must name a verified phone server in the agent's workspace and project (or with no project); the phone system sees the server's Skysay number.",
             "type": "string"
           },
           "ref": {
@@ -4429,6 +4454,15 @@
           "agent_id": {
             "type": "string"
           },
+          "audience_mode": {
+            "default": "whole_list",
+            "description": "Manual waves prepare an empty run and wait for an explicit wave approval. Choose the mode before launch.",
+            "enum": [
+              "whole_list",
+              "manual_waves"
+            ],
+            "type": "string"
+          },
           "calling_windows": {
             "additionalProperties": {
               "items": {
@@ -4554,6 +4588,15 @@
         "description": "Any subset of the campaign settings; which ones are accepted depends on the campaign status (see editable_fields on the campaign). `contacts` uploads a replacement audience: the list is created inside the same locked transaction and becomes contact_list_id, so a status that locks the audience answers 409 before any list exists.",
         "properties": {
           "agent_id": {
+            "type": "string"
+          },
+          "audience_mode": {
+            "default": "whole_list",
+            "description": "Manual waves prepare an empty run and wait for an explicit wave approval. Choose the mode before launch.",
+            "enum": [
+              "whole_list",
+              "manual_waves"
+            ],
             "type": "string"
           },
           "calling_windows": {
@@ -12568,6 +12611,28 @@
                       "string",
                       "null"
                     ]
+                  },
+                  "earlier_messages": {
+                    "description": "Optional: your own earlier messages in this run, oldest first, each with the run's runtime_state.turn_count when you sent it (prior_turn). With the run's own record of what the agent said, they are the recent conversation this turn's decision is judged with, as on a call, so a reply that points back (\"As I just told you.\") can be understood. The agent's lines always come from the run, never from this list. A malformed entry is ignored; send an empty list when there are none. Without the field (or with null) the turn is judged without any earlier turns, as before. Nothing is stored.",
+                    "items": {
+                      "properties": {
+                        "prior_turn": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "text": {
+                          "maxLength": 2000,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "prior_turn",
+                        "text"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 3,
+                    "type": "array"
                   }
                 },
                 "type": "object"
@@ -15690,7 +15755,7 @@
         ]
       },
       "post": {
-        "description": "One agent, one to ten caller-id numbers, one contact list, a purpose, a consent basis (existing_customer or explicit_consent), local calling windows (per contact timezone or one fixed zone), a per-disposition retry policy or preset (sales, collections, single_attempt), campaign concurrency within the workspace's concurrent-call limit (the plan's allowance unless Skysay set a different limit for the workspace; `reserved_concurrency` at most one less), a call-back budget (`max_callbacks`, 0 to 10, default 2: how many call-backs one contact may be granted; a request beyond it finishes the contact with `skip_reason` `callback_limit_reached`), follow-up context (`followup_context`, `none` or `summary`, default `none`: whether a retry or call-back is given the summary of the previous conversation with the contact), follow-up transcript (`followup_transcript`, boolean, default `false`, free-form AI agents only: whether a retry or call-back is given the previous conversation's transcript, at most 4,000 characters), and an optional schedule. A campaign is locked at launch; duplicate it to change anything. The purpose is a free-form label shown on the campaign and recorded on each of its calls; no purpose is refused.",
+        "description": "One agent, one to ten caller-id numbers, one contact list, a purpose, a consent basis (existing_customer or explicit_consent), local calling windows (per contact timezone or one fixed zone), a per-disposition retry policy or preset (sales, collections, single_attempt), campaign concurrency within the workspace's concurrent-call limit (the plan's allowance unless Skysay set a different limit for the workspace; `reserved_concurrency` at most one less), a call-back budget (`max_callbacks`, 0 to 10, default 2: how many call-backs one contact may be granted; a request beyond it finishes the contact with `skip_reason` `callback_limit_reached`), follow-up context (`followup_context`, `none` or `summary`, default `none`: whether a retry or call-back is given the summary of the previous conversation with the contact), follow-up transcript (`followup_transcript`, boolean, default `false`, free-form AI agents only: whether a retry or call-back is given the previous conversation's transcript, at most 4,000 characters), and an optional schedule. Choose whole list or manual waves. The audience mode is locked at launch. The purpose is a free-form label shown on the campaign and recorded on each of its calls; no purpose is refused.",
         "operationId": "createCampaign",
         "requestBody": {
           "content": {
@@ -15849,6 +15914,15 @@
             "in": "path",
             "name": "campaign_id",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by a wave on this campaign run.",
+            "in": "query",
+            "name": "wave_id",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -16088,6 +16162,15 @@
             }
           },
           {
+            "description": "Filter by a wave on this campaign run.",
+            "in": "query",
+            "name": "wave_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "One contact status. Not combined with group.",
             "in": "query",
             "name": "status",
@@ -16261,6 +16344,15 @@
             "in": "path",
             "name": "campaign_id",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by a wave on this campaign run.",
+            "in": "query",
+            "name": "wave_id",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -16593,6 +16685,688 @@
         ],
         "x-required-scopes": [
           "calls:write"
+        ]
+      }
+    },
+    "/v1/campaigns/{campaign_id}/waves": {
+      "get": {
+        "description": "A bounded page in descending wave order, with progress, effective AI configurations and audience counts.",
+        "operationId": "listCampaignWaves",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "campaign_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 25,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "maximum": 100000,
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Waves, audience counts and pagination"
+          }
+        },
+        "summary": "List waves for the latest manual-wave campaign run",
+        "tags": [
+          "Campaigns"
+        ],
+        "x-required-scopes": [
+          "calls:read"
+        ]
+      },
+      "post": {
+        "description": "Queue up to size eligible contacts, approve current AI settings, close remaining attempts while paused, or finish an idle campaign. Replay with the same request ID and body returns the original receipt, including after preview expiry. Changed audience or settings require a fresh preview. Queuing follows the campaign's calling hours, consent, suppression and capacity rules.",
+        "operationId": "confirmCampaignWave",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "campaign_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "action": {
+                    "default": "queue",
+                    "enum": [
+                      "queue",
+                      "reapprove",
+                      "close",
+                      "finish"
+                    ],
+                    "type": "string"
+                  },
+                  "preview_token": {
+                    "maxLength": 100,
+                    "type": "string"
+                  },
+                  "request_id": {
+                    "pattern": "^[A-Za-z0-9_-]{16,96}$",
+                    "type": "string"
+                  },
+                  "size": {
+                    "default": 100,
+                    "maximum": 1000,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "preview_token",
+                  "request_id"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Immutable command receipt. Queue returns wave_id, ordinal and queued, with the existing run_id."
+          },
+          "409": {
+            "description": "Preview, campaign state or request ID conflict"
+          }
+        },
+        "summary": "Confirm a previewed wave action",
+        "tags": [
+          "Campaigns"
+        ],
+        "x-required-scopes": [
+          "calls:write"
+        ]
+      }
+    },
+    "/v1/campaigns/{campaign_id}/waves/preview": {
+      "get": {
+        "description": "Pure read. Previews the exact next eligible contacts, in import order, and their effective agent and workflow configurations. Shows up to five examples. Preview tokens are short-lived and bound to the campaign run, action and size.",
+        "operationId": "previewCampaignWave",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "campaign_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "action",
+            "schema": {
+              "default": "queue",
+              "enum": [
+                "queue",
+                "reapprove",
+                "close",
+                "finish"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Preview, eligible count, examples and preview_token"
+          },
+          "409": {
+            "description": "Campaign state does not allow this action"
+          }
+        },
+        "summary": "Preview a wave action",
+        "tags": [
+          "Campaigns"
+        ],
+        "x-required-scopes": [
+          "calls:read"
+        ]
+      }
+    },
+    "/v1/close/actions/contacts": {
+      "post": {
+        "description": "Use an existing administrator-connected Close CRM organization. Never invent contact, lead or phone IDs. List contacts (25 per page, newest first) before selecting an exact phone. start_close_call places one billed Skysay AI call only with the user's explicit authorization; reuse request_key after uncertain results. Finished calls are logged to Close with their true status, AI summary and authenticated Skysay recording/transcript link. log_close_call exports an existing finished inbound or outbound call whose phone matches the selected contact. This sends call information to Close. An unconfirmed delivery may already exist remotely and is never automatically replayed. No SMS synchronization or Close dialer replacement.",
+        "operationId": "listCloseContacts",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "lead_id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "offset": {
+                    "default": 0,
+                    "maximum": 15000,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "project_id": {
+                    "description": "The workspace project the Close account is connected to.",
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "project_id"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": {
+                            "maxLength": 128,
+                            "minLength": 1,
+                            "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                            "type": "string"
+                          },
+                          "lead_id": {
+                            "maxLength": 128,
+                            "minLength": 1,
+                            "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                            "type": "string"
+                          },
+                          "name": {
+                            "maxLength": 200,
+                            "type": "string"
+                          },
+                          "phones": {
+                            "items": {
+                              "maxLength": 16,
+                              "pattern": "^\\+[1-9][0-9]{6,14}$",
+                              "type": "string"
+                            },
+                            "maxItems": 100,
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "lead_id",
+                          "name",
+                          "phones"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 25,
+                      "type": "array"
+                    },
+                    "pagination": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "has_more": {
+                          "type": "boolean"
+                        },
+                        "limit": {
+                          "const": 25,
+                          "type": "integer"
+                        },
+                        "next_offset": {
+                          "maximum": 15025,
+                          "minimum": 0,
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "returned": {
+                          "maximum": 25,
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "has_more",
+                        "next_offset",
+                        "returned",
+                        "limit"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "pagination"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bounded Close contact page or original Skysay call and delivery state"
+          },
+          "400": {
+            "description": "Invalid action or contact changed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing scope or explicit call authorization"
+          },
+          "404": {
+            "description": "Bound account or call not found"
+          },
+          "409": {
+            "description": "Installation changed, request-key conflict or refresh in progress"
+          }
+        },
+        "summary": "List close contacts",
+        "tags": [
+          "Integrations"
+        ],
+        "x-required-scopes": [
+          "agents:write"
+        ]
+      }
+    },
+    "/v1/close/actions/log": {
+      "post": {
+        "description": "Use an existing administrator-connected Close CRM organization. Never invent contact, lead or phone IDs. List contacts (25 per page, newest first) before selecting an exact phone. start_close_call places one billed Skysay AI call only with the user's explicit authorization; reuse request_key after uncertain results. Finished calls are logged to Close with their true status, AI summary and authenticated Skysay recording/transcript link. log_close_call exports an existing finished inbound or outbound call whose phone matches the selected contact. This sends call information to Close. An unconfirmed delivery may already exist remotely and is never automatically replayed. No SMS synchronization or Close dialer replacement.",
+        "operationId": "logCloseCall",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "call_id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "contact_id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "lead_id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "project_id": {
+                    "description": "The workspace project the Close account is connected to.",
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "project_id",
+                  "contact_id",
+                  "lead_id",
+                  "call_id"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "activity_id": {
+                      "maxLength": 128,
+                      "type": "string"
+                    },
+                    "call_id": {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                      "type": "string"
+                    },
+                    "delivery_status": {
+                      "enum": [
+                        "waiting",
+                        "queued",
+                        "submitting",
+                        "delivered",
+                        "failed",
+                        "unconfirmed",
+                        "cancelled"
+                      ],
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "call_id",
+                    "status",
+                    "delivery_status",
+                    "activity_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bounded Close contact page or original Skysay call and delivery state"
+          },
+          "400": {
+            "description": "Invalid action or contact changed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing scope or explicit call authorization"
+          },
+          "404": {
+            "description": "Bound account or call not found"
+          },
+          "409": {
+            "description": "Installation changed, request-key conflict or refresh in progress"
+          }
+        },
+        "summary": "Log close call",
+        "tags": [
+          "Integrations"
+        ],
+        "x-required-scopes": [
+          "agents:write",
+          "calls:write",
+          "recordings:read"
+        ]
+      }
+    },
+    "/v1/close/actions/outcome": {
+      "post": {
+        "description": "Use an existing administrator-connected Close CRM organization. Never invent contact, lead or phone IDs. List contacts (25 per page, newest first) before selecting an exact phone. start_close_call places one billed Skysay AI call only with the user's explicit authorization; reuse request_key after uncertain results. Finished calls are logged to Close with their true status, AI summary and authenticated Skysay recording/transcript link. log_close_call exports an existing finished inbound or outbound call whose phone matches the selected contact. This sends call information to Close. An unconfirmed delivery may already exist remotely and is never automatically replayed. No SMS synchronization or Close dialer replacement.",
+        "operationId": "getCloseCallOutcome",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "call_id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "project_id": {
+                    "description": "The workspace project the Close account is connected to.",
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "project_id",
+                  "call_id"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "activity_id": {
+                      "maxLength": 128,
+                      "type": "string"
+                    },
+                    "call_id": {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                      "type": "string"
+                    },
+                    "delivery_status": {
+                      "enum": [
+                        "waiting",
+                        "queued",
+                        "submitting",
+                        "delivered",
+                        "failed",
+                        "unconfirmed",
+                        "cancelled"
+                      ],
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "call_id",
+                    "status",
+                    "delivery_status",
+                    "activity_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bounded Close contact page or original Skysay call and delivery state"
+          },
+          "400": {
+            "description": "Invalid action or contact changed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing scope or explicit call authorization"
+          },
+          "404": {
+            "description": "Bound account or call not found"
+          },
+          "409": {
+            "description": "Installation changed, request-key conflict or refresh in progress"
+          }
+        },
+        "summary": "Get close call outcome",
+        "tags": [
+          "Integrations"
+        ],
+        "x-required-scopes": [
+          "calls:read"
+        ]
+      }
+    },
+    "/v1/close/actions/start": {
+      "post": {
+        "description": "Use an existing administrator-connected Close CRM organization. Never invent contact, lead or phone IDs. List contacts (25 per page, newest first) before selecting an exact phone. start_close_call places one billed Skysay AI call only with the user's explicit authorization; reuse request_key after uncertain results. Finished calls are logged to Close with their true status, AI summary and authenticated Skysay recording/transcript link. log_close_call exports an existing finished inbound or outbound call whose phone matches the selected contact. This sends call information to Close. An unconfirmed delivery may already exist remotely and is never automatically replayed. No SMS synchronization or Close dialer replacement.",
+        "operationId": "startCloseCall",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "authorized": {
+                    "const": true,
+                    "type": "boolean"
+                  },
+                  "contact_id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "lead_id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "phone": {
+                    "maxLength": 16,
+                    "pattern": "^\\+[1-9][0-9]{6,14}$",
+                    "type": "string"
+                  },
+                  "project_id": {
+                    "description": "The workspace project the Close account is connected to.",
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "request_key": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "project_id",
+                  "contact_id",
+                  "lead_id",
+                  "phone",
+                  "request_key",
+                  "authorized"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "activity_id": {
+                      "maxLength": 128,
+                      "type": "string"
+                    },
+                    "call_id": {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                      "type": "string"
+                    },
+                    "delivery_status": {
+                      "enum": [
+                        "waiting",
+                        "queued",
+                        "submitting",
+                        "delivered",
+                        "failed",
+                        "unconfirmed",
+                        "cancelled"
+                      ],
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "call_id",
+                    "status",
+                    "delivery_status",
+                    "activity_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bounded Close contact page or original Skysay call and delivery state"
+          },
+          "400": {
+            "description": "Invalid action or contact changed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing scope or explicit call authorization"
+          },
+          "404": {
+            "description": "Bound account or call not found"
+          },
+          "409": {
+            "description": "Installation changed, request-key conflict or refresh in progress"
+          }
+        },
+        "summary": "Start close call",
+        "tags": [
+          "Integrations"
+        ],
+        "x-required-scopes": [
+          "agents:write",
+          "calls:write",
+          "recordings:read"
         ]
       }
     },
@@ -20166,7 +20940,7 @@
     },
     "/v1/phone-servers": {
       "get": {
-        "description": "One bounded page, newest first, as an object: the items under `phone_servers` and `pagination`. Follow `pagination.next_cursor` while `pagination.has_more` is true; a walk returns every row that exists for the whole walk exactly once. A project page includes the organization's servers that belong to no project.",
+        "description": "One bounded page, newest first, as an object: the items under `phone_servers` and `pagination`. Follow `pagination.next_cursor` while `pagination.has_more` is true; a walk returns every row that exists for the whole walk exactly once. A project page includes the organization's servers that belong to no project. Each server carries `tested_extensions` (sorted extensions that passed a test call at the server's current revision; empty unless verified now) and `tested_extensions_limit` (20).",
         "operationId": "listPhoneServers",
         "parameters": [
           {
@@ -20270,6 +21044,7 @@
     },
     "/v1/phone-servers/{phone_server_id}": {
       "get": {
+        "description": "Returns one phone server in the workspace, including `tested_extensions` (sorted; empty unless verified now) and `tested_extensions_limit` (20).",
         "operationId": "getPhoneServer",
         "parameters": [
           {
@@ -20326,7 +21101,7 @@
     },
     "/v1/phone-servers/{phone_server_id}/test-calls": {
       "post": {
-        "description": "Skysay calls the extension on your phone system through the server's trunk, presenting the server's Skysay number. When answered, Skysay speaks a six-digit code twice in the chosen language (default en) and hangs up; the code is never returned here. The person who answered passes the code on to enter with POST /v1/phone-servers/{phone_server_id}/test-calls/{test_call_id}/code within 5 minutes, with at most 3 wrong tries. Status moves from calling to awaiting_code (with tries_left and code_expires_at), then verified, failed (with its reason) or expired. Verified means the call reached that phone system and the person who answered passed the code on; it does not make the number rule send_to_my_phone_server usable (that stays locked). Allow calls from the server's allow_calls_from addresses first. One active call at a time per server, at most three an hour.",
+        "description": "Skysay calls the extension on your phone system through the server's trunk, presenting the server's Skysay number. When answered, Skysay speaks a six-digit code twice in the chosen language (default en) and hangs up; the code is never returned here. The person who answered passes the code on to enter with POST /v1/phone-servers/{phone_server_id}/test-calls/{test_call_id}/code within 5 minutes, with at most 3 wrong tries. Status moves from calling to awaiting_code (with tries_left and code_expires_at), then verified, failed (with its reason) or expired. Verified means the call reached that phone system and the person who answered passed the code on; it does not make the number rule send_to_my_phone_server usable (that stays locked). Allow calls from the server's allow_calls_from addresses first. One active call at a time per server, at most three an hour, and at most 20 distinct tested extensions at the server's current revision (re-testing an already tested extension is allowed).",
         "operationId": "startPhoneServerTestCall",
         "parameters": [
           {
@@ -20392,7 +21167,7 @@
             "description": "No such phone server in your workspace"
           },
           "409": {
-            "description": "phone_server_edge_pending: Skysay is preparing the connection to your phone system; try again in a minute. phone_server_test_in_progress, phone_server_number_invalid (pick an active Skysay number), or the server's setup failed (its setup.reason)"
+            "description": "phone_server_edge_pending: Skysay is preparing the connection to your phone system; try again in a minute. phone_server_test_in_progress, phone_server_number_invalid (pick an active Skysay number), phone_server_extensions_full (at most 20 distinct tested extensions at the server's current revision; re-testing an already tested extension is allowed), or the server's setup failed (its setup.reason)"
           },
           "429": {
             "description": "phone_server_test_rate_limited or phone_server_test_busy, with retry_after_seconds"
