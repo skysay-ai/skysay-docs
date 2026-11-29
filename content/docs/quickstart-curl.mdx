@@ -6,8 +6,8 @@ icon: TerminalTag
 
 This page takes you from an empty workspace to a hosted agent that has a
 voice, has answered a text test, and can place a call, using nothing but
-`curl` and `jq`. Every request is literal: set two environment variables and
-paste the blocks in order.
+`curl` and `jq`. Start with one read-only request to verify your connection.
+You can then configure and test an agent before placing a call.
 
 If you would rather let an AI agent drive Skysay over MCP, start with the
 [MCP quickstart](/docs/quickstart) instead. Both use the same keys, scopes and
@@ -17,40 +17,34 @@ routes.
 
 ## Before you start
 
-You need a Skysay workspace, `curl`, and [`jq`](https://jqlang.org).
+You need a Skysay workspace and `curl` for the first request. The later
+steps also use [`jq`](https://jqlang.org).
 
 ### Create an API key in the dashboard
 
-Open **API Keys** in the workspace and create a key. Select these scopes
-(the dialog groups them by namespace):
+Open [API keys](https://skysay.ai/api-keys) in your workspace. To verify your
+connection, create a key with only `account:read` and finish step 1. This read
+works without buying a number, calling anyone or funding a wallet.
 
-| Scope | Used for |
-| --- | --- |
-| `account:read` | Step 1, reading your workspace and project |
-| `agents:read` | Step 2, the voice catalogue, and reading the agent back |
-| `agents:write` | Steps 3 to 6, creating, configuring and text-testing the agent |
-| `numbers:read` | Step 7, finding a caller number |
-| `onboarding:read` | Step 7, checking outbound is cleared |
-| `calls:write` | Step 7, placing a call |
-| `calls:read` | Step 8, reading the call |
-| `recordings:read` | Step 8, reading the transcript |
-| `wallet:read` | Step 9, checking the balance |
-
-The `all-read` bundle does not cover the writes, and `all-write` does not
-cover the reads. Pick the leaves above, or `all` for a key you keep to
-yourself. The key (`sky_…`) is shown **once**; copy it now.
-[Authentication & keys](/docs/authentication) covers bundles, clamping and
-revocation.
+The key is shown once. If your secret manager hasn't already set `SKYSAY_API_KEY`,
+run the following in Bash or Zsh and paste the key at the hidden prompt:
 
 ```bash
-export SKYSAY_API_KEY="sky_your_key_here"
+printf 'Skysay API key: '
+IFS= read -rs SKYSAY_API_KEY
+printf '\n'
+export SKYSAY_API_KEY
+```
+
+Set the API URL for the examples:
+
+```bash
 export SKYSAY_BASE_URL="https://api.skysay.ai"
 ```
 
 The key already knows which workspace it belongs to, so no request on this
 page sends `organization_id`, in a query string or in a body. When it is left
-out, the key's own workspace is used; naming a different workspace answers
-`403`. `project_id` is never filled in for you: the writes that need it name
+out, the key's own workspace is used. `project_id` is never filled in for you: the writes that need it name
 it explicitly.
 
 <Steps>
@@ -62,7 +56,7 @@ it explicitly.
 `GET /v1/workspace-context` · scope `account:read`
 
 ```bash
-curl -s "$SKYSAY_BASE_URL/v1/workspace-context" \
+curl -fsS "$SKYSAY_BASE_URL/v1/workspace-context" \
   -H "Authorization: Bearer $SKYSAY_API_KEY"
 ```
 
@@ -77,16 +71,34 @@ curl -s "$SKYSAY_BASE_URL/v1/workspace-context" \
 }
 ```
 
-Keep both ids. Creating an agent and placing a call name the project in the
-request body, and the outbound check in step 7 has the workspace id in its
-path:
+An HTTP 200 response with your organization and the `projects` list confirms
+that the key works. The list can be empty. If you only wanted to verify your
+connection, stop here.
+
+To continue, set `ORG_ID` and `PROJECT_ID` from the response above. Choose
+the project you intend to use. An empty list means you have no project to use
+for the next steps. Replace the example IDs with your own:
 
 ```bash
-export ORG_ID=$(curl -s "$SKYSAY_BASE_URL/v1/workspace-context" \
-  -H "Authorization: Bearer $SKYSAY_API_KEY" | jq -r '.organization.id')
-export PROJECT_ID=$(curl -s "$SKYSAY_BASE_URL/v1/workspace-context" \
-  -H "Authorization: Bearer $SKYSAY_API_KEY" | jq -r '.projects[0].id')
+export ORG_ID="org_example"
+export PROJECT_ID="proj_example"
 ```
+
+For later steps, use a separate key with the scopes required for the actions
+you plan to take. Update `SKYSAY_API_KEY` in your local environment.
+[Authentication & keys](/docs/authentication) explains scopes and revocation.
+
+| Scope | Used for |
+| --- | --- |
+| `account:read` | Step 1, reading your workspace and project |
+| `agents:read` | Step 2, the voice catalogue, and reading the agent back |
+| `agents:write` | Steps 3 to 6, creating, configuring and text-testing the agent |
+| `numbers:read` | Step 7, finding a caller number |
+| `onboarding:read` | Step 7, checking outbound is cleared |
+| `calls:write` | Step 7, placing a call |
+| `calls:read` | Step 8, reading the call |
+| `recordings:read` | Step 8, reading the transcript |
+| `wallet:read` | Step 9, checking the balance |
 
 </Step>
 
