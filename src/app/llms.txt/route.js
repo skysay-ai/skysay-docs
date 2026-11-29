@@ -1,4 +1,5 @@
 import { loadBlogIndex } from "@/lib/llms-blog";
+import { productSummary } from "@/lib/llms-intro";
 import { PAGES_FILE, loadPagesIndex } from "@/lib/llms-pages";
 import { blogSource, source } from "@/lib/source";
 
@@ -42,11 +43,14 @@ export async function GET() {
 
   const body = `# Skysay
 
-> Agent-native telephony: phone numbers and supported calling/SMS capabilities for AI agents through MCP and an API. Client setup and scope permissions are required.
+> ${productSummary}
+
+- [Make your first REST request](${SITE}/docs/quickstart-curl#before-you-start): verify read access to your workspace with an account:read key.
+- [Connect an AI assistant](${SITE}/docs/connect): choose the setup guide for your client.
 
 ## For businesses
 
-Get phone numbers and create AI agents that make and answer calls for you. Build an AI receptionist, support agent or follow-up assistant. Choose its voice, language and instructions, then manage calls, send SMS and run contact campaigns. Agents configured in Skysay can use connected calendars and business tools during calls. Review recordings, transcripts, summaries and campaign results. Use Skysay-hosted agents or connect your own. Phone-number coverage in 100+ countries.
+Get phone numbers and create AI agents that make and answer calls for you. Build an AI receptionist, support agent or follow-up assistant. Choose its voice, language and instructions, then manage calls, send SMS and run contact campaigns. Agents configured in Skysay can use connected calendars and business tools during calls. Review recordings, transcripts, summaries and campaign results. Use Skysay-hosted agents or connect your own.
 
 - [Solutions by task and industry](${SITE}/solutions): what the AI agent does on the call for each task (reception, after-hours answering, appointment requests, reminders) and each industry, with an example call and its limits.
 
