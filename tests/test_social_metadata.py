@@ -22,7 +22,8 @@ class DocsSocialMetadataContractTest(unittest.TestCase):
         self.assertRegex(source, r'alt:\s*"[^"]{10,}"')
         self.assertIn('siteName: "Skysay"', source)
         self.assertIn('url: "/favicon.svg"', source)
-        self.assertIn('themeColor: "#061A4A"', source)
+        self.assertIn('themeColor: "#1F6BD6"', source)
+        self.assertNotRegex(source, re.compile(r"#061A4A", re.IGNORECASE))
         self.assertNotRegex(source, re.compile(r"#0A0A13", re.IGNORECASE))
 
     def test_no_route_overrides_open_graph_without_images(self) -> None:
