@@ -277,6 +277,7 @@
                 "sms.received",
                 "sms.sent",
                 "campaign.launched",
+                "campaign.wave_queued",
                 "campaign.contact.completed",
                 "campaign.completed",
                 "sms.delivery_updated"
@@ -332,6 +333,7 @@
                 "sms.received",
                 "sms.sent",
                 "campaign.launched",
+                "campaign.wave_queued",
                 "campaign.contact.completed",
                 "campaign.completed",
                 "sms.delivery_updated"
@@ -2312,13 +2314,32 @@
         "type": "object"
       },
       "BuiltinAgentTool": {
-        "description": "A built-in tool the AI agent can invoke during a call. `phone_number` is conditionally required: see its own description.",
+        "description": "A built-in tool the AI agent can invoke during a call. For `transfer_to_human`, set exactly one destination: either `phone_number` (full E.164, e.g. `+12025550100`) or `phone_server_id` plus `extension` (3 to 20 ASCII digits, leading zeroes kept, e.g. `0204`) on a verified phone server whose extension passed a test call at its current revision; the phone system sees the server's Skysay number.",
+        "examples": [
+          {
+            "name": "transfer_to_human",
+            "phone_number": "+12025550100",
+            "type": "builtin"
+          },
+          {
+            "extension": "0204",
+            "name": "transfer_to_human",
+            "phone_server_id": "psrv_example",
+            "type": "builtin"
+          }
+        ],
         "properties": {
           "connection_id": {
             "description": "Required for calendar builtins: one active, owner-configured calendar connection in the AI agent's organization/project. The model cannot select it.",
             "type": "string"
           },
           "country": {
+            "description": "Optional country hint for a `phone_number` transfer destination; ignored when transferring to a phone server.",
+            "type": "string"
+          },
+          "extension": {
+            "description": "Extension to ring on `phone_server_id` for `transfer_to_human` (3 to 20 ASCII digits; leading zeroes are kept, for example `0204`). Must be one of the server's `tested_extensions` from a passing test call at its current revision.",
+            "pattern": "^[0-9]{3,20}$",
             "type": "string"
           },
           "name": {
@@ -2335,7 +2356,11 @@
             "type": "string"
           },
           "phone_number": {
-            "description": "Destination for `transfer_to_human`, and required when that tool is enabled. Must be full E.164 including the leading `+` and country code (for example `+12025550100`); a blank, partial, or non-dialable number is rejected when the agent is created or updated, rather than failing mid-call. Ignored by `end_call` and `send_sms`.",
+            "description": "Phone-number destination for `transfer_to_human`, mutually exclusive with `phone_server_id` and `extension` (set exactly one). Must be full E.164 including the leading `+` and country code (for example `+12025550100`); a blank, partial, or non-dialable number is rejected when the agent is created or updated, rather than failing mid-call. Ignored by `end_call` and `send_sms`.",
+            "type": "string"
+          },
+          "phone_server_id": {
+            "description": "Phone-server destination for `transfer_to_human`, paired with `extension` and mutually exclusive with `phone_number` (set exactly one). Must name a verified phone server in the agent's workspace and project (or with no project); the phone system sees the server's Skysay number.",
             "type": "string"
           },
           "ref": {
@@ -20405,7 +20430,7 @@
     },
     "/v1/phone-servers": {
       "get": {
-        "description": "One bounded page, newest first, as an object: the items under `phone_servers` and `pagination`. Follow `pagination.next_cursor` while `pagination.has_more` is true; a walk returns every row that exists for the whole walk exactly once. A project page includes the organization's servers that belong to no project.",
+        "description": "One bounded page, newest first, as an object: the items under `phone_servers` and `pagination`. Follow `pagination.next_cursor` while `pagination.has_more` is true; a walk returns every row that exists for the whole walk exactly once. A project page includes the organization's servers that belong to no project. Each server carries `tested_extensions` (sorted extensions that passed a test call at the server's current revision; empty unless verified now) and `tested_extensions_limit` (20).",
         "operationId": "listPhoneServers",
         "parameters": [
           {
@@ -20509,6 +20534,7 @@
     },
     "/v1/phone-servers/{phone_server_id}": {
       "get": {
+        "description": "Returns one phone server in the workspace, including `tested_extensions` (sorted; empty unless verified now) and `tested_extensions_limit` (20).",
         "operationId": "getPhoneServer",
         "parameters": [
           {
@@ -20565,7 +20591,7 @@
     },
     "/v1/phone-servers/{phone_server_id}/test-calls": {
       "post": {
-        "description": "Skysay calls the extension on your phone system through the server's trunk, presenting the server's Skysay number. When answered, Skysay speaks a six-digit code twice in the chosen language (default en) and hangs up; the code is never returned here. The person who answered passes the code on to enter with POST /v1/phone-servers/{phone_server_id}/test-calls/{test_call_id}/code within 5 minutes, with at most 3 wrong tries. Status moves from calling to awaiting_code (with tries_left and code_expires_at), then verified, failed (with its reason) or expired. Verified means the call reached that phone system and the person who answered passed the code on; it does not make the number rule send_to_my_phone_server usable (that stays locked). Allow calls from the server's allow_calls_from addresses first. One active call at a time per server, at most three an hour.",
+        "description": "Skysay calls the extension on your phone system through the server's trunk, presenting the server's Skysay number. When answered, Skysay speaks a six-digit code twice in the chosen language (default en) and hangs up; the code is never returned here. The person who answered passes the code on to enter with POST /v1/phone-servers/{phone_server_id}/test-calls/{test_call_id}/code within 5 minutes, with at most 3 wrong tries. Status moves from calling to awaiting_code (with tries_left and code_expires_at), then verified, failed (with its reason) or expired. Verified means the call reached that phone system and the person who answered passed the code on; it does not make the number rule send_to_my_phone_server usable (that stays locked). Allow calls from the server's allow_calls_from addresses first. One active call at a time per server, at most three an hour, and at most 20 distinct tested extensions at the server's current revision (re-testing an already tested extension is allowed).",
         "operationId": "startPhoneServerTestCall",
         "parameters": [
           {
@@ -20631,7 +20657,7 @@
             "description": "No such phone server in your workspace"
           },
           "409": {
-            "description": "phone_server_edge_pending: Skysay is preparing the connection to your phone system; try again in a minute. phone_server_test_in_progress, phone_server_number_invalid (pick an active Skysay number), or the server's setup failed (its setup.reason)"
+            "description": "phone_server_edge_pending: Skysay is preparing the connection to your phone system; try again in a minute. phone_server_test_in_progress, phone_server_number_invalid (pick an active Skysay number), phone_server_extensions_full (at most 20 distinct tested extensions at the server's current revision; re-testing an already tested extension is allowed), or the server's setup failed (its setup.reason)"
           },
           "429": {
             "description": "phone_server_test_rate_limited or phone_server_test_busy, with retry_after_seconds"
@@ -21036,6 +21062,487 @@
         "summary": "Fetch a mode-specific self-hosted or customer-hosted gateway install plan",
         "tags": [
           "Self-hosting"
+        ]
+      }
+    },
+    "/v1/share-pages": {
+      "get": {
+        "description": "Requires agents:read. One page of this workspace's share pages. The HTML is not included.",
+        "operationId": "listSharePages",
+        "parameters": [
+          {
+            "description": "Only this project's pages. The project must belong to the authenticated workspace.",
+            "in": "query",
+            "name": "project_id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "has_more": {
+                      "type": "boolean"
+                    },
+                    "returned": {
+                      "type": "integer"
+                    },
+                    "share_pages": {
+                      "items": {
+                        "properties": {
+                          "created_at": {
+                            "type": "string"
+                          },
+                          "enabled": {
+                            "type": "boolean"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "project_id": {
+                            "type": "string"
+                          },
+                          "size_bytes": {
+                            "type": "integer"
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "updated_at": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "project_id",
+                          "slug",
+                          "size_bytes",
+                          "enabled",
+                          "created_at",
+                          "updated_at"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "share_pages",
+                    "returned",
+                    "has_more"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A bounded page of share pages"
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Missing permission, or share pages are not available for this workspace"
+          },
+          "404": {
+            "description": "No such page or project in the authenticated workspace"
+          }
+        },
+        "summary": "List share pages",
+        "tags": [
+          "Agents"
+        ],
+        "x-required-scopes": [
+          "agents:read"
+        ]
+      },
+      "post": {
+        "description": "Requires agents:write. Stores the HTML exactly as given and, when enabled, serves it at skysay.ai/for/<slug>. Publishing is limited to workspaces Skysay has allowed.",
+        "operationId": "createSharePage",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "enabled": {
+                    "description": "True serves the page at its address. False keeps the address and answers 404.",
+                    "type": "boolean"
+                  },
+                  "html": {
+                    "description": "The page, as HTML text, at most 2 MB. It is stored and served exactly as given. Publishing is limited to workspaces Skysay has allowed.",
+                    "maxLength": 2097152,
+                    "type": "string"
+                  },
+                  "project_id": {
+                    "type": "string"
+                  },
+                  "slug": {
+                    "description": "The name in skysay.ai/for/<name>. After trimming and lowercasing it must have 3 to 40 characters: letters a-z, digits, and single hyphens. The address is unique across every workspace. Reserved names are refused.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "project_id",
+                  "slug",
+                  "html"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "properties": {
+                        "created_at": {
+                          "type": "string"
+                        },
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "project_id": {
+                          "type": "string"
+                        },
+                        "size_bytes": {
+                          "type": "integer"
+                        },
+                        "slug": {
+                          "type": "string"
+                        },
+                        "updated_at": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "project_id",
+                        "slug",
+                        "size_bytes",
+                        "enabled",
+                        "created_at",
+                        "updated_at"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "html": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "html"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The stored page, including its HTML"
+          },
+          "400": {
+            "description": "Invalid address, HTML, or body"
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Missing permission, or share pages are not available for this workspace"
+          },
+          "404": {
+            "description": "No such page or project in the authenticated workspace"
+          },
+          "409": {
+            "description": "The address is already taken"
+          }
+        },
+        "summary": "Publish a share page",
+        "tags": [
+          "Agents"
+        ],
+        "x-required-scopes": [
+          "agents:write"
+        ]
+      }
+    },
+    "/v1/share-pages/{share_page_id}": {
+      "delete": {
+        "description": "Requires agents:write. The address then answers 404.",
+        "operationId": "deleteSharePage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "share_page_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "deleted": {
+                      "type": "boolean"
+                    },
+                    "id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "deleted"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The page was deleted"
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Missing permission, or share pages are not available for this workspace"
+          },
+          "404": {
+            "description": "No such page or project in the authenticated workspace"
+          }
+        },
+        "summary": "Delete a share page",
+        "tags": [
+          "Agents"
+        ],
+        "x-required-scopes": [
+          "agents:write"
+        ]
+      },
+      "get": {
+        "description": "Requires agents:read. One page, including the HTML stored for it.",
+        "operationId": "getSharePage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "share_page_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "properties": {
+                        "created_at": {
+                          "type": "string"
+                        },
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "project_id": {
+                          "type": "string"
+                        },
+                        "size_bytes": {
+                          "type": "integer"
+                        },
+                        "slug": {
+                          "type": "string"
+                        },
+                        "updated_at": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "project_id",
+                        "slug",
+                        "size_bytes",
+                        "enabled",
+                        "created_at",
+                        "updated_at"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "html": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "html"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The stored page"
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Missing permission, or share pages are not available for this workspace"
+          },
+          "404": {
+            "description": "No such page or project in the authenticated workspace"
+          }
+        },
+        "summary": "Get a share page",
+        "tags": [
+          "Agents"
+        ],
+        "x-required-scopes": [
+          "agents:read"
+        ]
+      },
+      "patch": {
+        "description": "Requires agents:write. Send any of slug, html and enabled. Changing the address or HTML, or turning the page on, is limited to workspaces Skysay has allowed. Turning it off is not.",
+        "operationId": "updateSharePage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "share_page_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "minProperties": 1,
+                "properties": {
+                  "enabled": {
+                    "description": "True serves the page at its address. False keeps the address and answers 404.",
+                    "type": "boolean"
+                  },
+                  "html": {
+                    "description": "The page, as HTML text, at most 2 MB. It is stored and served exactly as given. Publishing is limited to workspaces Skysay has allowed.",
+                    "maxLength": 2097152,
+                    "type": "string"
+                  },
+                  "slug": {
+                    "description": "The name in skysay.ai/for/<name>. After trimming and lowercasing it must have 3 to 40 characters: letters a-z, digits, and single hyphens. The address is unique across every workspace. Reserved names are refused.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "properties": {
+                        "created_at": {
+                          "type": "string"
+                        },
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "project_id": {
+                          "type": "string"
+                        },
+                        "size_bytes": {
+                          "type": "integer"
+                        },
+                        "slug": {
+                          "type": "string"
+                        },
+                        "updated_at": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "project_id",
+                        "slug",
+                        "size_bytes",
+                        "enabled",
+                        "created_at",
+                        "updated_at"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "html": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "html"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The stored page"
+          },
+          "400": {
+            "description": "Invalid address, HTML, or an empty change"
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Missing permission, or share pages are not available for this workspace"
+          },
+          "404": {
+            "description": "No such page or project in the authenticated workspace"
+          },
+          "409": {
+            "description": "The address is already taken"
+          }
+        },
+        "summary": "Change a share page",
+        "tags": [
+          "Agents"
+        ],
+        "x-required-scopes": [
+          "agents:write"
         ]
       }
     },
