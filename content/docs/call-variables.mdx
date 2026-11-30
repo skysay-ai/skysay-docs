@@ -150,16 +150,36 @@ and the value never echoed.
 
 ### Names the agent listens for
 
-On a call whose speech-to-text is Deepgram, the call's proper-noun values are
-also given to the recogniser as key terms, so it hears them as written: the
-contact's name and first name, the campaign's name, and the values you
-declared. A value counts when it is one to four words of letters (with `'`,
-`.`, `-` or `&`), each starting with a capital letter, 3 to 40 characters, with
-no digit. Numbers, dates with digits, emails and lower-case phrases never do,
-and neither do the other built-ins (the call's own facts, a time zone, a
-language or a reference). At most 20 per call. Protected values that are not
-yet released, and keypad values, are never sent. A workflow's listener does not
-receive key terms yet.
+Some speech-to-text services take a short list of words to listen for. On those,
+the call's proper-noun values are given to the recogniser as hints, so a name it
+has never seen is more likely to be written as it is spelled. A hint makes a
+name more likely, never certain. The hints are the contact's name and first
+name, the campaign's name, and the values you declared. A value counts when it
+is one to four words of letters (with `'`, `.`, `-` or `&`), each starting with
+a capital letter, 3 to 40 characters, with no digit. Numbers, dates with digits,
+emails and lower-case phrases never do, and neither do the other built-ins (the
+call's own facts, a time zone, a language or a reference). A name written in a
+script without capital letters is never a hint. At most 20 per call, taken in
+the order of the variables' names. Protected values are never hints, also after
+they are released, and neither are keypad values.
+
+Which recognisers take them:
+
+| Speech-to-text | Prompt-driven agent | Workflow listener |
+| --- | --- | --- |
+| Azure realtime | Yes, as its phrase list | Yes, as its phrase list |
+| Deepgram Nova-3 | Yes, as key terms | No |
+| Soniox | No | No |
+| OpenAI transcribe | Not offered | No |
+| Google Chirp 2 | No | Not offered |
+
+A recogniser is given hints only where we measured that they help without
+making it write the expected name when the caller says a similar, different
+one. Deepgram, Soniox and OpenAI wrote the expected name in that case too
+often, so their workflow listeners hear the call without hints; Deepgram keeps
+its key terms on prompt-driven agents. Google Chirp 2 has not been measured, so
+it gets none. On a Sinhala call, Azure writes a name in Sinhala script with or
+without hints, so hints change nothing there.
 
 ### Protected variables
 
@@ -367,9 +387,10 @@ integration relies on any of these, update it:
 6. **On a workflow call, only the workflow's own steps run tools.** A
    **Read tool** step runs the AI agent's knowledge base search, calendar
    tools and Integration actions when the workflow declares them with
-   `source: "agent"`; the AI agent's model is offered none. A call that carries
-   protected values runs no tool at all (see
-   [Agent workflows](/docs/agent-workflows#tools-on-a-workflow-call)).
+   `source: "agent"`; the AI agent's model is offered none. On a call that
+   carries protected values, those steps run only after the caller is
+   confirmed; before that every tool step takes its error route (see
+   [Agent workflows](/docs/agent-workflows#tools-on-a-call-with-protected-values)).
 7. **Built-in variables reach the model on every engine**, GPT-Live and Gemini
    Live included, in the call's data block.
 8. **An agent's edits apply through its publication.** A hosted agent that is

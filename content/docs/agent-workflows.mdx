@@ -295,21 +295,41 @@ you restore from a version published with the old label, so publishing it again
 does not bring the old claim back. The old text is recognised however it is
 spaced or capitalised; a label you wrote yourself is kept as it is.
 
-A reply to a **Tell / Say** line is judged together with that line as the
-caller heard it, including the call's values it stated, so a short "no" to a
-question the line asked — "Have you already paid it?" — is an answer, not a
-denial of identity. Only that one line is added: the workflow's other steps,
-the caller's earlier replies and any variable the line does not state never
-reach the decision model. The values are included only when the model that
-judges replies runs on the same provider as the model the call was started
-on, so your data reaches no provider the call was not already using. That is
-the model the call was started with, not the agent as it is now: changing the
-agent's model during a call does not change where that call's values go. With
-[Follow the caller](/docs/multilingual-outbound), every language the call may
-switch to must use that same provider. When the agent's model runs on your
-own provider key, the judging model (which runs on Skysay's) counts as
-another provider. For any other provider the line goes as you wrote it if it
-names no variable, and is left out if it does.
+A reply is judged together with the line the caller just heard, in the
+language they heard it in and with the call's values it stated. A short "yes"
+or "no" is judged with the question it answers: "Yes." to "Am I speaking with
+Mari Tamm?" is judged a confirmation, and "No." to "Have you already paid it?"
+is an answer, not a denial of identity. This holds for an **Ask** and a
+**Tell / Say** line alike, and for a workflow step that fills a tool's details
+from what the caller said.
+
+The recent conversation of the same call goes with it, so a reply that points
+back can be understood: "As I just told you." after "Yes, this is Mari. I
+already paid this last week." is judged as already paid. That is the last few
+turns before the line (at most four, and 1,200 characters), oldest first: the
+agent's lines as the caller heard them, in the language they were spoken in and
+only those played to the end (a line the caller cut off is left out), and the
+caller's replies to them. It is context
+only. The reply is still judged against the step's own routes, and something
+said earlier counts only when the reply refers back to it: an earlier "I already
+paid" followed by "Yes, I can pay today." is a promise to pay. The caller's
+answer to a `knowledge_match` question is never part of it, and neither is the
+conversation when a step extracts an answer, fills a tool's details or reads a
+call-back time: those use the reply and its line, as before. A
+[Chat test](#testing-with-values) works the same way: the Chat panel sends your
+earlier messages, and the agent's lines come from the run itself.
+
+Nothing else is added. The workflow's other steps and any variable no line the
+caller heard stated never reach the model that judges replies. That model runs
+on Skysay's own provider account, whatever model your AI agent uses (another
+provider, or your own provider key), so the values those lines state reach it in
+every case. Two things never do: a protected variable before the caller is
+confirmed (no line before the confirming step may name one, so no earlier line
+can carry one either), and the stored value a `knowledge_match` question
+compares the answer with (see [Protected values](#protected-values)). A line
+that cannot be filled in is left out rather than sent with its `{{…}}`
+placeholders. The recent conversation is put together for each decision and
+sent to that model only; nothing is stored for it.
 
 Because the two mean different things, a workflow may not point both
 interrupts at one outcome step, and validation refuses a draft that does. Both
@@ -438,24 +458,25 @@ where callers go instead and how to fix it:
 | `tool_missing` | The AI agent has no tool with the step's name. |
 | `tool_not_write` | The tool exists, but it only looks things up; an Action needs a tool set up as an action that changes something. |
 | `integration_action_unavailable` | The Integration action saved on the AI agent no longer matches an action of its integration in this project (it was removed, renamed or moved). |
-| `transfer_number_missing` | The step transfers the caller, and the AI agent's Transfer to a human tool has no phone number. |
+| `transfer_number_missing` | The step transfers the caller, and the AI agent's Transfer to a human tool has no destination set. |
 | `transfer_number_invalid` | The Transfer to a human tool's phone number can't be dialled. Enter it in international format, starting with `+` and the country code. |
 
 On a call such a step takes its `on_error` route. In the Receptionist starter,
-for example, a caller who asks for a person on an agent with no transfer number
-goes to the step's error route instead of being connected.
+for example, a caller who asks for a person on an agent with no transfer
+destination goes to the step's error route instead of being connected.
 
 The warning never blocks publishing. It appears in the draft's validation (the
 editor's **Validation** view and the publish panel, and `validation.warnings`
 over the API) and in the publish response's `warnings`. Unlike other warnings it
 is never acknowledged: you don't send it in `acknowledged_warning_codes`, and
 the editor's publish panel lists each step without asking you to tick it. Health that can change after publishing, such as a
-calendar or integration that is switched off later, is not part of this
-warning; the step's `on_error` route handles it on the call.
+calendar or integration that is switched off later, or a phone server that stops
+being verified, is not part of this warning; the step's `on_error` route handles
+it on the call.
 
 **Removing a tool a published workflow uses.** Saving the agent's tools with
 `PATCH /v1/agents/{id}` or `PATCH /v1/agents/{id}/voice-stack` still succeeds
-when it takes away a tool, or clears a transfer number, that a step of the
+when it takes away a tool, or clears a transfer destination, that a step of the
 published workflow needs. The response then carries `workflow_warnings`: one
 entry per step this save left unable to run, with the agent, the workflow and
 its published `version`, the step and the reason, in the same shape as the
@@ -958,7 +979,8 @@ workflow is published.
 A variable marked `protected` is held back until the caller has shown they are
 the right person — a balance, an account number, a date of birth. Until then it
 is not spoken, not given to any model, not sent by SMS, and not sent to any
-tool. The workflow is checked when you publish it: a line or SMS the caller
+tool; on such a call no tool step runs before the confirmation (see
+[Tools on a call with protected values](#tools-on-a-call-with-protected-values)). The workflow is checked when you publish it: a line or SMS the caller
 could reach before being confirmed that names a protected variable is refused
 as `PROTECTED_BEFORE_CONFIRMATION`, naming the step, whichever way the call
 reaches it — from the entry step, an interrupt or the fallback step. This holds
@@ -1080,9 +1102,10 @@ short line in the call's language: “I'll connect you to *name*. Shall I go
 ahead?” The name comes from the step's own name: a step called “Transfer to
 reception” says “I'll connect you to reception”. If the step's name does not
 name a person, team or place, the agent says “someone from our team”. The
-read-back never says the destination number or the caller's own number. A
-later explicit yes permits one dial attempt; a no or changed request does not.
-The workspace's outbound policy and the tool's destination restrictions still apply.
+read-back never says the destination number, the extension, or the caller's own
+number. A later explicit yes permits one dial attempt; a no or changed request
+does not. The workspace's outbound policy and the tool's destination
+restrictions still apply.
 
 After the dial is accepted, the workflow waits for its actual outcome. An
 answered call connects the caller and person, ending the workflow with status
@@ -1096,16 +1119,18 @@ Say** step before it ("One moment, I'll put you through.") if the caller should
 hear one after the yes. While the person's phone rings the caller hears it
 ringing: silence for about the first five seconds, then a ring every five
 seconds, until the person answers or the ring time ends. The workflow says
-nothing over the ringing. A call with a person on it dials from your number the caller reached
-(inbound) or the number the call was placed from (outbound). Transfer Actions
-run on Standard and GPT-Live workflows alike.
+nothing over the ringing. A hand-over to a phone number dials from your number
+the caller reached (inbound) or the number the call was placed from (outbound);
+a hand-over to a phone server dials the tested extension through the phone
+server's own connection, showing the phone server's Skysay number. Transfer
+Actions run on Standard and GPT-Live workflows alike.
 
 The run's trace records how the step went: `tool_status` `success` when the
 person answered, otherwise `error` with a `policy_reason` such as
 `transfer:busy`, `transfer:no_answer`, `transfer:rejected`, `transfer:failed`
 or `transfer:caller_hangup`, or `write_not_configured` when the AI agent has no
 Transfer to a human tool. The workflow warns about a missing tool or transfer
-number before you publish; see [A step this AI agent can't run](#a-step-this-ai-agent-cant-run).
+destination before you publish; see [A step this AI agent can't run](#a-step-this-ai-agent-cant-run).
 
 A browser **Talk** test has no phone number on the line and cannot dial a
 person. **Chat** and scripted simulations use recorded-only outcomes after
@@ -1194,6 +1219,51 @@ speaks its result: after an **Ask**, or after a **Branch** that follows one. A
 tool step reached after a spoken line of the same turn does not run and takes
 its error route, because every line of a turn is said with one set of values;
 validation warns about it (`AGENT_TOOL_AFTER_SPOKEN_LINE`).
+
+### Tools on a call with protected values
+
+On a call that holds a [protected value](#protected-values), the workflow's
+tool steps run only after the caller is confirmed. Before that, every tool
+step takes its error route, a transfer to a person included: a tool's result
+is not checked for what the call protects (an Integration action can return
+the balance itself), so no tool runs while the caller may be the wrong person.
+
+- Confirming the caller does not approve a write. A booking, an SMS or an
+  Integration write still reads back what it will do and waits for the
+  caller's own yes.
+- After the confirmation, a released value can be part of a step's request:
+  in the search query or the arguments worked out from what the caller said
+  and the line they answered, or in an action's arguments and read-back. It is
+  kept with the call's own records, as the call's transcript is. A tool
+  request's `context.variables` never carries a protected value.
+
+Known limits:
+
+- **A tool step in the turn that confirms the caller does not run.** The
+  confirmation counts once it is stored, at the end of the turn that confirms
+  the caller, so a step placed directly after the identity question's verified
+  route takes its error route in that turn; the next turn's steps run. Put an
+  **Ask** between the identity question and the first tool step.
+
+  > **Agent:** Am I speaking with Mari Tamm?
+  > **Caller:** Yes, this is Mari.
+  > *(the verified route leads straight to a step that reads the balance from your system: it takes its error route)*
+  > **Agent:** Sorry, I can't look that up right now.
+
+- **Before the confirmation, no tool step runs**, a transfer to a person
+  included.
+
+For example, with a workflow that protects the balance:
+
+> **Agent:** Am I speaking with Mari Tamm?
+> **Caller:** Where is your parcel locker?
+> **Agent:** Sorry, I don't have that information. *(the search step took its error route: not confirmed yet)*
+>
+> **Agent:** Am I speaking with Mari Tamm?
+> **Caller:** Yes, this is Mari.
+> **Agent:** Thank you. Your balance is 41.20 euros. How can I help?
+> **Caller:** Where is your parcel locker?
+> **Agent:** The parcel locker is inside the Brightwater Arcade on Quillon Street.
 
 ### Speak a result
 
@@ -1308,8 +1378,9 @@ it takes its error route. A template does not change a draft you already have.
 The step can use only a tool configured on its own AI agent, with its actual
 read/write kind. A declaration cannot turn a write into a read. Reads run without
 business confirmation; writes use Action. Ending a call and language switching
-remain conversation controls. Protected values keep their existing disclosure
-and tool restrictions; adding an Action never bypasses them.
+remain conversation controls. On a call that holds a protected value, no step
+runs a tool before the caller is confirmed, and adding an Action never
+bypasses that.
 
 A workflow's tool results are kept with the call's transcript and deleted with
 it, when the call's recording is deleted.
@@ -1325,7 +1396,7 @@ The compiled contract enforces, server-side, on every turn:
   offered none; every business write runs only after the
   caller's later explicit yes to its read-back;
 - a protected value leaves the server only after the caller's confirmation is
-  stored, and only in the lines after it;
+  stored, and only in the lines and tool steps after it;
 - per-step visit counts, a total turn budget, a per-turn timeout and each
   question group's presentation limit are hard limits;
 - unknown routes, malformed decisions, missing capabilities, and exhausted

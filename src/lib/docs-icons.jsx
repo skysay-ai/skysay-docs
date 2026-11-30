@@ -53,6 +53,8 @@ import {
   LightBulb,
   Link,
   ShareAndroid,
+  WebWindow,
+  Page,
   List,
   Lock,
   Megaphone,
@@ -162,6 +164,8 @@ const ICONS = {
   // --- Guides ---
   Link,
   ShareAndroid,
+  WebWindow,
+  Page,
   PhoneOutcome,
   Dialpad,
   Timer,
