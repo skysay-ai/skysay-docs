@@ -14,8 +14,8 @@ def show_coverage(payload):
     if len(rows) != 1:
         raise RuntimeError('Expected one country in the coverage response.')
     row = rows[0]
-    types = row['number_types']
-    if not types or types == ['manual_review']:
+    types = [t for t in row['number_types'] if t != 'manual_review']
+    if not types:
         print('No number types confirmed for this country. Check the country name or request a review.')
         return
     print(f"{row['country_name']} — country coverage")
@@ -44,7 +44,7 @@ async def main(*, country=None, ask_model=False):
         result = await server.call_tool(tool, {'countries': [country]} if coverage else {})
         if result.is_error:
             scope = 'coverage:read' if coverage else 'account:read'
-            raise RuntimeError(f'Read refused; check {scope} and your workspace credential.')
+            raise RuntimeError(f'Read failed; check the request and that your workspace key has {scope}.')
         if coverage:
             show_coverage(result.structured_content)
             return
