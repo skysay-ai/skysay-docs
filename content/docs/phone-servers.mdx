@@ -11,9 +11,12 @@ six-digit code twice once answered, and hangs up. You enter that code in the
 workspace within 5 minutes, and a match makes the server **Verified**.
 
 Verified means the call reached a phone on that phone system and the person
-who answered passed the code on. Skysay does not send a number's calls to a
-phone server yet, so the rule **Send the call to my phone server** cannot be
-saved, verified or not.
+who answered passed the code on. A verified phone server keeps a list of its
+**tested extensions**, and an AI agent can
+[hand over a live call](/docs/transfer-to-a-human#hand-over-to-a-phone-server)
+to any of them. Skysay still does not send a number's calls directly to a phone
+server yet, so the rule **Send the call to my phone server** cannot be saved,
+verified or not.
 
 <Diagram name="phone-server-test-call.svg" alt="A phone server test call: you enter an extension in Settings and select Test call; Skysay calls that extension on your phone system showing your Skysay number and says nothing before answer; when answered within 40 seconds, Skysay speaks a six-digit code twice in the workspace's language and hangs up; you enter that code in Settings within 5 minutes with at most three wrong tries. A match makes the server verified; unanswered, ended early, three wrong codes or 5 minutes passed leave it not verified." />
 
@@ -76,6 +79,32 @@ then admits your phone system's address; try again a minute later.
 One test call runs at a time per phone server, and at most three test calls
 run an hour per phone server and per phone system IP address.
 
+## Tested extensions
+
+Once a test call passes, the verified phone server lists its **tested
+extensions** in Settings (for example, `Tested extensions: 204`). Each
+extension on the list has passed a test call on that server at its current
+address and settings, and only tested extensions can be chosen as a
+[Transfer to a human](/docs/transfer-to-a-human#hand-over-to-a-phone-server)
+destination on an AI agent.
+
+To add another extension, select **Test another extension** on the verified
+server in Settings. It opens the same test — enter the extension (3 to 20
+digits; leading zeroes are kept), answer the phone that rings, and enter the
+six-digit code within 5 minutes.
+
+> Lena's verified server reads `Tested extensions: 204`. She selects **Test
+> another extension**, enters `300`, answers the phone at extension `300` and
+> enters the spoken code. The list now reads `Tested extensions: 204, 300`, and
+> in her AI agent's **Transfer to a human** settings she can choose either.
+
+A phone server can hold at most **20 tested extensions** at its current address
+and settings. Starting a test call for a 21st distinct extension is refused
+(`phone_server_extensions_full`); re-testing an extension already on the list
+is allowed. The three-test-calls-an-hour limit per phone server and per IP
+address still applies — when reached, Settings says "Too many test calls for
+now. Try again in N minutes."
+
 ## When a test fails
 
 | The workspace says | API status and reason | What happened | What to do |
@@ -114,24 +143,28 @@ Skysay's media ports changes nothing.
 
 What a verified phone server does today:
 
-- Skysay sends it no calls. The rule **Send the call to my phone server** is
-  refused in the workspace, the API and MCP, verified or not.
-- On Numbers, a verified server is offered for that rule, and saving the rule
-  still fails.
+- An AI agent can
+  [hand over a live call](/docs/transfer-to-a-human#hand-over-to-a-phone-server)
+  to any of the server's tested extensions — on inbound calls, outbound calls
+  and in workflow transfer steps.
+- Skysay still does not send a number's calls directly to a phone server yet.
+  The rule **Send the call to my phone server** is refused in the workspace,
+  the API and MCP, verified or not (on Numbers, a verified server is offered
+  for that rule, and saving the rule still fails).
 - Skysay's voice host keeps accepting calls from the server's address while
   the server is verified, not only in the window after you save it.
 
 ## When a server stops being verified
 
 A verified phone server holds for the address its test call reached and for
-its settings at the time. It reads **Not verified** again, and needs a new
-test call, when:
+its settings at the time. It reads **Not verified** again, **empties its
+tested extensions list**, and needs a new test call per extension when:
 
 - you change its IP address, port, transport, SIP login, password or number;
 - its Skysay number is released: the server then reads **Pick a number** until
-  you choose another one.
+  you choose another one and test again.
 
-Changing only its name keeps it verified.
+Changing only its name keeps it verified and keeps its tested extensions.
 
 ## Limits
 
@@ -141,11 +174,19 @@ Changing only its name keeps it verified.
 - A phone server saved before IP addresses were required keeps its old text
   and asks for the IP address; it cannot be tested until you enter one.
 - A workspace can have up to 20 phone servers.
+- A phone server can have at most **20 tested extensions** at its current
+  address and settings (testing a 21st distinct extension is refused with
+  `phone_server_extensions_full`; re-testing an already tested one is allowed).
+- Extensions must be 3 to 20 digits (leading zeroes kept); shorter extensions
+  or extensions with letters are not supported.
 - At most three test calls an hour to the same phone system IP address,
   whichever workspace or phone server record starts them, alongside one
   running test call at a time and three an hour per phone server.
 - Each test call rings for up to 40 seconds; once the code is spoken, you
   have 5 minutes and at most 3 wrong tries to enter it.
+- Hand-overs to phone servers are capped at 120 an hour and 1,000 a day per
+  workspace, and 120 an hour to the same phone server IP address; see
+  [Hand over to a phone server](/docs/transfer-to-a-human#hand-over-to-a-phone-server).
 
 ## Over the API and MCP
 
@@ -153,6 +194,7 @@ Changing only its name keeps it verified.
 | --- | --- | --- |
 | Add | `POST /v1/phone-servers` | `create_phone_server` |
 | List | `GET /v1/phone-servers` | `list_phone_servers` |
+| Read | `GET /v1/phone-servers/{phone_server_id}` | — |
 | Change | `PATCH /v1/phone-servers/{phone_server_id}` | — |
 | Start a test call | `POST /v1/phone-servers/{phone_server_id}/test-calls` with `{"extension": "204"}` and optional `language` (`en`, `et`, `de`, `es`, `fr`, `ru`, `it`, or `ar`) | `start_phone_server_test_call` |
 | Read the test | `GET /v1/phone-servers/{phone_server_id}/test-calls/{test_call_id}` | `get_phone_server_test_call` |
@@ -161,14 +203,19 @@ Changing only its name keeps it verified.
 Create and change take only the server's own fields: `name`,
 `server_address`, `port`, `transport`, `username`, `password` and
 `phone_number_id`. Anything else, such as a status, is refused with `400`.
-The record shows `password_set`, never the password, and `allow_calls_from`,
-the addresses to allow.
+The record shows `password_set`, never the password, `allow_calls_from` (the
+addresses to allow), `tested_extensions` (sorted list of tested extension
+strings, empty unless the server is verified now), and
+`tested_extensions_limit` (`20`).
 
 Starting or reading a test call never returns the code. Test status moves
 from `calling` to `awaiting_code` (with `tries_left` and `code_expires_at`),
 then `verified`, `failed` (with its `reason`), or `expired`
-(`code_not_entered`). Entering the code answers with the test and the
-server's verification state; a wrong code answers `400`
+(`code_not_entered`). Starting a test call for a 21st distinct extension on
+the server's current settings is refused with `phone_server_extensions_full`;
+re-testing an already tested extension is allowed. Entering the code answers
+with the test and the server's verification state (and adds the extension to
+`tested_extensions` on a match); a wrong code answers `400`
 `phone_server_code_wrong` with `tries_left`, entering too early answers `409`
 `phone_server_test_not_ready`, and entering after 5 minutes answers `409`
 `phone_server_code_expired`.
