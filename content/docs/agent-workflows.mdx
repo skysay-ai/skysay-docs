@@ -978,7 +978,8 @@ workflow is published.
 A variable marked `protected` is held back until the caller has shown they are
 the right person — a balance, an account number, a date of birth. Until then it
 is not spoken, not given to any model, not sent by SMS, and not sent to any
-tool. The workflow is checked when you publish it: a line or SMS the caller
+tool; on such a call no tool step runs before the confirmation (see
+[Tools on a call with protected values](#tools-on-a-call-with-protected-values)). The workflow is checked when you publish it: a line or SMS the caller
 could reach before being confirmed that names a protected variable is refused
 as `PROTECTED_BEFORE_CONFIRMATION`, naming the step, whichever way the call
 reaches it — from the entry step, an interrupt or the fallback step. This holds
@@ -1215,6 +1216,51 @@ tool step reached after a spoken line of the same turn does not run and takes
 its error route, because every line of a turn is said with one set of values;
 validation warns about it (`AGENT_TOOL_AFTER_SPOKEN_LINE`).
 
+### Tools on a call with protected values
+
+On a call that holds a [protected value](#protected-values), the workflow's
+tool steps run only after the caller is confirmed. Before that, every tool
+step takes its error route, a transfer to a person included: a tool's result
+is not checked for what the call protects (an Integration action can return
+the balance itself), so no tool runs while the caller may be the wrong person.
+
+- Confirming the caller does not approve a write. A booking, an SMS or an
+  Integration write still reads back what it will do and waits for the
+  caller's own yes.
+- After the confirmation, a released value can be part of a step's request:
+  in the search query or the arguments worked out from what the caller said
+  and the line they answered, or in an action's arguments and read-back. It is
+  kept with the call's own records, as the call's transcript is. A tool
+  request's `context.variables` never carries a protected value.
+
+Known limits:
+
+- **A tool step in the turn that confirms the caller does not run.** The
+  confirmation counts once it is stored, at the end of the turn that confirms
+  the caller, so a step placed directly after the identity question's verified
+  route takes its error route in that turn; the next turn's steps run. Put an
+  **Ask** between the identity question and the first tool step.
+
+  > **Agent:** Am I speaking with Mari Tamm?
+  > **Caller:** Yes, this is Mari.
+  > *(the verified route leads straight to a step that reads the balance from your system: it takes its error route)*
+  > **Agent:** Sorry, I can't look that up right now.
+
+- **Before the confirmation, no tool step runs**, a transfer to a person
+  included.
+
+For example, with a workflow that protects the balance:
+
+> **Agent:** Am I speaking with Mari Tamm?
+> **Caller:** Where is your parcel locker?
+> **Agent:** Sorry, I don't have that information. *(the search step took its error route: not confirmed yet)*
+>
+> **Agent:** Am I speaking with Mari Tamm?
+> **Caller:** Yes, this is Mari.
+> **Agent:** Thank you. Your balance is 41.20 euros. How can I help?
+> **Caller:** Where is your parcel locker?
+> **Agent:** The parcel locker is inside the Brightwater Arcade on Quillon Street.
+
 ### Speak a result
 
 A step's results are values in the `tool.` namespace that later lines of the
@@ -1328,8 +1374,9 @@ it takes its error route. A template does not change a draft you already have.
 The step can use only a tool configured on its own AI agent, with its actual
 read/write kind. A declaration cannot turn a write into a read. Reads run without
 business confirmation; writes use Action. Ending a call and language switching
-remain conversation controls. Protected values keep their existing disclosure
-and tool restrictions; adding an Action never bypasses them.
+remain conversation controls. On a call that holds a protected value, no step
+runs a tool before the caller is confirmed, and adding an Action never
+bypasses that.
 
 A workflow's tool results are kept with the call's transcript and deleted with
 it, when the call's recording is deleted.
@@ -1345,7 +1392,7 @@ The compiled contract enforces, server-side, on every turn:
   offered none; every business write runs only after the
   caller's later explicit yes to its read-back;
 - a protected value leaves the server only after the caller's confirmation is
-  stored, and only in the lines after it;
+  stored, and only in the lines and tool steps after it;
 - per-step visit counts, a total turn budget, a per-turn timeout and each
   question group's presentation limit are hard limits;
 - unknown routes, malformed decisions, missing capabilities, and exhausted
