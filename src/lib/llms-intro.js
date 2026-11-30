@@ -1,0 +1,1 @@
+export const productSummary = "Skysay offers phone numbers in 100+ countries for AI agents. Answer calls, book appointments with a connected calendar, and send SMS on numbers that support it. Pay as you go with no monthly minimum or choose a subscription plan. On pay as you go, number setup and rental are billed separately.";
