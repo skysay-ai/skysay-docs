@@ -616,10 +616,8 @@ continues. The details, including when the clock does not run, are in
 
 ### If the software handling your call faults
 
-A call is handled by a worker process, and that worker normally reports the
-ending itself. If it stops — it crashes, or it stops making progress while the
-call is still open — Skysay settles the call for you rather than leaving it
-open against your balance. Two checks do this, and neither is configurable:
+The process handling a call normally reports its ending. On a single-worker
+deployment, two automatic checks handle a worker that stops or gets stuck:
 
 - **The worker stops reporting.** Its status is checked every 5 seconds, and a
   worker silent for more than 15 seconds is treated as gone. The call is settled
@@ -651,6 +649,19 @@ get; ask once the agent's own ending is already under way and the call keeps
 `agent_completed`, because by then it was finishing anyway. If the teardown
 fails the request is reported back to you as failed rather than retried on your
 behalf, and asking again starts a fresh attempt.
+
+#### If a host fails during an outbound call
+
+On deployments with multi-host recovery enabled for standard hosted outbound
+calls, a surviving worker can accept the next call. The original conversation
+stays with the worker that answered it. If that worker disappears and the
+phone remains connected, Skysay can hang up that stranded leg. Recovery does
+not call the person back or transfer the conversation.
+
+The phone can disconnect before the call result updates. Skysay waits for
+evidence from the original call before reporting its end. If the original
+worker's records are unavailable, the call can continue to appear active.
+Replaying the same recovery evidence does not create another call or charge.
 
 ### What you are billed
 
