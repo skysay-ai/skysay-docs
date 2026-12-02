@@ -117,6 +117,22 @@ A call refused before anything dialled reports `terminal_status: "failed"` and
 `outbound_authorization_held_for_review` (held for review; its call `status`
 stays `needs_review`).
 
+If an outbound call fails before Skysay sends the SIP invite, its wallet
+reservation is released and the call costs nothing. When the gateway later
+confirms where that same attempt stopped, the call history can include
+`call.failure_observed`. Its `original_event_id` points to the original
+`call.failed` event. For example, `outbound_dispatch_rejected` means the call
+stopped while Skysay was connecting its agent.
+
+After dialing, the carrier and media worker can report different reasons for
+the same failed call. The history can show a SIP `486 Busy Here` response
+alongside a later disconnect. The technical diagnosis keeps the carrier's
+`486`. Each endpoint subscribed to `call.failed` gets one failure event for
+that call. If the endpoint also subscribes to `call.ended`, it can receive
+the disconnect separately. Both payloads report `failed` in `data.status`.
+Skysay sends `call.completed` only for the final call status `completed`.
+Retries reuse the event ID of their original notification.
+
 Only final SIP responses from 200 through 699 are retained in this terminal
 failure field. Provisional call-progress responses such as 180 Ringing are not
 terminal evidence and are omitted.
@@ -616,10 +632,8 @@ continues. The details, including when the clock does not run, are in
 
 ### If the software handling your call faults
 
-A call is handled by a worker process, and that worker normally reports the
-ending itself. If it stops — it crashes, or it stops making progress while the
-call is still open — Skysay settles the call for you rather than leaving it
-open against your balance. Two checks do this, and neither is configurable:
+The process handling a call normally reports its ending. On a single-worker
+deployment, two automatic checks handle a worker that stops or gets stuck:
 
 - **The worker stops reporting.** Its status is checked every 5 seconds, and a
   worker silent for more than 15 seconds is treated as gone. The call is settled
@@ -651,6 +665,31 @@ get; ask once the agent's own ending is already under way and the call keeps
 `agent_completed`, because by then it was finishing anyway. If the teardown
 fails the request is reported back to you as failed rather than retried on your
 behalf, and asking again starts a fresh attempt.
+
+#### If a host fails during a standard hosted outbound call
+
+With standard hosted outbound recovery enabled, the conversation stays with
+the worker that answered it. If the worker disappears and the phone remains
+connected, Skysay can hang up that stranded leg. Another worker can answer a
+new call. A callback or transfer requires a separate action.
+
+The phone can disconnect before the call result updates. Skysay waits for
+evidence from the original call before reporting its end. If that evidence
+is incomplete, the call can continue to appear active. Repeated recovery
+events update the same call record.
+If funds still appear reserved after the phone disconnects, see
+[when Skysay releases the reservation](/docs/billing#a-call-has-ended-but-funds-are-still-reserved).
+
+#### Recovering the result of an inbound, workflow, or external-audio phone call
+
+With multi-host recovery enabled, recovery for these calls can update only
+the existing call record. An active phone call keeps its original connection.
+Hangups, callbacks, and transfers follow the usual call controls.
+
+Before marking the call ended, Skysay verifies that the original answering
+process exited, the gateway acknowledged its SIP answer, and the media
+server signed the end of that same room. While any of this evidence is
+missing, the call may still appear active and funds may remain reserved.
 
 ### What you are billed
 
