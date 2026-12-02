@@ -44,6 +44,73 @@ Each phone server shows the addresses Skysay's calls come from, under
 Skysay shows (or every caller from those addresses) to the extension you want
 to test.
 
+### Set up FreePBX
+
+Tested with FreePBX 17 on Asterisk 22: a test call with Skysay recognised by
+its address, a test call with a SIP login, and a hand-over from an AI agent
+to an extension. Your phone system needs three things:
+
+1. **A PJSIP trunk for Skysay.** No registration in either direction. Skysay
+   is recognised by the address under **Allow our calls**, its calls enter
+   the context FreePBX uses for trunks, `from-pstn`, and the audio is G.711
+   (`ulaw` or `alaw`). Skysay only calls your phone system, so the trunk
+   needs no outbound route.
+2. **One inbound route per extension Skysay may ring.** Skysay dials the
+   extension number itself, and FreePBX treats a number that arrives on a
+   trunk as an incoming number. Add an inbound route whose number is the
+   extension (`204`) and whose destination is that extension. Without it the
+   test reads "Nobody answered the call".
+3. **Your firewall.** Allow SIP on the port you entered and your phone
+   system's audio ports (RTP; `10000`–`20000` UDP unless you changed them)
+   from the address under **Allow our calls**.
+
+The trunk comes down to this PJSIP configuration, with `203.0.113.10`
+standing for the address under **Allow our calls**:
+
+```ini
+[skysay]
+type=endpoint
+transport=0.0.0.0-udp
+context=from-pstn
+aors=skysay
+disallow=all
+allow=ulaw,alaw
+dtmf_mode=rfc4733
+direct_media=no
+rtp_symmetric=yes
+force_rport=yes
+rewrite_contact=yes
+
+[skysay]
+type=aor
+contact=sip:203.0.113.10:5060
+
+[skysay]
+type=identify
+endpoint=skysay
+match=203.0.113.10/32
+```
+
+To have your phone system ask Skysay to log in, add a login and password to
+the trunk and enter the same two under **SIP login** and **Password** on the
+phone server:
+
+```ini
+[skysay-auth]
+type=auth
+auth_type=userpass
+username=acme-in
+password=<your password>
+
+; and on the endpoint above
+auth=skysay-auth
+```
+
+> Lena adds the trunk and an inbound route for `204` to her reception desk,
+> then selects **Test call** with extension `204`. Her desk phone rings and
+> she enters the code. For the accounts desk she adds an inbound route for
+> `210` and selects **Test another extension**.
+
 ## Run the test call
 
 1. Under **Ring a phone**, enter the extension of a phone (3 to 20 digits),
