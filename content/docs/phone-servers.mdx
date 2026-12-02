@@ -37,6 +37,32 @@ verified or not.
      Every call Skysay makes to this phone system shows it.
 3. Select **Add phone server**.
 
+### Remove a phone server
+
+Select **Remove** on a phone server in Settings and confirm. It leaves your
+phone servers and no longer counts toward the 20 a workspace can have. There
+is no restore: to use the same phone system again, add it again and test it.
+
+Removing it ends its verification and empties its tested extensions, deletes
+its stored SIP password and the connection Skysay keeps for it, and closes a
+test call still running or waiting for its code (the test reads
+`failed` · `server_changed`). Skysay's voice host stops accepting traffic from
+its address for this phone server; another phone server or SIP connection with
+the same address keeps its own admission.
+
+An AI agent whose **Transfer to a human** goes to the removed phone server is
+not changed and is not blocked: a hand-over to it is refused and the AI agent
+carries on with the caller, as for a phone server that is no longer verified.
+Its settings show "Saved phone server is unavailable" until you choose another
+one.
+
+> Lena added her office phone system with a mistyped IP address, then added
+> it again correctly. She selects **Remove** on the wrong one and confirms. It
+> is gone from her phone servers, and her AI agents can no longer ring it.
+> Later a caller asks her front-desk AI agent for reception, which still
+> pointed at the removed server: the AI agent says it cannot put the call
+> through right now and keeps helping the caller.
+
 ## Allow Skysay's calls
 
 Each phone server shows the addresses Skysay's calls come from, under
@@ -180,7 +206,7 @@ now. Try again in N minutes."
 | The call ended before the code was said | `failed` · `not_played` | The call was answered, but hung up before the code finished playing | Start a new test call, answer a phone, and stay on the line until the call hangs up |
 | Skysay could not place the test call | `failed` · `call_not_placed` | Skysay's side failed before it dialled | Try again in a minute |
 | The test call ended without a result | `failed` · `call_not_completed` | The test ran out of time without a final result from Skysay's side | Try again |
-| The phone server changed during the test | `failed` · `server_changed` | You saved a change while the test was running or waiting for the code | Test it again |
+| The phone server changed during the test | `failed` · `server_changed` | You saved a change, or removed the phone server, while the test was running or waiting for the code | Test it again |
 | Three wrong codes were entered | `failed` · `wrong_code` | Three wrong six-digit codes were entered while the test was waiting for the code | Start a new test call |
 | A newer test call replaced this one | `failed` · `superseded` | A newer test call started for this phone server while this one was waiting for its code | Use the code from the newer test call instead |
 | The 5 minutes passed | `expired` · `code_not_entered` | Five minutes passed after the code was spoken without a matching code being entered | Start a new test call |
@@ -240,7 +266,7 @@ Changing only its name keeps it verified and keeps its tested extensions.
   customers on one address) is not supported yet.
 - A phone server saved before IP addresses were required keeps its old text
   and asks for the IP address; it cannot be tested until you enter one.
-- A workspace can have up to 20 phone servers.
+- A workspace can have up to 20 phone servers; a removed one does not count.
 - A phone server can have at most **20 tested extensions** at its current
   address and settings (testing a 21st distinct extension is refused with
   `phone_server_extensions_full`; re-testing an already tested one is allowed).
@@ -263,6 +289,7 @@ Changing only its name keeps it verified and keeps its tested extensions.
 | List | `GET /v1/phone-servers` | `list_phone_servers` |
 | Read | `GET /v1/phone-servers/{phone_server_id}` | — |
 | Change | `PATCH /v1/phone-servers/{phone_server_id}` | — |
+| Remove | `DELETE /v1/phone-servers/{phone_server_id}` | `delete_phone_server` |
 | Start a test call | `POST /v1/phone-servers/{phone_server_id}/test-calls` with `{"extension": "204"}` and optional `language` (`en`, `et`, `de`, `es`, `fr`, `ru`, `it`, or `ar`) | `start_phone_server_test_call` |
 | Read the test | `GET /v1/phone-servers/{phone_server_id}/test-calls/{test_call_id}` | `get_phone_server_test_call` |
 | Enter the code | `POST /v1/phone-servers/{phone_server_id}/test-calls/{test_call_id}/code` with `{"code": "123456"}` | `enter_phone_server_test_call_code` |
@@ -287,6 +314,10 @@ with the test and the server's verification state (and adds the extension to
 `phone_server_test_not_ready`, and entering after 5 minutes answers `409`
 `phone_server_code_expired`.
 
-Reading needs `numbers:read`; adding, changing, testing and entering the code
-need `numbers:write`. See the [API reference](/docs/api-reference) for the
+Removing answers `200` with `{"id": "psrv_…", "deleted": true}`. A removed
+phone server then answers `404` to every read, change, test call and repeated
+removal, as an unknown one does, and is in no list.
+
+Reading needs `numbers:read`; adding, changing, removing, testing and entering
+the code need `numbers:write`. See the [API reference](/docs/api-reference) for the
 exact shapes.
