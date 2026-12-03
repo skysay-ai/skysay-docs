@@ -11679,6 +11679,477 @@
         ]
       }
     },
+    "/v1/agents/{agent_id}/sms-messages": {
+      "get": {
+        "description": "Requires agents:read. The messages the AI agent can offer to text a caller, in its own project.",
+        "operationId": "listAgentSmsMessages",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The AI agent's messages (at most 16), each with its revision, the sender name, the workspace's default send time, the agent's languages and the fields a text can use.",
+                  "properties": {
+                    "agent_id": {
+                      "type": "string"
+                    },
+                    "available_fields": {
+                      "items": {
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "default_delay_minutes": {
+                      "type": "integer"
+                    },
+                    "default_timing": {
+                      "type": "string"
+                    },
+                    "languages": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "primary_language": {
+                      "type": "string"
+                    },
+                    "project_id": {
+                      "type": "string"
+                    },
+                    "published_templates": {
+                      "items": {
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "rules": {
+                      "items": {
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "sender_name": {
+                      "type": "string"
+                    },
+                    "tool_budget_available": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "agent_id",
+                    "project_id",
+                    "sender_name",
+                    "rules",
+                    "available_fields"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The AI agent's messages"
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Missing permission, or another workspace's organization_id"
+          },
+          "404": {
+            "description": "No such project or AI agent in the authenticated workspace"
+          }
+        },
+        "summary": "List an AI agent's SMS messages",
+        "tags": [
+          "Agents"
+        ],
+        "x-required-scopes": [
+          "agents:read"
+        ]
+      }
+    },
+    "/v1/agents/{agent_id}/sms-messages/preview": {
+      "post": {
+        "description": "Requires agents:read and sms:read. Renders the text with sample values and quotes its sender and price for one recipient. Nothing is sent, stored or charged.",
+        "operationId": "previewAgentSmsMessage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "language": {
+                    "description": "Which translation to render; default: the AI agent's first language.",
+                    "maxLength": 48,
+                    "type": "string"
+                  },
+                  "message": {
+                    "description": "The text per language: {\"text\": {\"en\": \"We are at {{address}}.\"}}. 1 to 1600 characters each, in at most 64 languages. {{name}} inserts a field the AI agent's message list names in available_fields.",
+                    "type": "object"
+                  },
+                  "purpose": {
+                    "description": "booking needs the appointment date and time in the text.",
+                    "enum": [
+                      "directions",
+                      "support_reference",
+                      "quote_followup",
+                      "booking",
+                      "custom"
+                    ],
+                    "type": "string"
+                  },
+                  "sample": {
+                    "description": "Example values to render the text with: business_name, callback_number, start_utc and timezone (for a booking), and fields (the call fields by name). Nothing is sent or stored.",
+                    "type": "object"
+                  },
+                  "to_e164": {
+                    "description": "A recipient to price, in international format, for example +12025550123.",
+                    "maxLength": 32,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "triggers": {
+                    "description": "When the AI agent may offer the text: one or more of the listed triggers.",
+                    "items": {
+                      "enum": [
+                        "caller_request",
+                        "booking_confirmed",
+                        "agent_offer",
+                        "flow_step"
+                      ],
+                      "type": "string"
+                    },
+                    "maxItems": 4,
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "message",
+                  "purpose",
+                  "triggers",
+                  "to_e164",
+                  "sample"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "description": "eligible false carries a reason; eligible true the sender, its country, the segments and the price.",
+                      "properties": {
+                        "amount_minor": {
+                          "type": "integer"
+                        },
+                        "currency": {
+                          "type": "string"
+                        },
+                        "destination_country": {
+                          "type": "string"
+                        },
+                        "eligible": {
+                          "type": "boolean"
+                        },
+                        "expected_display": {
+                          "type": "string"
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "segments": {
+                          "type": "integer"
+                        },
+                        "sender": {
+                          "type": "string"
+                        },
+                        "sender_kind": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "eligible"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "body": {
+                          "type": "string"
+                        },
+                        "language": {
+                          "type": "string"
+                        },
+                        "missing_fields": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The rendered text and its quote"
+          },
+          "400": {
+            "description": "Invalid message or sample"
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Missing permission, or another workspace's organization_id"
+          },
+          "404": {
+            "description": "No such project or AI agent in the authenticated workspace"
+          }
+        },
+        "summary": "Preview an AI agent's SMS message",
+        "tags": [
+          "Agents"
+        ],
+        "x-required-scopes": [
+          "agents:read",
+          "sms:read"
+        ]
+      }
+    },
+    "/v1/agents/{agent_id}/sms-messages/{message_id}": {
+      "put": {
+        "description": "Requires agents:read, agents:write and sms:send. Adds the message or changes it, including switching it on or off. The AI agent offers it on later calls; a text is sent only after the caller agrees, at the price shown then. Changing a message skips its texts agreed but not yet sent.",
+        "operationId": "saveAgentSmsMessage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The message's id, unique across Skysay: give a new message a new UUID (an id in use elsewhere answers 409). Letters, digits, _ and -, starting with a letter or digit.",
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "condition": {
+                    "description": "When to offer it, in your words; may be empty.",
+                    "maxLength": 300,
+                    "type": "string"
+                  },
+                  "delay_minutes": {
+                    "description": "Minutes after the call ends, for later.",
+                    "maximum": 1440,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "enabled": {
+                    "description": "False switches the message off; there is no delete.",
+                    "type": "boolean"
+                  },
+                  "expected_revision": {
+                    "description": "The message's revision as last read; 0 for a new message. A different value is refused with 409.",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "message": {
+                    "description": "The text per language: {\"text\": {\"en\": \"We are at {{address}}.\"}}. 1 to 1600 characters each, in at most 64 languages. {{name}} inserts a field the AI agent's message list names in available_fields.",
+                    "type": "object"
+                  },
+                  "name": {
+                    "description": "Its name, distinct within the AI agent.",
+                    "maxLength": 90,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "purpose": {
+                    "description": "booking needs the appointment date and time in the text.",
+                    "enum": [
+                      "directions",
+                      "support_reference",
+                      "quote_followup",
+                      "booking",
+                      "custom"
+                    ],
+                    "type": "string"
+                  },
+                  "timing": {
+                    "description": "during: while the call runs; end: when the call ends; later: delay_minutes after the call ends. inherit: the workspace default.",
+                    "enum": [
+                      "during",
+                      "end",
+                      "later",
+                      "inherit"
+                    ],
+                    "type": "string"
+                  },
+                  "triggers": {
+                    "description": "When the AI agent may offer the text: one or more of the listed triggers.",
+                    "items": {
+                      "enum": [
+                        "caller_request",
+                        "booking_confirmed",
+                        "agent_offer",
+                        "flow_step"
+                      ],
+                      "type": "string"
+                    },
+                    "maxItems": 4,
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "expected_revision",
+                  "name",
+                  "enabled",
+                  "purpose",
+                  "triggers",
+                  "condition",
+                  "timing",
+                  "delay_minutes",
+                  "message"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The AI agent's messages (at most 16), each with its revision, the sender name, the workspace's default send time, the agent's languages and the fields a text can use.",
+                  "properties": {
+                    "agent_id": {
+                      "type": "string"
+                    },
+                    "available_fields": {
+                      "items": {
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "default_delay_minutes": {
+                      "type": "integer"
+                    },
+                    "default_timing": {
+                      "type": "string"
+                    },
+                    "languages": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "primary_language": {
+                      "type": "string"
+                    },
+                    "project_id": {
+                      "type": "string"
+                    },
+                    "published_templates": {
+                      "items": {
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "rules": {
+                      "items": {
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "sender_name": {
+                      "type": "string"
+                    },
+                    "tool_budget_available": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "agent_id",
+                    "project_id",
+                    "sender_name",
+                    "rules",
+                    "available_fields"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The AI agent's messages after the save"
+          },
+          "400": {
+            "description": "Invalid message, or no room for it among the AI agent's tools"
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Missing permission, or another workspace's organization_id"
+          },
+          "404": {
+            "description": "No such project or AI agent in the authenticated workspace"
+          },
+          "409": {
+            "description": "The message changed since it was read, or its name is taken"
+          }
+        },
+        "summary": "Save an AI agent's SMS message",
+        "tags": [
+          "Agents"
+        ],
+        "x-required-scopes": [
+          "agents:read",
+          "agents:write",
+          "sms:send"
+        ]
+      }
+    },
     "/v1/agents/{agent_id}/variables": {
       "get": {
         "description": "A pure read of the stored config, with the revision a write must name and the schema_hash a call admitted now would carry. Bound to the authenticated workspace: another workspace's agent and an unknown one are the same 404.",
@@ -16857,6 +17328,516 @@
         ],
         "x-required-scopes": [
           "calls:read"
+        ]
+      }
+    },
+    "/v1/close/actions/contacts": {
+      "post": {
+        "description": "Use an existing administrator-connected Close CRM organization. Never invent contact, lead or phone IDs. List contacts (25 per page, newest first) before selecting an exact phone. start_close_call places one billed Skysay AI call only with the user's explicit authorization; reuse request_key after uncertain results. Finished calls are logged to Close with their true status, AI summary and authenticated Skysay recording/transcript link. log_close_call exports an existing finished inbound or outbound call whose phone matches the selected contact. This sends call information to Close. An unconfirmed delivery may already exist remotely and is never automatically replayed. No SMS synchronization or Close dialer replacement.",
+        "operationId": "listCloseContacts",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "lead_id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "offset": {
+                    "default": 0,
+                    "maximum": 15000,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "project_id": {
+                    "description": "The workspace project the Close account is connected to.",
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "project_id"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": {
+                            "maxLength": 128,
+                            "minLength": 1,
+                            "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                            "type": "string"
+                          },
+                          "lead_id": {
+                            "maxLength": 128,
+                            "minLength": 1,
+                            "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                            "type": "string"
+                          },
+                          "name": {
+                            "maxLength": 200,
+                            "type": "string"
+                          },
+                          "phones": {
+                            "items": {
+                              "maxLength": 16,
+                              "pattern": "^\\+[1-9][0-9]{6,14}$",
+                              "type": "string"
+                            },
+                            "maxItems": 100,
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "lead_id",
+                          "name",
+                          "phones"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 25,
+                      "type": "array"
+                    },
+                    "pagination": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "has_more": {
+                          "type": "boolean"
+                        },
+                        "limit": {
+                          "const": 25,
+                          "type": "integer"
+                        },
+                        "next_offset": {
+                          "maximum": 15025,
+                          "minimum": 0,
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "returned": {
+                          "maximum": 25,
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "has_more",
+                        "next_offset",
+                        "returned",
+                        "limit"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "pagination"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bounded Close contact page or original Skysay call and delivery state"
+          },
+          "400": {
+            "description": "Invalid action or contact changed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing scope or explicit call authorization"
+          },
+          "404": {
+            "description": "Bound account or call not found"
+          },
+          "409": {
+            "description": "Installation changed, request-key conflict or refresh in progress"
+          }
+        },
+        "summary": "List close contacts",
+        "tags": [
+          "Integrations"
+        ],
+        "x-required-scopes": [
+          "agents:write"
+        ]
+      }
+    },
+    "/v1/close/actions/log": {
+      "post": {
+        "description": "Use an existing administrator-connected Close CRM organization. Never invent contact, lead or phone IDs. List contacts (25 per page, newest first) before selecting an exact phone. start_close_call places one billed Skysay AI call only with the user's explicit authorization; reuse request_key after uncertain results. Finished calls are logged to Close with their true status, AI summary and authenticated Skysay recording/transcript link. log_close_call exports an existing finished inbound or outbound call whose phone matches the selected contact. This sends call information to Close. An unconfirmed delivery may already exist remotely and is never automatically replayed. No SMS synchronization or Close dialer replacement.",
+        "operationId": "logCloseCall",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "call_id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "contact_id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "lead_id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "project_id": {
+                    "description": "The workspace project the Close account is connected to.",
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "project_id",
+                  "contact_id",
+                  "lead_id",
+                  "call_id"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "activity_id": {
+                      "maxLength": 128,
+                      "type": "string"
+                    },
+                    "call_id": {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                      "type": "string"
+                    },
+                    "delivery_status": {
+                      "enum": [
+                        "waiting",
+                        "queued",
+                        "submitting",
+                        "delivered",
+                        "failed",
+                        "unconfirmed",
+                        "cancelled"
+                      ],
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "call_id",
+                    "status",
+                    "delivery_status",
+                    "activity_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bounded Close contact page or original Skysay call and delivery state"
+          },
+          "400": {
+            "description": "Invalid action or contact changed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing scope or explicit call authorization"
+          },
+          "404": {
+            "description": "Bound account or call not found"
+          },
+          "409": {
+            "description": "Installation changed, request-key conflict or refresh in progress"
+          }
+        },
+        "summary": "Log close call",
+        "tags": [
+          "Integrations"
+        ],
+        "x-required-scopes": [
+          "agents:write",
+          "calls:write",
+          "recordings:read"
+        ]
+      }
+    },
+    "/v1/close/actions/outcome": {
+      "post": {
+        "description": "Use an existing administrator-connected Close CRM organization. Never invent contact, lead or phone IDs. List contacts (25 per page, newest first) before selecting an exact phone. start_close_call places one billed Skysay AI call only with the user's explicit authorization; reuse request_key after uncertain results. Finished calls are logged to Close with their true status, AI summary and authenticated Skysay recording/transcript link. log_close_call exports an existing finished inbound or outbound call whose phone matches the selected contact. This sends call information to Close. An unconfirmed delivery may already exist remotely and is never automatically replayed. No SMS synchronization or Close dialer replacement.",
+        "operationId": "getCloseCallOutcome",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "call_id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "project_id": {
+                    "description": "The workspace project the Close account is connected to.",
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "project_id",
+                  "call_id"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "activity_id": {
+                      "maxLength": 128,
+                      "type": "string"
+                    },
+                    "call_id": {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                      "type": "string"
+                    },
+                    "delivery_status": {
+                      "enum": [
+                        "waiting",
+                        "queued",
+                        "submitting",
+                        "delivered",
+                        "failed",
+                        "unconfirmed",
+                        "cancelled"
+                      ],
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "call_id",
+                    "status",
+                    "delivery_status",
+                    "activity_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bounded Close contact page or original Skysay call and delivery state"
+          },
+          "400": {
+            "description": "Invalid action or contact changed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing scope or explicit call authorization"
+          },
+          "404": {
+            "description": "Bound account or call not found"
+          },
+          "409": {
+            "description": "Installation changed, request-key conflict or refresh in progress"
+          }
+        },
+        "summary": "Get close call outcome",
+        "tags": [
+          "Integrations"
+        ],
+        "x-required-scopes": [
+          "calls:read"
+        ]
+      }
+    },
+    "/v1/close/actions/start": {
+      "post": {
+        "description": "Use an existing administrator-connected Close CRM organization. Never invent contact, lead or phone IDs. List contacts (25 per page, newest first) before selecting an exact phone. start_close_call places one billed Skysay AI call only with the user's explicit authorization; reuse request_key after uncertain results. Finished calls are logged to Close with their true status, AI summary and authenticated Skysay recording/transcript link. log_close_call exports an existing finished inbound or outbound call whose phone matches the selected contact. This sends call information to Close. An unconfirmed delivery may already exist remotely and is never automatically replayed. No SMS synchronization or Close dialer replacement.",
+        "operationId": "startCloseCall",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "authorized": {
+                    "const": true,
+                    "type": "boolean"
+                  },
+                  "contact_id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "lead_id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "phone": {
+                    "maxLength": 16,
+                    "pattern": "^\\+[1-9][0-9]{6,14}$",
+                    "type": "string"
+                  },
+                  "project_id": {
+                    "description": "The workspace project the Close account is connected to.",
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "request_key": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "project_id",
+                  "contact_id",
+                  "lead_id",
+                  "phone",
+                  "request_key",
+                  "authorized"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "activity_id": {
+                      "maxLength": 128,
+                      "type": "string"
+                    },
+                    "call_id": {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                      "type": "string"
+                    },
+                    "delivery_status": {
+                      "enum": [
+                        "waiting",
+                        "queued",
+                        "submitting",
+                        "delivered",
+                        "failed",
+                        "unconfirmed",
+                        "cancelled"
+                      ],
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "call_id",
+                    "status",
+                    "delivery_status",
+                    "activity_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bounded Close contact page or original Skysay call and delivery state"
+          },
+          "400": {
+            "description": "Invalid action or contact changed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing scope or explicit call authorization"
+          },
+          "404": {
+            "description": "Bound account or call not found"
+          },
+          "409": {
+            "description": "Installation changed, request-key conflict or refresh in progress"
+          }
+        },
+        "summary": "Start close call",
+        "tags": [
+          "Integrations"
+        ],
+        "x-required-scopes": [
+          "agents:write",
+          "calls:write",
+          "recordings:read"
         ]
       }
     },
@@ -23363,6 +24344,412 @@
         ],
         "x-required-scopes": [
           "agents:read",
+          "sms:read"
+        ]
+      }
+    },
+    "/v1/sms/agent-message-defaults": {
+      "get": {
+        "description": "Requires sms:read. When a message that inherits the default is sent.",
+        "operationId": "getAgentSmsMessageDefaults",
+        "parameters": [
+          {
+            "description": "A project of the authenticated workspace; default: its first project.",
+            "in": "query",
+            "name": "project_id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "delay_minutes": {
+                      "type": "integer"
+                    },
+                    "project_id": {
+                      "type": "string"
+                    },
+                    "timing": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "project_id",
+                    "timing",
+                    "delay_minutes"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The default"
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Missing permission, or another workspace's organization_id"
+          },
+          "404": {
+            "description": "No such project or AI agent in the authenticated workspace"
+          }
+        },
+        "summary": "Get the default send time of AI agent texts",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:read"
+        ]
+      },
+      "put": {
+        "description": "Requires agents:write, sms:read and sms:send.",
+        "operationId": "setAgentSmsMessageDefaults",
+        "parameters": [
+          {
+            "description": "A project of the authenticated workspace; default: its first project.",
+            "in": "query",
+            "name": "project_id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "delay_minutes": {
+                    "description": "Minutes after the call ends, for later.",
+                    "maximum": 1440,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "timing": {
+                    "description": "during: while the call runs; end: when the call ends; later: delay_minutes after the call ends.",
+                    "enum": [
+                      "during",
+                      "end",
+                      "later"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "timing",
+                  "delay_minutes"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "delay_minutes": {
+                      "type": "integer"
+                    },
+                    "project_id": {
+                      "type": "string"
+                    },
+                    "timing": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "project_id",
+                    "timing",
+                    "delay_minutes"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The saved default"
+          },
+          "400": {
+            "description": "Unsupported timing or delay"
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Missing permission, or another workspace's organization_id"
+          },
+          "404": {
+            "description": "No such project or AI agent in the authenticated workspace"
+          }
+        },
+        "summary": "Set the default send time of AI agent texts",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "agents:write",
+          "sms:read",
+          "sms:send"
+        ]
+      }
+    },
+    "/v1/sms/sender-name": {
+      "get": {
+        "description": "Requires sms:read. The project's sender name for AI agent texts (empty when none is set).",
+        "operationId": "getSmsSenderName",
+        "parameters": [
+          {
+            "description": "A project of the authenticated workspace; default: its first project.",
+            "in": "query",
+            "name": "project_id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "project_id": {
+                      "type": "string"
+                    },
+                    "recipient_groups": {
+                      "description": "The countries texts go to under the name, by what recipients see.",
+                      "items": {
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "sender_name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "project_id",
+                    "sender_name"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The sender name"
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Missing permission, or another workspace's organization_id"
+          },
+          "404": {
+            "description": "No such project or AI agent in the authenticated workspace"
+          }
+        },
+        "summary": "Get the SMS sender name",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:read"
+        ]
+      },
+      "put": {
+        "description": "Requires sms:read and sms:send. Sets the name AI agent texts go out under. Each change is audited. A text a caller agreed to under the earlier name is not sent.",
+        "operationId": "setSmsSenderName",
+        "parameters": [
+          {
+            "description": "A project of the authenticated workspace; default: its first project.",
+            "in": "query",
+            "name": "project_id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "sender_name": {
+                    "description": "What recipients see as the sender where the country shows a name: 3 to 11 letters A-Z, digits and spaces, with at least one letter and no space at either end. A text a caller agreed to under an earlier name is not sent.",
+                    "maxLength": 11,
+                    "minLength": 3,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "sender_name"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "project_id": {
+                      "type": "string"
+                    },
+                    "sender_name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "project_id",
+                    "sender_name"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The saved name"
+          },
+          "400": {
+            "description": "The name breaks the rule"
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Missing permission, or another workspace's organization_id"
+          },
+          "404": {
+            "description": "No such project or AI agent in the authenticated workspace"
+          }
+        },
+        "summary": "Set the SMS sender name",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:read",
+          "sms:send"
+        ]
+      }
+    },
+    "/v1/sms/sender-preview": {
+      "post": {
+        "description": "Requires sms:read. Who a text to this recipient comes from and what it costs. Nothing is sent, stored or charged.",
+        "operationId": "previewSmsSender",
+        "parameters": [
+          {
+            "description": "A project of the authenticated workspace; default: its first project.",
+            "in": "query",
+            "name": "project_id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "body": {
+                    "maxLength": 1600,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "to_e164": {
+                    "description": "A recipient to price, in international format, for example +12025550123.",
+                    "maxLength": 32,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "to_e164",
+                  "body"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "eligible false carries a reason; eligible true the sender, its country, the segments and the price.",
+                  "properties": {
+                    "amount_minor": {
+                      "type": "integer"
+                    },
+                    "currency": {
+                      "type": "string"
+                    },
+                    "destination_country": {
+                      "type": "string"
+                    },
+                    "eligible": {
+                      "type": "boolean"
+                    },
+                    "expected_display": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "segments": {
+                      "type": "integer"
+                    },
+                    "sender": {
+                      "type": "string"
+                    },
+                    "sender_kind": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "eligible"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The quote"
+          },
+          "400": {
+            "description": "Invalid recipient or text"
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Missing permission, or another workspace's organization_id"
+          },
+          "404": {
+            "description": "No such project or AI agent in the authenticated workspace"
+          }
+        },
+        "summary": "Preview an SMS sender and price",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
           "sms:read"
         ]
       }
