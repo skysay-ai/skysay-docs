@@ -288,6 +288,44 @@ This event is readable here but is **not** part of the webhook catalogue, so it
 is never delivered to a webhook endpoint. Poll the events endpoint for it, or
 read it alongside the rest of a call's evidence.
 
+### `browser.media_stats`
+
+Written for a browser call (a [public link](/docs/public-link) or
+[embedded](/docs/embed-an-agent) conversation, a workspace
+[browser test](/docs/trial-calls), or a homepage demo) when the visitor's page
+ends the call. It is what the visitor's browser counted on the call's audio,
+so you can check whether a call that "sounded choppy" lost audio on its way to
+the visitor. The page reads the counters every few seconds and once more as
+the call ends, and sends them with the request that ends the call.
+
+| Field | Meaning |
+| --- | --- |
+| `received.packets_received` | Packets of the AI agent's audio the browser received. |
+| `received.packets_lost` | Packets of the AI agent's audio that never arrived. |
+| `received.jitter_ms` | How unevenly the AI agent's audio arrived, in milliseconds (the browser's latest figure). |
+| `received.concealed_samples` | Audio samples the browser had to invent to cover missing audio. Compare with `total_samples_received`. |
+| `received.concealment_events` | How many times the browser started covering missing audio. |
+| `received.total_samples_received` | Audio samples received in total. |
+| `received.jitter_buffer_delay_ms` | Average time the AI agent's audio waited in the browser before playing, in milliseconds. |
+| `sent.packets_sent` | Packets of the visitor's microphone audio the browser sent. |
+| `sent.packets_lost` | Packets of the visitor's audio the media server reported lost. |
+| `sent.round_trip_time_ms` | Average round trip between the browser and the media server, in milliseconds. |
+| `reading_age_ms` | How old the counters were when sent: `0` for a reading taken as the call ended. |
+
+Every field is optional: a figure the browser does not report is left out,
+never written as `0`. A page that is closed abruptly sends its last reading,
+which can be older than a few seconds (`reading_age_ms` says how old); a
+workspace browser test whose tab is closed sends nothing. The first valid
+report for a call is kept; a report with an unknown field or an impossible
+number is dropped whole. It holds numbers only: no network addresses, device
+names or browser details.
+
+These are the browser's own counters. They show that audio went missing or
+arrived late on its way to the visitor, not where: the network, the visitor's
+device and the media server look the same from here. They decide nothing
+about the call and are never billed. Like the events above, this event is
+never delivered to a webhook endpoint.
+
 ## Play a recording in Calls
 
 The recording player in a call in **Calls** has play and pause, a speed button
