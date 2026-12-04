@@ -158,8 +158,10 @@ three things:
    arrive like calls from a provider, so an extension number alone is not
    found. Open **Dialplan** > **Destinations**, add a destination of type
    **Inbound** whose number is what you will enter in Skysay (`3210`), and
-   choose the extension as its action. Without it the test reads "Nobody
-   answered the call".
+   choose the extension as its action (`210`). Wherever Skysay asks for an
+   extension, in the test call and in an AI agent's hand-over, enter that
+   destination number (`3210`), not the extension it rings. Without the
+   destination the test reads "Nobody answered the call".
 3. **Your firewall.** Allow SIP on port `5060` and your phone system's audio
    ports (RTP; `16384`–`32768` UDP unless you changed them) from the address
    under **Allow our calls**.
@@ -187,16 +189,25 @@ ring its own number across all tenants.
 > both have an extension `210`. In Acme's domain the partner adds the inbound
 > destination `3210` for Acme's `210`; in Bravo's domain, `4210` for Bravo's
 > `210`. A test call to `3210` rings only Acme's phone, a test call to `4210`
-> only Bravo's, and `5210`, which has no destination, rings nobody.
+> only Bravo's, and `5210`, which has no destination, rings nobody. Acme's AI
+> agent hands its callers over to `3210`:
+>
+> Caller: "Can I speak to someone at the accounts desk?"
+>
+> AI agent: "One moment, I'll try them now."
+>
+> Acme's phone on `210` rings and Dana answers: "Accounts desk, this is
+> Dana." Bravo's `210` stays silent.
 
 #### With a SIP login instead
 
 To have FusionPBX ask Skysay to log in, leave Skysay out of the access list.
-FusionPBX looks a login up in the domain Skysay dialled, and Skysay dials
-your phone system's IP address, so the login has to be an extension in the
-domain named after that IP address (a new FusionPBX install creates it).
-Create an extension there for Skysay and enter its number and password under
-**SIP login** and **Password** on the phone server.
+Skysay dials your phone system's IP address, and FusionPBX asked for a login
+of the domain with that name. We tested a login that is an extension in the
+domain named exactly after the IP address (a new FusionPBX install creates
+that domain); a login in a domain with another name was not tested. Create
+an extension there for Skysay and enter its number and password under **SIP
+login** and **Password** on the phone server.
 
 A call that logged in arrives inside that domain, as if that extension had
 dialled: enter the number of an extension of that domain (`220`) in Skysay.
@@ -206,7 +217,13 @@ the access list and inbound destinations above.
 > Jonas runs FusionPBX at `198.51.100.7` for his own office. He creates the
 > extension `900` in the domain `198.51.100.7`, enters `900` and its password
 > on the phone server, and selects **Test call** with extension `220`. The
-> phone on `220` rings and he enters the code.
+> phone on `220` rings and he answers:
+>
+> Skysay: "This is Skysay. Someone is connecting this phone system to a
+> Skysay workspace. If that is you, enter this code in Skysay: 4 1 8 2 7 3.
+> Again: 4 1 8 2 7 3. If it is not you, hang up."
+>
+> Jonas enters `418273` and the phone server reads **Verified**.
 
 ## Run the test call
 
