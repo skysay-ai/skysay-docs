@@ -183,6 +183,52 @@ these:
 If your carrier's portal doesn't list the addresses it sends calls from, ask
 its support for them.
 
+### From your own FusionPBX
+
+The same connection works when the calls come from your own phone system
+instead of a carrier's. Tested with FusionPBX 5.6 on FreeSWITCH 1.11: calls
+from an extension through a FusionPBX gateway to an AI agent, with Skysay
+recognising FusionPBX by its address and with a SIP login, each over UDP and
+TCP, with PCMU and with PCMA audio. Keypad tones reach Skysay in the standard
+form (RFC 4733).
+
+In Skysay, enter your FusionPBX's public IP address under **Your carrier's IP
+addresses**. The number you add is still one of your own numbers, confirmed
+as in [Add your numbers](#add-your-numbers). In FusionPBX:
+
+1. **A gateway to Skysay.** Open **Accounts** > **Gateways** and add one
+   with:
+   - **Proxy**: the Skysay SIP server from the **At your carrier** panel.
+   - **Register**: `False`. Skysay does not accept registrations.
+   - **Username** and **Password**: leave them empty when Skysay recognises
+     your address. If you set a SIP login for incoming calls on the
+     connection [through the API](/docs/bring-your-own-sip-trunk#create-the-connection),
+     enter that login here; FusionPBX answers Skysay's request for it by
+     itself.
+   - **Transport**: `tcp` if you chose TCP; leave it empty for UDP.
+2. **An outbound route to the gateway.** Open **Dialplan** > **Outbound
+   Routes** and add a route whose pattern matches the number you added to
+   the connection and whose gateway is the one from step 1. Send the number
+   in a format you chose on the connection, such as `12025550144`.
+3. **Your firewall.** A gateway's calls leave FusionPBX from port `5080`
+   unless you changed it. Allow the Skysay addresses from the panel to answer
+   on that port, and allow your audio ports (RTP; `16384`–`32768` UDP unless
+   you changed them).
+
+Set **Outbound Caller ID Number** on the extensions that call the AI agent.
+Without it FusionPBX sends the name `FreeSWITCH` as the caller, and that is
+what the call shows in Skysay.
+
+> Mara's office runs FusionPBX. She adds `+1 202 555 0144` to her SIP
+> connection for her booking AI agent, adds the gateway and an outbound route
+> for `12025550144` in FusionPBX, and dials it from her desk phone.
+>
+> AI agent: "Hello, this is Acme Dental, how can I help you today?"
+>
+> Mara: "What are your opening hours this week?"
+>
+> AI agent: "We are open Monday to Friday, nine to five."
+
 ## When something doesn't work
 
 - **A refused IP address:** use your carrier's public IPv4 addresses. Host
