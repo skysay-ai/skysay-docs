@@ -1,5 +1,9 @@
 # Skysay docs: rules for agents
 
+## Customer guides
+
+Follow the [writing conventions for customer guides](README.md#writing-customer-guides) when editing public documentation.
+
 ## Do not edit the release log in a feature pull request
 
 - A feature pull request never changes `content/docs/changelog.mdx`. The
