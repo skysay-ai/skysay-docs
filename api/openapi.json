@@ -989,6 +989,30 @@
               },
               "slug": {
                 "type": "string"
+              },
+              "social_image_version": {
+                "description": "Cache version token for the link's dynamically rendered social preview image.",
+                "type": "string"
+              },
+              "social_subtitle": {
+                "description": "Custom subtitle for the link's social preview card, or empty when using the default.",
+                "maxLength": 100,
+                "type": "string"
+              },
+              "social_theme": {
+                "description": "Visual theme of the link's social preview card.",
+                "enum": [
+                  "light",
+                  "dark",
+                  "blue"
+                ],
+                "example": "light",
+                "type": "string"
+              },
+              "social_title": {
+                "description": "Custom headline for the link's social preview card, or empty when using the default.",
+                "maxLength": 60,
+                "type": "string"
               }
             },
             "required": [
@@ -997,7 +1021,11 @@
               "live_enabled",
               "path",
               "daily_conversations_per_visitor",
-              "concurrent_conversations"
+              "concurrent_conversations",
+              "social_title",
+              "social_subtitle",
+              "social_theme",
+              "social_image_version"
             ],
             "type": [
               "object",
@@ -2313,6 +2341,93 @@
         ],
         "type": "object"
       },
+      "BrowserAudioStats": {
+        "additionalProperties": false,
+        "description": "Optional. What the visitor's browser counted on this call's audio, sent with the settle. Every key is optional; a figure the browser does not report is left out, never sent as 0. Anything unknown, negative, not finite or over its bound drops the whole object, and the settle still succeeds. The first valid report is stored once as the call's browser.media_stats event; it decides nothing and is never billed.",
+        "properties": {
+          "reading_age_ms": {
+            "description": "How old the reading was when sent: 0 for a final read, otherwise its real age.",
+            "maximum": 3600000,
+            "minimum": 0,
+            "type": "number"
+          },
+          "received": {
+            "additionalProperties": false,
+            "minProperties": 1,
+            "properties": {
+              "concealed_samples": {
+                "description": "Audio samples the browser had to invent to cover missing audio, summed.",
+                "maximum": 10000000000,
+                "minimum": 0,
+                "type": "number"
+              },
+              "concealment_events": {
+                "description": "How many times the browser started covering missing audio, summed.",
+                "maximum": 10000000,
+                "minimum": 0,
+                "type": "number"
+              },
+              "jitter_buffer_delay_ms": {
+                "description": "Average time audio waited in the browser's jitter buffer, in milliseconds.",
+                "maximum": 600000,
+                "minimum": 0,
+                "type": "number"
+              },
+              "jitter_ms": {
+                "description": "The largest latest interarrival jitter across the AI agent's audio streams, in milliseconds.",
+                "maximum": 600000,
+                "minimum": 0,
+                "type": "number"
+              },
+              "packets_lost": {
+                "description": "Packets lost, summed; a negative count reported by the browser is sent as 0.",
+                "maximum": 10000000,
+                "minimum": 0,
+                "type": "number"
+              },
+              "packets_received": {
+                "description": "Packets of the AI agent's audio this browser received, summed over its audio streams.",
+                "maximum": 10000000,
+                "minimum": 0,
+                "type": "number"
+              },
+              "total_samples_received": {
+                "description": "Audio samples received, summed; the base for concealed_samples.",
+                "maximum": 10000000000,
+                "minimum": 0,
+                "type": "number"
+              }
+            },
+            "type": "object"
+          },
+          "sent": {
+            "additionalProperties": false,
+            "minProperties": 1,
+            "properties": {
+              "packets_lost": {
+                "description": "Packets of the visitor's audio the media server reported lost, summed.",
+                "maximum": 10000000,
+                "minimum": 0,
+                "type": "number"
+              },
+              "packets_sent": {
+                "description": "Packets of the visitor's microphone audio this browser sent, summed.",
+                "maximum": 10000000,
+                "minimum": 0,
+                "type": "number"
+              },
+              "round_trip_time_ms": {
+                "description": "Round-trip time to the media server, the largest per-stream average, in milliseconds.",
+                "maximum": 600000,
+                "minimum": 0,
+                "type": "number"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
       "BuiltinAgentTool": {
         "description": "A built-in tool the AI agent can invoke during a call. For `transfer_to_human`, set exactly one destination: either `phone_number` (full E.164, e.g. `+12025550100`) or `phone_server_id` plus `extension` (3 to 20 ASCII digits, leading zeroes kept, e.g. `0204`) on a verified phone server whose extension passed a test call at its current revision; the phone system sees the server's Skysay number.",
         "examples": [
@@ -3260,7 +3375,7 @@
             "type": "object"
           },
           "type": {
-            "description": "e.g. call.created, call.queued, call.dialing, call.answered, media.started, call.ended, call.failed, call.canceled, call.live_blocked, plus internal-only bookkeeping types such as wallet.reserved, wallet.settled, call.authorization, call.policy_evaluated, number.matched. call.completed is the one terminal type never written here -- it is only ever delivered to webhooks.",
+            "description": "e.g. call.created, call.queued, call.dialing, call.answered, media.started, call.ended, call.failed, call.canceled, call.live_blocked, browser.media_stats (a browser call's audio as the visitor's browser counted it, the settle's audio_stats as stored; diagnostic only), plus internal-only bookkeeping types such as wallet.reserved, wallet.settled, call.authorization, call.policy_evaluated, number.matched. call.completed is the one terminal type never written here -- it is only ever delivered to webhooks.",
             "type": "string"
           }
         },
@@ -9765,7 +9880,7 @@
     },
     "/v1/agents/{agent_id}/browser-sessions/{session_id}/settle": {
       "post": {
-        "description": "Ends the reservation. Repeating it is safe. In the response, busy is true when the voice service was full and turned the session away before an AI agent joined; that session's call is canceled and not charged.",
+        "description": "Ends the reservation. Repeating it is safe. In the response, busy is true when the voice service was full and turned the session away before an AI agent joined; that session's call is canceled and not charged. The optional audio_stats are what the browser counted on the call's audio; the first valid report is stored as the call's browser.media_stats event, also on a repeated settle.",
         "operationId": "settleAgentBrowserSession",
         "parameters": [
           {
@@ -9785,6 +9900,32 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "audio_stats": {
+                    "$ref": "#/components/schemas/BrowserAudioStats"
+                  },
+                  "reason": {
+                    "description": "Why the page ended the session, for the call's record.",
+                    "type": "string"
+                  },
+                  "settle_secret": {
+                    "description": "The settle_secret the reservation returned.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "settle_secret"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -10649,7 +10790,7 @@
         ]
       },
       "patch": {
-        "description": "Requires agents:write, and recordings:read to send recordings; the response includes the shared conversations only with recordings:read. Send any of slug, enabled, live_enabled, daily_conversations_per_visitor, concurrent_conversations, phone_number_ids and recordings. Unspecified settings are preserved. Publishing for the first time requires a slug. A rename releases the old address, which stops opening this AI agent. Turning an unset link off succeeds without reserving an address. While enabled, anonymous visitors can start browser calls billed to the workspace.",
+        "description": "Requires agents:write, and recordings:read to send recordings; the response includes the shared conversations only with recordings:read. Send any of slug, enabled, live_enabled, daily_conversations_per_visitor, concurrent_conversations, phone_number_ids, social_title, social_subtitle, social_theme and recordings. Unspecified settings are preserved. Publishing for the first time requires a slug. A rename releases the old address, which stops opening this AI agent. Turning an unset link off succeeds without reserving an address. While enabled, anonymous visitors can start browser calls billed to the workspace.",
         "operationId": "updateAgentPublicLink",
         "parameters": [
           {
@@ -10744,6 +10885,31 @@
                   "slug": {
                     "description": "The last segment of the URL. After trimming and lowercasing it must have 3 to 40 characters and contain letters a-z, digits, and single hyphens between words. Reserved addresses are refused.",
                     "type": "string"
+                  },
+                  "social_subtitle": {
+                    "description": "Optional custom subtitle shown beneath the headline on the link's social preview card (single-line plain text, up to 100 characters). Send null or an empty string to use the default subtitle.",
+                    "maxLength": 100,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "social_theme": {
+                    "description": "Visual theme of the link's social preview card: light (default, Daylight Studio), dark (deep navy studio), or blue (Skysay blue studio).",
+                    "enum": [
+                      "light",
+                      "dark",
+                      "blue"
+                    ],
+                    "type": "string"
+                  },
+                  "social_title": {
+                    "description": "Optional custom headline shown on the link's social preview card and share metadata (single-line plain text, up to 60 characters). Send null or an empty string to fall back to the default Talk to <AI agent name> headline.",
+                    "maxLength": 60,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   }
                 },
                 "type": "object"
@@ -24330,7 +24496,7 @@
                     "type": "string"
                   },
                   "model": {
-                    "description": "Allowed provider and model pairs: azure/neural, cartesia/sonic-3.6, elevenlabs/eleven_flash_v2_5, elevenlabs/eleven_v3, elevenlabs/eleven_v4_turbo, fishaudio/s2-pro, fishaudio/s2.1-pro, gemini/gemini-3.8-flash-lite-tts, gemini/gemini-3.8-flash-tts",
+                    "description": "Allowed provider and model pairs: azure/neural, cartesia/sonic-3.6, elevenlabs/eleven_flash_v2_5, elevenlabs/eleven_v3, elevenlabs/eleven_v4_turbo, fishaudio/s3-pro, gemini/gemini-3.8-flash-lite-tts, gemini/gemini-3.8-flash-tts",
                     "enum": [
                       "eleven_flash_v2_5",
                       "eleven_v3",
@@ -24338,8 +24504,7 @@
                       "gemini-3.8-flash-lite-tts",
                       "gemini-3.8-flash-tts",
                       "neural",
-                      "s2-pro",
-                      "s2.1-pro",
+                      "s3-pro",
                       "sonic-3.6"
                     ],
                     "type": "string"
