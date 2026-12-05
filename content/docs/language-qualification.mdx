@@ -17,7 +17,7 @@ an AI agent can be saved and used for a call. A provider adding a new voice does
 not require a frontend release, a manual approval queue, or a generated sample.
 It also does not make an undeclared call stack runnable by itself.
 
-[GPT-Live 1](/docs/conversation-engines) does not use this cascade language
+[GPT-Live 1.1](/docs/conversation-engines) does not use this Standard-engine language
 list. Its language is prompt guidance: the agent follows the caller, and the
 opening language does not lock the rest of the call.
 
@@ -29,8 +29,9 @@ opening the Voices page or an AI agent never waits for a provider request.
 
 - A managed Skysay credential contributes to the shared managed inventory.
 - A bring-your-own credential has a private inventory scoped to that workspace,
-  project, credential, and provider. It is never copied into the managed
-  inventory or another workspace.
+  the project the credential is stored in, the credential, and the provider.
+  Every AI agent of the workspace that uses the credential reads that inventory.
+  It is never copied into the managed inventory or another workspace.
 - The cache refreshes in the background. If a refresh fails or returns an
   invalid response, Skysay continues serving the last good inventory.
 - Large provider inventories are bounded and marked as truncated. A partial
@@ -41,6 +42,37 @@ opening the Voices page or an AI agent never waits for a provider request.
 
 The provider's language and descriptive metadata are provider-reported
 information, not an Skysay quality score or accuracy guarantee.
+
+### ElevenLabs voices speak the languages ElevenLabs lists
+
+For ElevenLabs text-to-speech models (Flash v2.5, Turbo v2.5, v3 and v4 Turbo),
+the languages a voice can run a call in are the languages ElevenLabs itself
+lists for that model, read by the same background refresh as the voices.
+Skysay keeps no list of its own for these models. When ElevenLabs adds a
+language to a model, it becomes available after the next refresh, with no
+Skysay release. ElevenLabs lists Norwegian as `no`; in Skysay it is `nb`
+(Norwegian Bokmål), and the two are matched.
+
+- **Only the stored list counts.** A language the latest stored list does not
+  name is refused when you save or publish, with a reason naming the model and
+  the language. Until a refresh has stored a list for a model, any language
+  code is accepted for it.
+- **A model missing from one listing keeps its last list.** If a refresh does
+  not describe a model, that model keeps the list it had and the other models
+  update.
+- **Your own ElevenLabs key.** Validating an ElevenLabs key refreshes that
+  key's private inventory, including its per-model language lists. Until it
+  has one, the managed list for the same model is used: it is ElevenLabs'
+  description of its model, not data about your account.
+- **Workflows and browser tests.** A workflow whose AI agent does not follow
+  the caller speaks every workflow language in the agent's voice, so each of
+  them must be listed, when you publish the workflow and at every call. A
+  browser test of a draft checks the language and voice it will run the same
+  way, before the test starts.
+- **When ElevenLabs stops listing a language.** A published agent is not
+  changed, but a call in that language is refused before it starts, with the
+  same reason, until you publish another voice for it or ElevenLabs lists the
+  language again.
 
 ### Cartesia Sonic 3.6
 
@@ -80,6 +112,10 @@ the voice you pick rather than a separate setting. Transcription is a separate
 choice with its own locales: Azure offers Indian Tamil for real-time
 recognition and does not offer Sri Lankan Tamil for it at all, so an agent may
 speak in `ta-LK` while listening in `ta-IN`.
+
+Azure neural synthesis also supports Hindi (`hi-IN`) and Kannada (`kn-IN`),
+including the synthetic caller in spoken simulation runs. These available
+locales do not certify every voice, accent or background-noise condition.
 
 The catalog offers many more voices than there are languages an agent can be
 saved in, because the inventory reports every language Azure declares for a
@@ -141,7 +177,7 @@ a response time.
 ### Gemini 3.8 Flash-Lite TTS
 
 Gemini 3.8 Flash-Lite TTS (`gemini-3.8-flash-lite-tts`) is a streaming voice
-option next to Gemini 2.5 Flash TTS and Gemini 3.1 Flash TTS. It uses the same
+option next to Gemini 3.8 Flash TTS. It uses the same
 30 Gemini prebuilt voices; each voice carries the gender Google publishes for
 it, and speaks every language with that language's own accent.
 
@@ -156,19 +192,16 @@ it, and speaks every language with that language's own accent.
   and charges $1 and $12 from 1 January 2027; the Skysay price is based on the
   full price from the start, so it does not change in January.
 - **Existing AI agents keep their saved model.** Nothing moves an agent onto
-  Flash-Lite, and the Gemini 2.5 and 3.1 options, their languages and their
-  prices are unchanged. The default voice of an existing language does not
-  change.
+  Flash-Lite. The default voice of an existing language does not change.
 
 ### ElevenLabs v4 Turbo
 
-ElevenLabs v4 Turbo (`eleven_v4_turbo`) is a cascade text-to-speech option
+ElevenLabs v4 Turbo (`eleven_v4_turbo`) is a Standard-engine text-to-speech option
 next to ElevenLabs Flash and ElevenLabs v3. It is not a voice-to-voice engine,
 and choosing it does not switch an agent to GPT-Live or Gemini Live.
 
-- **Languages.** English, Spanish, French, German, Italian, Portuguese,
-  Dutch, Russian, Swedish, and Estonian. Finnish, Ukrainian, Tamil, and
-  Sinhala are not offered on this model.
+- **Languages.** The call languages ElevenLabs lists for the model (see
+  [ElevenLabs voices](#elevenlabs-voices-speak-the-languages-elevenlabs-lists)).
 - **What it is sent.** Stability and similarity only. No style, no speed, and
   no SSML.
 - **Price.** $0.050 per 1,000 characters.
@@ -182,9 +215,9 @@ and choosing it does not switch an agent to GPT-Live or Gemini Live.
   so Skysay does not buffer the reply into sentences the way it does for
   `eleven_v3`.
 
-### OpenAI GPT-Live 1
+### OpenAI GPT-Live 1.1
 
-GPT-Live 1's fourteen voices come from OpenAI's documented voice table rather
+GPT-Live 1.1's 23 voices come from OpenAI's documented voice table rather
 than a listing API, so their inventory is documentation-derived like Gemini's.
 They carry no per-voice language list on purpose: the engine follows the
 caller's language and is not qualified per language through the Standard
@@ -195,21 +228,40 @@ language, and how to test yours, is on
 Because there is no language setting, there is no per-language profile to
 publish either. An outbound call names its language in
 `runtime_config.language` and the call opens in that language, for any
-language Skysay supports — no publishing step comes first. A language Skysay
-does not support is refused before the call is placed. The same applies to
-Gemini Live.
+two- or three-letter language code, such as `tr` — no publishing step comes
+first. Any other value, a region-tagged code such as `tr-TR` included, is
+refused before the call is placed. The same applies to Gemini Live.
 
 ## Call languages
 
-An AI agent can take calls in a language only when Skysay has both a voice
-that speaks it and a transcriber that hears callers in it, and the catalog
-offers only those voices and transcribers for that language. There are 69:
-English, Estonian, Sinhala, Tamil, German, Spanish, Finnish, French, Italian,
-Dutch, Portuguese, Russian, Swedish and Ukrainian, plus the languages below,
-added with Gemini 3.8 Flash-Lite TTS. For each of these, Gemini 3.8 Flash-Lite
-TTS is the voice.
+Skysay keeps no list of call languages. An AI agent can take calls in a
+language when every part of its stack accepts it:
 
-Deepgram Nova-3 and Soniox Real-time v5 are offered for every call language:
+- **Gemini voices, every language model, and the Deepgram Nova-3, Soniox
+  Real-time v6 and OpenAI transcribers** accept any two- or three-letter
+  language code. The provider decides on each call.
+- **ElevenLabs voices** accept the languages ElevenLabs lists for the model
+  (above).
+- **Azure AI Speech and Google Chirp 2 transcribers** accept the languages
+  Skysay has a regional tag for (below). **Azure, Cartesia, Soniox and Fish
+  Audio voices** accept the languages they list, shown in the catalog. These
+  lists did not change.
+
+So a language no Skysay list names, for example Turkish, works on Deepgram
+Nova-3 with a Gemini voice, or with an ElevenLabs voice whose model lists it.
+The editor offers the languages the listed voices and transcribers name and
+the ones ElevenLabs lists, and always keeps the languages your AI agent
+already has. The API accepts any two- or three-letter language code on such
+a stack. A language is always a bare code: a region-tagged code such as
+`tr-TR` or `en-US` is refused when you create an AI agent, with a reason
+naming the transcriber that does not accept it.
+
+An AI agent set to **All supported languages** on a transcriber that keeps no
+list follows the languages the editor offers. When you next save it, it can
+publish more languages than before (more than 69, up to 256). Its current
+publication does not change until then.
+
+Deepgram Nova-3 and Soniox Real-time v6 are offered for every language:
 Skysay keeps no list of the languages a transcriber hears, and the provider
 decides on each call. A language the provider refuses when the call connects
 ends that call visibly, with `ended_reason` `model_session_lost` and
@@ -240,73 +292,77 @@ does it take one that hears every language, as Deepgram Nova-3 does for
 Finnish plus Belarusian. An agent whose transcriber is saved keeps it.
 
 Azure AI Speech and Google Chirp 2 need a regional tag for each language, so
-they are offered for the languages Skysay has a tag for, shown below.
+they are offered for the languages Skysay has a tag for. The table below lists
+the languages Skysay measured when it added Gemini 3.8 Flash-Lite TTS, with
+the transcribers that hear callers in each; it is a record of that check, not
+a limit.
 
 | Language | Code | Transcribers that hear callers |
 | --- | --- | --- |
-| Afrikaans | `af` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Amharic | `am` | Azure AI Speech, Soniox Real-time v5 |
-| Arabic | `ar` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Armenian | `hy` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Assamese | `as` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Azerbaijani | `az` | Azure AI Speech, Soniox Real-time v5 |
-| Bangla | `bn` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Basque | `eu` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Belarusian | `be` | Deepgram Nova-3, Soniox Real-time v5 |
-| Bhojpuri | `bho` | Azure AI Speech, Soniox Real-time v5 |
-| Bosnian | `bs` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Bulgarian | `bg` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Cantonese Chinese | `yue` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Catalan | `ca` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Chinese | `zh` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Croatian | `hr` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Czech | `cs` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Danish | `da` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Dari | `prs` | Deepgram Nova-3, Soniox Real-time v5 |
-| Egyptian Arabic | `arz` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Filipino | `fil` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Galician | `gl` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Georgian | `ka` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Greek | `el` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Gujarati | `gu` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Hebrew | `he` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Hindi | `hi` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Hungarian | `hu` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Indonesian | `id` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Japanese | `ja` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Javanese | `jv` | Azure AI Speech, Soniox Real-time v5 |
-| Kannada | `kn` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Kazakh | `kk` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Khmer | `km` | Azure AI Speech, Soniox Real-time v5 |
-| Korean | `ko` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Lao | `lo` | Azure AI Speech, Soniox Real-time v5 |
-| Latvian | `lv` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Macedonian | `mk` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Malay | `ms` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Malayalam | `ml` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Maltese | `mt` | Azure AI Speech, Soniox Real-time v5 |
-| Marathi | `mr` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Mongolian | `mn` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Nepali | `ne` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Norwegian Bokmål | `nb` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Odia | `or` | Azure AI Speech, Soniox Real-time v5 |
-| Pashto | `ps` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Persian | `fa` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Polish | `pl` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Punjabi | `pa` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Romanian | `ro` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Serbian | `sr` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Slovak | `sk` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Telugu | `te` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
-| Uzbek | `uz` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v5 |
+| Afrikaans | `af` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Amharic | `am` | Azure AI Speech, Soniox Real-time v6 |
+| Arabic | `ar` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Armenian | `hy` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Assamese | `as` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Azerbaijani | `az` | Azure AI Speech, Soniox Real-time v6 |
+| Bangla | `bn` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Basque | `eu` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Belarusian | `be` | Deepgram Nova-3, Soniox Real-time v6 |
+| Bhojpuri | `bho` | Azure AI Speech, Soniox Real-time v6 |
+| Bosnian | `bs` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Bulgarian | `bg` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Cantonese Chinese | `yue` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Catalan | `ca` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Chinese | `zh` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Croatian | `hr` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Czech | `cs` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Danish | `da` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Dari | `prs` | Deepgram Nova-3, Soniox Real-time v6 |
+| Egyptian Arabic | `arz` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Filipino | `fil` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Galician | `gl` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Georgian | `ka` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Greek | `el` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Gujarati | `gu` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Hebrew | `he` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Hindi | `hi` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Hungarian | `hu` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Indonesian | `id` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Japanese | `ja` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Javanese | `jv` | Azure AI Speech, Soniox Real-time v6 |
+| Kannada | `kn` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Kazakh | `kk` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Khmer | `km` | Azure AI Speech, Soniox Real-time v6 |
+| Korean | `ko` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Lao | `lo` | Azure AI Speech, Soniox Real-time v6 |
+| Latvian | `lv` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Macedonian | `mk` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Malay | `ms` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Malayalam | `ml` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Maltese | `mt` | Azure AI Speech, Soniox Real-time v6 |
+| Marathi | `mr` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Mongolian | `mn` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Nepali | `ne` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Norwegian Bokmål | `nb` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Odia | `or` | Azure AI Speech, Soniox Real-time v6 |
+| Pashto | `ps` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Persian | `fa` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Polish | `pl` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Punjabi | `pa` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Romanian | `ro` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Serbian | `sr` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Slovak | `sk` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Telugu | `te` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
+| Uzbek | `uz` | Azure AI Speech, Deepgram Nova-3, Soniox Real-time v6 |
 
 Chinese is Mandarin, whether written in simplified or traditional characters.
 Arabic is Modern Standard Arabic; Egyptian Arabic is a separate language. The
 Dari transcriber is a Persian (Iran) model. Every language above was measured
-before it was added: Flash-Lite spoke a greeting and a short line 15 times
-each, and a transcriber read every clip back at telephone quality. That is a
-qualification check, not an accuracy guarantee: test your own conversation
-before going live.
+when it was added: Flash-Lite spoke a greeting and a short line 15 times each,
+and a transcriber read every clip back at telephone quality. That is a
+qualification check, not an accuracy guarantee, and a language outside the
+table has not been measured by Skysay: test your own conversation before going
+live.
 
 ## Choosing a language and voice
 
@@ -352,7 +408,7 @@ from a provider's monolingual language count.
 | --- | --- | --- |
 | Azure AI Speech Real-time | A selected candidate set, with a maximum of 10 simultaneously | Yes, when the adapter reports stable language evidence |
 | Deepgram Nova-3 | Any language the provider recognises (its multilingual mode sends no language list) | Yes, from the language Deepgram reports for each final result, within the published reply-language set |
-| Soniox Real-time v5 | Broad language identification for new Auto configurations; existing strict-hint publications retain their construction | Yes, within the published reply-language set |
+| Soniox Real-time v6 | Broad language identification | Yes, within the published reply-language set |
 | Google Chirp 2 | Fixed-language recognition | Not available in Follow mode |
 
 Google Chirp 2 is the only Google speech-to-text option the catalog offers.
@@ -369,34 +425,38 @@ speech against its candidates and can select one even when the caller spoke
 another language. Neither mechanism guarantees that unsupported speech will
 be identified as unsupported.
 
-Where automatic switching is available it takes **two consecutive final results
-that agree** on the same language. That is deliberately conservative. A
-transcriber typically needs a moment to notice a language change, so the first
-moments after a caller switches are often still transcribed as the previous
-language; requiring two agreeing results means a single such result cannot
-move the call. The delay depends on when the recognizer returns those results;
-it is not a fixed number of milliseconds or sentences. A single final result
-in another language is insufficient. Ask for the language directly to use the
-explicit-request path, which does not wait for two detection results.
+For automatic switching, Skysay uses the language the transcriber reports
+with the caller’s final transcript. One clearly identified utterance can
+switch the reply to another published language, including one the caller used
+earlier in the conversation. Short questions may need another utterance in
+the same language to confirm the change. Repeating a person’s name alone
+gives too little evidence to change the reply language.
 
-Automatic switching happens between sentences, never inside one. A caller who
-drops single foreign words into an otherwise Estonian sentence stays on
-Estonian, which is the intended behavior.
+When a caller mixes languages in one sentence, the transcriber may identify
+only one of them. Deepgram Nova-3 reports the dominant language for each
+final result, so a mixed sentence can be treated as speech in that language.
+A caller who wants a particular reply language can ask for it directly, for
+example “Please speak German.”
 
 Authenticated browser tests use the same production conversation runtime as
 phone calls, including supported provider language evidence. Publish the
-configuration before testing it. An anonymous homepage demo is a separate
-runtime path; do not assume its automatic-detection behavior from an
-authenticated browser test. Test browser and phone behavior separately when
+configuration before testing it. A Standard anonymous homepage demo with
+Follow uses the same provider language evidence for automatic switching; a
+homepage demo on a live engine follows the visitor inside the model. Test
+browser and phone behavior separately when
 both transports matter to your deployment.
 
 ### What the caller hears when the language changes
 
-A switch is never silent. When a caller asks for one of the published
-languages, the agent confirms the change out loud in the new language and
-carries on from what the caller last said — the reply the agent was giving
-when the request arrived is replaced, not resumed, because the transcriber
-and voice are exchanged at that boundary.
+On a free-form Standard call, a caller who names a published language can
+switch to it immediately. The agent confirms the change in that language and
+continues from what the caller last said. A caller can also ask a full
+question in another published language and hear the answer in that language.
+
+If the caller says “switch back” just after moving from German to English,
+the agent can ask once whether they mean German. On their next turn, the
+caller can say “Deutsch” or ask a full question in German to switch back.
+A bare “yes,” “no,” or silence leaves the agent speaking English.
 
 When a caller asks for a language that is **not** one of the published ones,
 the agent says so and names the languages it can speak on this call, then

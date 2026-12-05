@@ -9,6 +9,8 @@ evidence endpoints when you need the recording, transcript, or artifact itself.
 An optional post-call extraction is a convenience summary derived after a call;
 it is never the authoritative billing, policy, or customer-system record.
 
+<Diagram name="after-the-call.svg" alt="When a call ends Skysay records its platform facts (status, ending reason, duration), then stores the recording and transcript; a failed call stops at its facts. From the transcript it writes a free AI summary, which has no webhook, and your result fields if you set them. Your webhook endpoint gets the events you subscribe to (call.completed, call.failed, call.recording.ready, call.transcript.ready, call.extraction.ready), signed, at least once and in any order." />
+
 ## Configure an event endpoint
 
 In the Workspace, configure the agent/webhook endpoint and use **Send test
@@ -145,7 +147,7 @@ your workspace's settings; see
 [Maintenance windows](/docs/errors#maintenance-windows).
 
 `inbound_capacity_reached` (stage `inbound_admission`) means an incoming call
-arrived while every agent line on the platform's phone host was already in a
+arrived while every Skysay phone line for AI calls was already in a
 call. Skysay does not answer that call: the caller hears a busy signal straight
 away, instead of ringing with nobody to pick up, and the call is recorded
 failed, once, with nothing charged. `sip_status_code` is null on this reason.
@@ -166,9 +168,9 @@ ten minutes, the call ends `outbound_capacity_unavailable` (stage
 
 ### When the configuration could not be run
 
-Five reasons share the stage `component_configuration`. They mean the call was
+Six reasons share the stage `component_configuration`. They mean the call was
 admitted and then refused before any audio existed, because the agent's
-resolved configuration could not build a conversation. Four of them name the
+resolved configuration could not build a conversation. Five of them name the
 missing piece:
 
 | Value | Meaning |
@@ -177,13 +179,14 @@ missing piece:
 | `tts_model_missing` | no speech model is chosen, so replies cannot become audio |
 | `llm_model_missing` | no language model is chosen, so the agent has nothing to think with |
 | `system_prompt_missing` | no instructions are written, so the agent does not know what the call is for |
+| `external_audio_stream_unreachable` | an agent hosted outside Skysay could not be reached at its [audio stream](/docs/audio-stream-protocol) |
 
-The fifth, `component_configuration_rejected`, is the general case: the
+The sixth, `component_configuration_rejected`, is the general case: the
 configuration was refused for a reason outside that list — an unavailable
 provider or model for the call's language, a voice that is not in the approved
 inventory, or a language the agent is not published to answer in.
 
-What the four name is the *field*, never its contents: `system_prompt_missing`
+What the five name is the *field*, never its contents: `system_prompt_missing`
 tells you instructions are missing and never quotes them. As with every
 pre-media refusal, Skysay hangs up the phone leg, closes the room, records one
 `call.failed` result and releases the wallet reservation, so nothing is charged.
@@ -242,7 +245,7 @@ billed from its lifecycle when it ends, not from the stored recording.
 
 ### Transcripts of GPT-Live calls
 
-GPT-Live 1 listens and speaks at the same time, so the agent often starts
+GPT-Live 1.1 listens and speaks at the same time, so the agent often starts
 talking before the caller has finished. Its transcript records what each side
 said, not a strict question-and-answer sequence:
 
@@ -299,10 +302,10 @@ A completed call carries `ended_reason` on the call resource and in its terminal
 | `hangup_requested` | someone ended the call from your workspace or through the hangup endpoint |
 | `max_call_duration_reached` | the call reached its configured maximum length, or a browser test from the AI agent's test panel reached its 3 minute limit |
 | `funding_exhausted` | the current credit reservation could not be extended before its funded deadline — see [Funding a running call](/docs/billing#funding-a-call-while-it-is-running) |
-| `no_caller_speech_after_answer` | the call was answered but nobody ever spoke |
+| `no_caller_speech_after_answer` | the call was answered but nobody ever spoke; in a browser test, also when the microphone was never allowed |
 | `agent_completed` | the agent finished the conversation and ended the call |
 | `media_session_lost` | the media session went away while the call was still live |
-| `no_human_after_answer` | the call was answered but only music or tones were ever heard |
+| `no_human_after_answer` | the call was answered but no person was there: only music or tones, a recording repeating the same cycle, or (with `reason_detail` `recorded_message_only`) a recording and nothing else |
 | `model_session_lost` | the conversation engine behind the call failed and could not be recovered; with `reason_detail` `transcriber_refused_request`, the call's transcriber refused the request it was opened with — see [When the transcriber refuses the request](#when-the-transcriber-refuses-the-request) |
 | `agent_unresponsive` | the other party spoke and the agent produced nothing for the whole of its bound — see [When the agent stops answering](#when-the-agent-stops-answering) — or, with an empty `reason_detail`, the agent's opening could not be produced and never reached the caller ([details](/docs/voice-behavior#when-the-opening-never-reaches-the-caller)) |
 | `caller_unresponsive` | both sides fell silent after the agent spoke, the agent asked whether the caller was still there, and nobody answered — see [How a call ends](/docs/how-calls-end#when-both-sides-go-quiet) |
@@ -337,10 +340,12 @@ and it qualifies one of the two, which you can tell from its value:
 | `not_understood` | `ended_reason` `caller_unresponsive` | on a workflow call, the caller was heard after a question three times in a row but no words were recognised. See [When the caller isn't understood](/docs/agent-workflows#when-the-caller-isnt-understood) |
 | `silent` | `ended_reason` `caller_unresponsive` | on a workflow call, nothing was heard after a question three times in a row. This is rolling out and does not yet appear |
 
-It is empty when neither needs qualifying, which is most calls. `no_human_after_answer` is the
-ending that goes with the `non_human_audio` classification, and only an agent set to `end_call`
-ends a call that way. See [Answer detection](/docs/answer-detection) for the whole set, for the
-two situations that end a call, and for the per-agent setting.
+It is empty when neither needs qualifying, which is most calls. `no_human_after_answer` goes
+with the `non_human_audio` classification on a call an agent set to `end_call` ended; a voicemail
+hang-up (`recorded_message_only`) is a separate path to the same reason. See
+[Answer detection](/docs/answer-detection) for the whole set, for the three situations in which
+`end_call` ends a call (one is a recording that repeats the same cycle), and for the per-agent
+setting.
 
 ### A wait that ran out after a conversation
 
@@ -360,6 +365,19 @@ A conversation followed by a transfer into a queue that ran out of time has reac
 it is neither redialled nor discounted. `ivr_timeout` with `navigation_limit`, `menu_no_path`,
 `data_not_authorised` or `keys_not_accepted` is terminal whatever `person_reached` says, and `no_human_after_answer` is never
 a pick-up. The same field is in the `call.completed` webhook, and the terminal `call.ended` event's `details` carries it as a boolean when the platform reported one.
+
+### A recording that asked for a call-back
+
+The terminal `call.ended` event's `details` carries `recording_evidence: true` in one case. The
+call's voicemail detection heard one voicemail greeting that ended in a record beep, nothing else
+from the other end, and the whole call. The key is absent otherwise; it is never `false`. It is not
+on the call resource or in `call.completed`. A campaign uses it to settle a call-back that such a
+greeting "asked for" as `voicemail` (see
+[Campaigns](/docs/campaigns#a-call-back-a-mailbox-asked-for)).
+
+The key is on `call.ended` when the voice worker's own end-of-call report is the event that creates
+it. A call whose `call.ended` came from another report, for example when the platform closed a call
+whose worker stopped answering, has no key.
 
 ### When the media session is lost
 
@@ -457,7 +475,7 @@ A spoken workflow only moves on from a step once the caller has heard its line.
 Skysay ends the call with `ended_reason` `workflow_line_undelivered` when a line
 before the end of the workflow could not be delivered:
 
-- On GPT-Live 1, the line was played but GPT-Live did not say it in full (see
+- On GPT-Live 1.1, the line was played but GPT-Live did not say it in full (see
   [how GPT-Live speaks a workflow](/docs/agent-workflows)). The workflow run's
   `fail_reason` is `LINE_NOT_SPOKEN`.
 - On any engine, the caller spoke over the same step three times while its line
@@ -579,7 +597,7 @@ other party for **20 seconds** after the call is answered, by default, the call
 ends and reports `no_caller_speech_after_answer`. A call stays open while the
 caller is heard, by voice, by transcript, or by the engine's own detection:
 speech is detected from the audio itself by voice activity detection; on a
-GPT-Live 1 or Gemini Live agent the engine's own live captions of the other
+GPT-Live 1.1 or Gemini Live agent the engine's own live captions of the other
 party count as well, since it hears the caller directly; and on a Gemini Live
 agent the engine starting a reply of its own to what it heard counts too (its
 automatic reply to a tool result does not). Once the other party

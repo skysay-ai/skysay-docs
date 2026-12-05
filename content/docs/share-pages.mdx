@@ -1,0 +1,77 @@
+---
+title: Share pages
+description: Publish your own HTML page at skysay.ai/for/<name> from your workspace, the REST API, or MCP. Available on request.
+icon: Page
+---
+
+<Callout type="info">
+Share pages are **available on request**. Publishing is enabled per workspace
+by Skysay. Workspaces without share-page access see a **Message support** button
+under **Developers → Share pages** and receive HTTP `403` from the API and MCP
+tools.
+</Callout>
+
+A share page hosts your own HTML at `https://skysay.ai/for/<name>`, served
+exactly as you uploaded it. Workspaces typically use a share page to publish a
+branded partner or demo page containing one or more embedded AI agents
+(`<skysay-agent link="…">` plus `https://skysay.ai/embed.js`).
+
+## Managing share pages
+
+### In the workspace
+
+- Open **Developers → Share pages** (`/share-pages`), visible to every
+  signed-in workspace. If share pages are not enabled for your workspace yet,
+  use **Message support** to request access.
+- Once enabled for your workspace, the **Agents** page also shows two tabs at
+  the top, **AI agents** and **Share pages** (`/agents/share-pages`).
+- From either screen you can upload a standalone `.html` file (up to 2 MB) or
+  paste HTML directly, insert `<skysay-agent>` embed tags from your project's
+  AI agent public links, toggle a page live or hidden (`404`), edit existing
+  HTML, or delete a page.
+
+### REST API and MCP
+
+You can also automate publishing with the same workspace allowlist over REST or
+MCP:
+
+| Action | REST endpoint | MCP tool | Required scope |
+| --- | --- | --- | --- |
+| List share pages (metadata only) | `GET /v1/share-pages` | `list_share_pages` | `agents:read` |
+| Read one page (including HTML) | `GET /v1/share-pages/{share_page_id}` | `get_share_page` | `agents:read` |
+| Publish a new page | `POST /v1/share-pages` | `create_share_page` | `agents:write` |
+| Replace HTML, rename slug, or toggle live state | `PATCH /v1/share-pages/{share_page_id}` | `update_share_page` | `agents:write` |
+| Delete a page and free its slug | `DELETE /v1/share-pages/{share_page_id}` | `delete_share_page` | `agents:write` |
+
+Full request and response schemas are in the [API reference](/docs/api-reference).
+
+## Rules and limits
+
+- **Size cap:** HTML text up to **2 MB** (`2,097,152` bytes), stored and served
+  verbatim with `Content-Type: text/html; charset=utf-8`.
+- **Address (`slug`):** 3 to 40 lowercase letters (`a–z`), digits (`0–9`), and
+  single hyphens, unique across all Skysay workspaces. Reserved names are
+  refused.
+- **Disabling a page:** Set `enabled` to `false` via `PATCH /v1/share-pages/{share_page_id}`
+  or `update_share_page`. The address stays reserved for your workspace and
+  `skysay.ai/for/<slug>` answers HTTP `404` until you re-enable or delete it.
+- **Project binding:** Every share page belongs to a project in your
+  authenticated workspace (`project_id`). Pass `project_id` to
+  `GET /v1/share-pages` or `list_share_pages` to filter to one project.
+
+## Example
+
+Create a share page through `POST /v1/share-pages` (or `create_share_page` over
+MCP) that embeds two AI agents:
+
+```json
+{
+  "project_id": "proj_example",
+  "slug": "acme-demo",
+  "enabled": true,
+  "html": "<!doctype html><html><body><h1>Acme AI Agents</h1><skysay-agent link=\"acme-sales\"></skysay-agent><skysay-agent link=\"acme-support\"></skysay-agent><script src=\"https://skysay.ai/embed.js\" async></script></body></html>"
+}
+```
+
+Once published with `enabled: true`, visitors can open
+`https://skysay.ai/for/acme-demo` without signing in.

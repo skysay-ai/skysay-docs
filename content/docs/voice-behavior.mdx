@@ -13,7 +13,7 @@ receptionist does, with one short neutral phrase such as "One moment" or
 They are **off unless you enable them**, per agent, and they never change what
 the agent says: an acknowledgement is not part of the conversation, is not
 returned to the model as its own previous utterance, and is not a transcript
-line. A [GPT-Live 1](/docs/conversation-engines) agent hides this section: the
+line. A [GPT-Live 1.1](/docs/conversation-engines) agent hides this section: the
 live model owns barge-in, backchannels, and waiting speech.
 
 ## Switch acknowledgements on in the agent editor
@@ -72,7 +72,7 @@ the [generated API reference](/docs/api-reference). The editor reads and
 writes this same section, so a setting made through the API shows up in the
 editor and a save from the editor never drops a field the API stored.
 
-## How the worker uses it
+## How Skysay uses it [#how-the-worker-uses-it]
 
 - **Language follows the call.** Phrases you supply are spoken as written.
   Without your own phrases, the reviewed list for the call's language applies;
@@ -83,7 +83,7 @@ editor and a save from the editor never drops a field the API stored.
   selected voice and model and billed to that call like any other synthesis.
   Clips are prepared in the background after the greeting, so enabling the
   feature never delays the first words of a call.
-- **At most once per turn, never over anyone.** The worker starts waiting when
+- **At most once per turn, never over anyone.** Skysay starts waiting when
   the reply is being prepared and speaks only if the reply has not started
   after `delay_ms`. If the caller starts talking, or the reply begins, the
   acknowledgement is cancelled or cut immediately. A cooldown keeps
@@ -121,8 +121,48 @@ dropped call. `voice_polish.tool_wait` chooses what the caller hears instead:
 | `mode` | `off` (default, not stored), `sound` or `acknowledge`. `sound` plays a quiet keyboard-typing bed on the separate outgoing track once the tool has run for `delay_ms`, and cuts it the instant the tool finishes; it is wordless, so it works in every language. `acknowledge` speaks one short phrase in the agent's own voice and language instead ("One moment while I check."), synthesized once per call like an acknowledgement. |
 | `delay_ms` | Optional, 600 to 3000, default 1000. How long a tool may run before feedback starts. Most tools finish inside this and the caller hears nothing. |
 | `phrases` | Optional, `acknowledge` only. Up to 6 short neutral phrases under the same rule as acknowledgements (at most 40 characters, no digits, currency marks or claim words). Without phrases the reviewed list for the call's language is used; a language without one stays silent rather than acknowledging in English. Rejected with `mode: "sound"`. |
+| `knowledge_search_immediate` | Optional, off by default. With `mode: "acknowledge"` on a cascade AI agent, set to `true` to play a ready phrase when a knowledge search starts. Other tools still use `delay_ms`. |
 
-How the worker behaves:
+### Speak when a knowledge search starts
+
+In the AI agent editor, open **Advanced → Tuning → During tool waits**. Choose
+**One phrase** and turn on **Speak when a knowledge search starts**. This option
+is for AI agents with separate speech recognition, language model and voice
+components; on GPT-Live and Gemini Live calls it has no effect. A knowledge
+search is the AI agent's knowledge-base lookup (`search_knowledge_base`); other
+tools, and an ordinary question that needs no lookup, never trigger the search
+phrase. Use **Current draft** in the browser test to try the switch on or off
+before publishing. Phone calls and public Talk links use the published choice.
+
+For example, a caller asks, “What is the minimum deposit?” When the search
+starts, the AI agent can say “Let me check.” The lookup runs while the phrase
+plays. If the caller speaks again or the answer starts, the phrase cuts off.
+It fills part of the silence without speeding up the answer. Like other
+tool-wait feedback, it never appears in the transcript lines.
+
+You can make the same choice through the voice-stack API:
+
+```json
+{
+  "voice_polish": {
+    "tool_wait": {
+      "mode": "acknowledge",
+      "knowledge_search_immediate": true,
+      "phrases": ["Let me check."]
+    }
+  }
+}
+```
+
+The search phrase and general acknowledgements share a limit of one spoken
+filler per turn, a two-turn cooldown and a maximum of six per call; a search
+that starts when that allowance is used up, or while the caller or the AI agent
+is speaking, gets no phrase. If the
+phrase is unavailable in the call language, still preparing, or fails to
+synthesize, the AI agent can carry on with the lookup and its answer. Preparing
+phrases uses the call's selected voice and incurs its usual synthesis charges.
+
+How Skysay behaves:
 
 - **Never over anyone.** Feedback waits until both the caller and the agent
   are silent. If the agent says "let me look that up" before calling the tool,
@@ -136,6 +176,11 @@ How the worker behaves:
   the reply or the caller begins.
 - **Not for the call's own controls.** Ending the call, transferring to a
   human and the internal language switch never get feedback.
+- **After the reply language changes.** On an AI agent that follows the
+  caller, the spoken phrase and acknowledgements stop for the rest of the call
+  once the reply language changes: they were prepared in the opening language,
+  and a phrase in the wrong language is worse than silence. The typing bed has
+  no words and keeps covering tool waits.
 - **One spoken filler per turn.** With [acknowledgements](#switch-acknowledgements-on-in-the-agent-editor)
   enabled as well, the acknowledgement pauses while a tool runs and resumes
   afterwards; a turn that already heard one phrase does not hear a second.
@@ -198,7 +243,9 @@ reply if caller input reached the engine but the engine stopped responding.
 It waits until half the configured bound, capped at 10 seconds of free-line
 time, and does not interrupt the caller or an active tool or backend request.
 The model can answer a continuing question or invoke `end_call` if the
-conversation is finished. Saying goodbye alone never authorizes a hang-up.
+conversation is finished; that `end_call` ends the call only after the
+agent's goodbye, as described in
+[How a call ends](/docs/how-calls-end#on-live-engines-end_call-needs-the-agents-goodbye).
 The agent keeps its configured tools and is instructed not to repeat completed
 actions. Recovery runs at most once per call and does not extend the original
 unresponsive deadline. It is a safety net, not a guarantee that a model will
@@ -236,7 +283,14 @@ tells it apart from the silent-agent bound above (`model_unresponsive`). A
 workspace browser test reports such a failure as `browser_startup_failed`, as
 before. On an incoming call answered by a voice-to-voice engine (GPT-Live,
 Gemini Live), the engine already hears the caller and answers them directly, so
-the call continues and the silent-agent bound above applies.
+the call continues and the silent-agent bound above applies. The same holds on
+an outbound call on these engines where the person speaks first: if the line
+stayed silent, the opening was requested, and the person then started talking
+before the agent said anything, what they said is their turn. The call
+continues and the silent-agent bound above applies, instead of the call ending
+because the opening could not be produced. That bound starts when the person
+stops talking. If the other side's sound never pauses, it does not start; see
+[what then ends the call](/docs/who-speaks-first#what-the-agent-says-first).
 
 ## When a voice-to-voice reply is sound, not speech
 
@@ -258,7 +312,7 @@ call id.
   long it is, and a sound shorter than the window still plays.
 - **Ambience, acknowledgements and tool-wait sounds are not checked.** They
   play on their own track.
-- **Cascade agents are not checked.** They speak text Skysay already holds, so
+- **Standard agents are not checked.** They speak text Skysay already holds, so
   their speech always has a transcript.
 - **Only that reply is stopped.** On GPT-Live, if sound starts again after a
   pause, it is a new reply and is checked again.
@@ -278,16 +332,15 @@ reply whose transcript then turned out to have words
 (`would_cut_then_transcribed_count`), which is a stop that would have been
 wrong.
 
-Stopping is a platform setting, `SKYSAY_NONSPEECH_GUARD_MODE`, not an agent
-setting:
+Stopping is a platform setting Skysay controls, not an agent setting:
 
-| Value | What happens |
+| Setting | What happens |
 | --- | --- |
-| `shadow` (default) | Measure only; every reply still plays. |
-| `enforce` | Stop the reply. |
-| `off` | No check at all. |
+| Measure (default) | Measure only; every reply still plays. |
+| Stop | Stop the reply. |
+| Off | No check at all. |
 
-Skysay sets it to `enforce` once that count shows no speech is affected. This
+Skysay switches it to stopping once that count shows no speech is affected. This
 page will say when it is on.
 
 ## What it does not do

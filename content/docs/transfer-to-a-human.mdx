@@ -5,9 +5,12 @@ icon: Forward
 ---
 
 `transfer_to_human` is a built-in tool your AI agent can invoke mid-call to
-hand the caller to a person. You enable it on the agent and give it one
-destination number; the agent proposes when to use it. The caller must approve
-the read-back before the destination is dialed. See
+hand the caller to a person. You enable it on the AI agent and give it one
+destination — either a phone number or a tested extension on a verified
+[phone server](/docs/phone-servers); the AI agent proposes when to use it. The
+caller's request is the confirmation: there is no read-back before the
+destination is dialed (a workflow **Action** reads it back; see
+[In a workflow](#in-a-workflow)). See
 [Confirming business actions](/docs/business-actions).
 
 **Eleven Realtime cannot use Transfer to human yet.** Choose another
@@ -18,7 +21,19 @@ request remains available; it does not connect a live transfer.
 
 With Eleven Realtime, while an action runs, the agent cannot hear or answer the caller. Speech during that wait is absent from the transcript; the caller must repeat it after the action finishes. Speaking cannot stop an action that is already running. Interruptions work during normal speech.
 
+<Diagram name="transfer-to-a-human.svg" alt="The caller asks for a person or says yes to an offer, your AI agent starts transfer_to_human, and Skysay checks the destination is allowed (or refuses it). Outside a workflow the caller's request is the confirmation, with no read-back. Your configured team number or phone-server extension then rings while the AI agent stays with the caller: answered, the caller and person are connected; no answer, busy or declined, the caller stays with the AI agent; and the caller can call it off before anyone answers. One transfer attempt per call." />
+
 ## Configure the destination
+
+`transfer_to_human` takes **either** a phone number **or** a verified phone
+server and tested extension — exactly one of the two, never both and never half
+of a phone-server pair. It works on inbound calls, outbound calls, and in a
+workflow's [Transfer step](/docs/agent-workflows#transfer-steps).
+
+In the agent editor, open **Tools → Transfer to a human** and choose **Hand
+over to**: **A phone number** or **A phone server**.
+
+To hand over to a phone number:
 
 ```json
 {
@@ -28,16 +43,119 @@ With Eleven Realtime, while an action runs, the agent cannot hear or answer the 
 }
 ```
 
-`phone_number` is required whenever the tool is enabled, and must be full
-E.164 — a leading `+`, then the country code. A blank, partial, or
-non-dialable number is rejected when you create or update the agent, so a
-misconfigured transfer surfaces at save time instead of failing in front of a
-caller.
+Or to hand over to a tested extension on one of your verified
+[phone servers](/docs/phone-servers):
 
-Note that a bare national number is not accepted even when it looks
-unambiguous: `2025550100` is not the same request as `+12025550100`, and
-guessing a country code on your behalf is how a call ends up dialing a real
-number in a different country.
+```json
+{
+  "type": "builtin",
+  "name": "transfer_to_human",
+  "phone_server_id": "psrv_...",
+  "extension": "0204"
+}
+```
+
+For a phone number, `phone_number` must be full E.164 — a leading `+`, then the
+country code. A blank, partial, or non-dialable number is rejected when you
+create or update the AI agent, so a misconfigured transfer surfaces at save
+time instead of failing in front of a caller. A bare national number is not
+accepted even when it looks unambiguous: `2025550100` is not the same request
+as `+12025550100`, and guessing a country code on your behalf is how a call
+ends up dialing a real number in a different country.
+
+For a phone server, `extension` must be a string of **3 to 20 digits** (leading
+zeroes are kept, such as `"0204"`) that has already passed a test call on that
+verified server.
+
+## Hand over to a phone server
+
+An AI agent can hand a live call directly to an extension on your own phone
+system (PBX) that you have added and verified in
+[Settings → Phone servers](/docs/phone-servers#tested-extensions).
+
+<Diagram name="transfer-to-a-phone-server.svg" alt="A hand-over to a phone server: the caller asks for a person or says yes to an offer, your AI agent starts the hand-over while staying on the line, and Skysay checks that the phone server is verified, the extension is tested, and workspace limits allow it (refusing before dialling if not). Skysay dials the extension on your phone system showing the server's Skysay number for up to 25 seconds by default; when answered, the AI agent gives a one-sentence summary before connecting the caller and person to talk, and if nobody answers, the caller returns to the AI agent to leave a message." />
+
+> Tom calls Acme and the AI agent answers. Tom disputes an invoice, so the AI
+> agent says it will put him through to billing. Extension `204` rings on
+> Acme's phone system, showing Acme's Skysay number (`+1 555 0100`). Anna picks
+> up, hears the AI agent tell her in one sentence why Tom is calling, and then
+> Tom and Anna talk.
+
+### Only tested extensions can be chosen
+
+In the agent editor (**Tools → Transfer to a human → Hand over to → A phone
+server**), Skysay lets you pick only verified phone servers that have at least
+one tested extension, and only their tested extensions. A phone server that is
+not verified, or has no tested extension yet, is listed with a link to
+**Settings** and cannot be chosen.
+
+Saving through the API or MCP checks the same rules and refuses an unusable
+target with `400` naming the reason:
+
+| Reason | Meaning |
+| --- | --- |
+| `phone_server_not_found` | The phone server does not exist in this workspace or project. |
+| `phone_server_unavailable` | The phone server's connection is not ready. |
+| `phone_server_not_verified` | The phone server is not verified. |
+| `phone_server_number_invalid` | The phone server's Skysay number is no longer valid. |
+| `phone_server_extension_invalid` | The extension is not a string of 3 to 20 digits. |
+| `phone_server_extension_not_tested` | The extension is not on the server's tested extensions list. |
+
+### What happens on the call
+
+1. The AI agent tells the caller it will put them through.
+2. Skysay dials the extension through the phone server's own connection,
+   showing the phone server's Skysay number as caller ID (not the original
+   caller's number). The phone rings for up to **25 seconds** by default.
+3. When the person answers, they hear the AI agent's one-sentence summary of
+   why the caller is calling, and then the caller and the person talk. Either
+   side can hang up.
+4. If nobody answers, the AI agent comes back to the caller and offers to take
+   a message, the same as for a hand-over to a phone number.
+
+If the phone server changes between the hand-over starting and the dial — the
+server was edited, its Skysay number changed, or the extension is no longer on
+the tested list — Skysay refuses the hand-over and the caller hears the AI
+agent's usual "could not transfer" path.
+
+The handed-over call gets what is left of the AI agent's maximum call length
+(**29 minutes** by default). Hand-overs are refused on calls running through
+your own PBX websocket, the same as for phone numbers.
+
+In **Calls**, the call's drawer shows the extension and server name in the same
+form as a hand-over to a phone number:
+`Offered to extension 204 on Acme office PBX` (where a phone-number hand-over
+reads `Offered to +12025550100`).
+
+### Limits, policy and billing
+
+- **Hand-over limits:** a workspace can hand over to phone servers at most
+  **120 times an hour** and **1,000 times a day**, and at most **120 times an
+  hour to the same phone server IP address**, whichever workspace starts them.
+- **Visible refusals:** a refused hand-over is not silent — the caller hears
+  the AI agent's usual "could not transfer" path, and the call's drawer in
+  **Calls** reads **Hand-over limit reached**.
+- **Policy controls:** a workspace restricted to approved test numbers cannot
+  hand over to a phone server, and a suspended workspace or number cannot hand
+  over. Country rules do not apply (there is no destination country) and the
+  do-not-call list does not apply (it is an extension, not a person's number).
+  Workspace controls and audit still apply as for a hand-over to a phone
+  number.
+- **Tested extensions:** a phone server holds up to **20 tested extensions**.
+  A 21st is refused until a change to the server's address, port, transport,
+  login, password or Skysay number clears the list; every extension then needs
+  a new test.
+- **Changing a phone server during a hand-over:** if you change a phone
+  server's address at the very moment a hand-over to it is being dialled, that
+  one call can ring the newly entered address before it has been tested. Change
+  a phone server when no call is being handed over to it.
+- **Billing:** the handed-over leg has no fee of its own and no hold; the
+  parent call is billed as before.
+
+Routing a number's incoming calls or backup directly to a phone server, sending
+the original caller's number as caller ID to your phone system, extensions
+shorter than 3 digits or containing letters, and phone-server hostnames are not
+supported.
 
 ## When the agent decides to transfer
 
@@ -67,6 +185,25 @@ question.
 The tool takes an optional `reason`, which the agent supplies to describe why
 it handed the call over.
 
+## What the caller hears while it rings
+
+1. The agent says a short line that it is trying the person now.
+2. The person's phone starts to ring, and the caller hears it ringing: silence
+   for about the first five seconds, then a ring every five seconds, until the
+   person answers or the ring time ends. The agent is told the phone is ringing
+   and stays quiet while it rings. It answers the caller if they speak, for
+   example to tell them it is still ringing. With a
+   [speech-to-speech engine](/docs/conversation-engines) the agent may still
+   say one short line that it is trying.
+3. When the person answers, the ringing stops and the caller is connected to
+   them. When nobody answers, the ringing stops and the agent comes back to
+   the caller ("Sorry, nobody's free right now — can I help instead?").
+
+This is the same ringing a caller hears on
+[a forwarded call](/docs/forward-to-a-phone), on inbound and outbound calls
+alike. The call recording keeps everything the agent says during the ring; the
+ringing itself is not in the recording.
+
 ## If the caller changes their mind
 
 The agent stays on the line while the person's phone rings, and the caller can
@@ -85,15 +222,32 @@ ringing and the agent tells the caller it is still trying.
 Once the person has answered and the two of them are connected, a transfer can
 no longer be cancelled.
 
+From that point the call ends as soon as either the caller or the person hangs
+up: if your colleague finishes answering a question and hangs up first, the
+caller is not left on a silent line. The same holds if the person's line drops,
+or if they answered but never came on the line. The AI agent does not come back
+after a connected transfer. In the call's record, the call ends as
+`remote_party_disconnected` and the transfer stays `answered`.
+
+Once the two of them are connected, the AI agent also stops listening. What the
+caller and the person say to each other never reaches the AI agent: it does not
+reply, use a tool or try to end the call, and none of its own rules (a silence
+check-in, the end of a call where nobody speaks, or answering-machine detection)
+can end the call while they talk or pause. Their conversation is not in the
+call's transcript; the recording still has it. The call's AI summary is told the
+transfer's outcome, so an answered transfer is not described as failed.
+
 Each call tries to reach a person once. After a transfer that was called off,
 the agent cannot transfer again on that call; it offers to save a callback
 instead.
 
 <Callout type="warn" title="Transfers are policy-gated">
-  Every transfer passes your workspace's outbound policy gate, with the
-  destination's country resolved from the number itself. A blocked destination
-  is refused even when the agent asks for it. See
-  [Policy & outbound](/docs/policy-and-outbound).
+  Every transfer passes your workspace's outbound policy gate and audit controls.
+  For a phone number, the destination's country is resolved from the number
+  itself, and a blocked destination is refused even when the AI agent asks for
+  it. For a phone-server extension, country rules and the do-not-call list do
+  not apply, while suspensions, approved test-number restrictions, and hand-over
+  limits still do. See [Policy & outbound](/docs/policy-and-outbound).
 </Callout>
 
 ## In a workflow
@@ -128,8 +282,10 @@ A busy or declined result requires a confirmed SIP response. `no_answer`
 means either the phone network said nobody answered, or the person's phone
 rang for the whole ring time and Skysay stopped the ringing. A network timeout,
 or a cancellation at any other moment, is reported as `failed`; it is not
-proof that the destination never rang or answered. The AI conversation
-resumes if the call is still connected and the transfer cleanup succeeds.
+proof that the destination never rang or answered. When nobody was connected,
+the AI agent resumes the conversation if the caller is still on the line and
+the transfer cleanup succeeds; once a transfer is `answered`, the AI agent
+does not come back.
 
 Only `failed`, `rejected`, `busy`, `no_answer` and `outcome_unknown` count as a
 transfer that went wrong in [why calls fail](/docs/why-calls-fail); a caller

@@ -64,14 +64,30 @@ use `icon`; they additionally support `date`, `author`, and `tag`.
 
 The components available in MDX are the stock
 [Fumadocs](https://fumadocs.dev) set — `Steps` / `Step`, `Tabs` / `Tab`,
-`Callout`, `Card` / `Cards` — and they are registered globally, so a page never
-imports anything. Add a new page by dropping a `.mdx` file into
+`Callout`, `Card` / `Cards` — plus `Walkthrough`, and they are registered
+globally, so a page never imports anything. `Callout` is our wrapper around the
+Fumadocs one: callouts have no coloured side bar, so use the registered
+component and never import Fumadocs' callout directly.
+
+`<Walkthrough id="import-a-number" />` embeds a click-through setup guide (tabs,
+steps, a mock of the screen and a side panel). Its content is plain data in
+`src/walkthroughs/<id>.js`, listed in `src/walkthroughs/index.js`; the same data
+becomes the page's text in its `.md` URL and `/llms-full.txt`. An unknown id
+fails the build. Run `npm run walkthroughs:test` after changing one.
+
+Add a new page by dropping a `.mdx` file into
 `content/docs/` and listing its slug in `content/docs/meta.json`; blog posts are
 picked up automatically and sorted by `date`.
 
 Adding a page automatically adds it to the sidebar, the search index,
 `/llms.txt`, `/llms-full.txt`, its own `.md` URL, and the sitemap. There is no
 second place to register it.
+
+The long import guide also exposes its carrier sections as children of one
+collapsible sidebar group. `GUIDE_SECTIONS` in `src/lib/docs-tree.js` points
+to the existing headings, preserving bookmarked URLs. When a new carrier's
+guide is available, add its heading anchor there; do not add a placeholder
+for a provider whose import is not yet supported.
 
 ## Running locally
 
@@ -101,6 +117,7 @@ npm run parity -- --no-live          # every URL resolves, corpora complete
 npm run anchor-check                 # every in-site #anchor resolves
 npm run sidebar-icons:test           # every sidebar node has a real, unique icon
 npm run llms-blog:test               # Blog part of the root llms files (fetch, contract, fallback)
+npm run llms-pages:test              # Product part of /llms.txt: the web app's page index (fetch, contract, fallback)
 ```
 
 `scripts/anchor-check.mjs` resolves every in-site `#fragment` link against the
@@ -155,6 +172,7 @@ Before merging, run what the build and the reviewers rely on:
 ```bash
 npm ci && npm run build
 python3 -m unittest discover -s tests
+python3 -m unittest discover -s release_log_tests   # the release-log rule
 python3 scripts/scan_secrets.py
 python3 scripts/generate_openapi_reference.py --check   # the page matches api/openapi.json
 ```
@@ -218,6 +236,16 @@ step 3). Every entry uses the same shape, decided by the founder on
 - No prose paragraphs, tables, nested bullets, or bold at the start of every
   bullet. One blank line between the heading and the list and one after it.
 
+A feature pull request does not edit `content/docs/changelog.mdx`. It puts its
+proposed entry in the pull request description under the heading
+`Release log entry`, in the same `###` heading and bullet format, without the
+date heading; the release agent copies it into the release-log pull request at
+release. CI (the "Release log rule" check,
+`release_log_tests/test_release_log_scope.py`) refuses a pull request that
+changes the release log together with any file other than `release-state.json`
+and the generated API reference (`api/openapi.json`,
+`api/customer-api-coverage.json`, `content/docs/api-reference.mdx`).
+
 Example:
 
 ```mdx
@@ -251,9 +279,13 @@ pages all help.
 4. On merge to `main`, the change is ready for the receipt-based release above.
    Confirm the public revision and content before describing it as live.
 
-Please keep prose in the existing voice: second person, present tense, concrete
-over abstract, no marketing adjectives. Code samples should be runnable as
-written.
+### Writing customer guides
+
+- Lead with a short answer in plain language. Address the reader as “you” and use the present tense.
+- When a paragraph makes several points, split it into bullets. Give each bullet one idea, condition or example.
+- Number steps the reader must complete in order. Use a table when the reader needs to compare options or look up a value.
+- Keep a single thought in a short paragraph. Extend these conventions to guides you edit.
+- Give concrete examples, skip marketing language and make code samples runnable as written.
 
 **Never commit a real phone number, API key, or IP address.** The secret scan
 fails the build on any dialable E.164 number outside the ranges reserved for

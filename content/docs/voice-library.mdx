@@ -13,6 +13,8 @@ It is a browse surface, not a provider-control surface: opening the library
 does not contact a provider, refresh inventory, retrieve credentials, or change
 an agent.
 
+You can [listen to voices before signing in](https://skysay.ai/voice-library). To use a voice in a phone call, choose it for your hosted AI agent. To make a downloadable WAV without placing a call, use [Text to speech](/docs/text-to-speech). The workspace shows which voices you can use to generate a file.
+
 ## Catalog updates and published agents
 
 Adding a voice or model to the catalog does not require you to publish existing
@@ -30,7 +32,7 @@ addition does not make a working configuration invalid.
 The library opens on **All voices**, which lists both kinds: the
 text-to-speech voices first, then the conversation engines, whose voices are
 chosen and previewed differently on an agent (see
-[GPT-Live 1 voices](#openai-gpt-live-1-voices)). **Text-to-speech voices** and
+[GPT-Live 1.1 voices](#openai-gpt-live-11-voices)). **Text-to-speech voices** and
 **Conversation engines (Live)** narrow the list to one kind, and
 **Favorites** lists the voices you saved (see
 [Save favorite voices](#save-favorite-voices)). These four are tabs: one is
@@ -39,7 +41,7 @@ across the complete cached catalog, not only the rows already visible on the
 current page.
 
 The conversation engines are the ones where one model hears the caller and
-speaks its own audio: GPT-Live 1, Gemini Live and Eleven Realtime. A voice
+speaks its own audio: GPT-Live 1.1, Gemini Live and Eleven Realtime. A voice
 offered both by text-to-speech models and by a conversation engine, such as an
 ElevenLabs voice that also speaks on Eleven Realtime, is listed in each
 section: once with its text-to-speech models, once with the engine. The
@@ -116,19 +118,28 @@ it does not infer a language from another voice with the same provider or name.
 
 ## Preview voices in one language
 
-Next to the preview text, choose a **Preview language** once for the whole
-page. Every voice that speaks it then plays in that language when you press
-Play, with no language to choose on each row; the row shows the language as a
-small label. To hear one voice in another language, use **Change** on that row;
-**Reset to** the page language undoes it for that voice. A voice that cannot
-speak the chosen language says so and lists its own languages to pick from.
-If the voice has a published sample, Play still plays that sample in the
-language it was recorded in.
+Next to the preview text, **Preview language** starts in **Auto** mode: voices
+with a published directory sample play that recording as before, and voices that
+need live synthesis automatically preselect a playable language (your workspace
+language when the voice speaks it, otherwise its stated accent language or the
+first offered language with a built-in sample sentence) so you can press Play
+right away. Choose a specific **Preview language** once to preview every voice
+that speaks it in that language. Each row shows its active preview language as a
+small label; use **Change** on a row to audition that voice in another language,
+and **Reset to** to return to the page or automatic choice. A voice that cannot
+speak a chosen page language says so and lists its own languages (still
+preselecting a playable fallback when it has no published sample).
 
-The choice is remembered in this browser only. Clear it to go back to each
-voice's own published sample. A language filter still decides which voices are
-listed: if the filter leaves out the preview language, the voices play as if
-none was chosen.
+The chosen page language is remembered in this browser only. Clear it to return
+to **Auto** mode. A language filter still decides which voices are listed: if
+the filter leaves out the preview language, the rows use the filtered languages
+instead.
+
+## Generate audio from text
+
+To turn your own text into a WAV with a managed voice, open
+**Voices → Text to speech**. See [Text to speech](/docs/text-to-speech) for
+how it works, what it costs and the API.
 
 ## Save favorite voices
 
@@ -158,10 +169,10 @@ stops appearing in Favorites.
 
 The voice pickers in AI-agent creation and editing also have stars and a
 Favorites filter. Opening that filter loads your saved text-to-speech voices
-from the full directory, rather than searching only the voices initially
-loaded in the picker. The embedded list is bounded; use **Browse all voices**
-to reach further pages in the full library. Choosing a voice still checks the
-AI agent's required languages and available models.
+from the full directory. Those pickers show 60 voices at a time (Voice
+settings starts with six), with **Load more** under the list for the next
+ones. Choosing a voice still checks the AI agent's required languages and
+available models.
 
 ## Choose providers and models
 
@@ -170,6 +181,26 @@ Select a provider to include all its models, or select individual models.
 A partially selected provider shows a mixed checkbox. Search by provider,
 model, or both; matching models keep their provider heading for context.
 Counts describe distinct voices and can overlap between models.
+
+<span id="fish-audio-s21-pro" />
+
+### Fish Audio S3-Pro
+
+In the Voice Library, expand **Fish Audio** and select **S3-Pro** to preview a
+voice for a Standard agent, a spoken workflow or standalone Text to speech.
+The model declares 69 language codes. Preview the voice with a phrase your
+callers use before publishing an agent.
+
+Use `GET /v1/agent-catalog?component=tts` to look up the languages and voice
+IDs available for `fishaudio/s3-pro`. Skysay charges $0.019 per 1,000 UTF-8
+bytes sent for synthesis. See [speech billing](/docs/billing#speech-that-is-interrupted-or-refused).
+
+If a private voice is missing, refresh the voice list for your Fish Audio key
+with `POST /v1/hosted-ai-credentials/{credential_id}/validate`. Use a Skysay
+API key with `agents:write`. Supply the saved Fish credential ID in the path
+and your workspace’s `organization_id` in the JSON body. After validation,
+select that Fish Audio credential in the voice picker. An AI agent in any
+project of the same workspace can use the credential’s private voices.
 
 ## Pages and model groups
 
@@ -214,18 +245,21 @@ search result is not permission to bypass those controls.
 
 ## Preview a voice in the intended language
 
-Use **Play** to audition a voice without changing an agent or refreshing a
-provider catalog. Browsing and changing filters do not create a preview or use
-your preview allowance.
+Press **Play** — or click the voice's name or row on the Voices page — to
+audition a voice without changing an agent or refreshing a provider catalog.
+Nested controls such as **Use**, favorites, model selectors, and language
+pickers stay independent of row playback. Browsing and changing filters do not
+create a preview or use your preview allowance.
 
 If one active Language filter matches a voice, **Play** targets that language.
-When several selected languages match the same voice, the row shows a
-searchable, single-language chooser with the provider's declared values. Choose
-one before a live preview starts; Skysay never silently takes the first
-matching language. With no Language filter, an existing recorded sample can
-still play as published until you explicitly choose a preview language. If its
-catalog provenance does not establish a spoken language, the row labels that
-sample as unverified rather than inferring one.
+When several selected languages match the same voice, or when a voice has no
+published recording, the row preselects a playable language from the matching
+options and shows **Change** so you can switch to any of the voice's declared
+languages in one click. With no Language filter and no page preview language, an
+existing recorded sample still plays as published until you enter custom text,
+enable ambience, or choose a preview language. If its catalog provenance does
+not establish a spoken language, the row labels that sample as unverified rather
+than inferring one.
 
 When a target language is selected, a recorded sample is used only when its
 catalog provenance proves that it matches the target. At present, an
@@ -234,38 +268,142 @@ provider-supplied recording has no spoken-language assertion and is not treated
 as English or as a match for another language. The row uses the bounded live
 preview instead.
 
-A preview can also carry a [delivery profile](/docs/delivery-profiles)
-(`natural`, `lively`, `calm` or `precise`) so you hear the voice performed the
-way a call with that profile would perform it; the response says whether the
-selected provider and model applied it.
+A text-to-speech preview can also carry a
+[delivery profile](/docs/delivery-profiles) (`natural`, `lively`, `calm` or
+`precise`) so you hear the voice performed the way a call with that profile
+would perform it; the response says whether the selected provider and model
+applied it. GPT-Live and Gemini Live ignore the profile, and Eleven Realtime
+refuses it with `voice_preview_unsupported`, so for a conversation-engine voice
+send only the voice fields.
 
-Text you type is sent and spoken exactly as written by text-to-speech voices
-(GPT-Live voices use a fixed sample sentence instead; see below). Skysay
-does not translate it. If you leave the text blank, the library uses a localized sample
-sentence for the selected language where one is available. If there is no such
-sentence, enter your own text rather than receiving an English fallback. Live
-preview remains bounded, metered, and rate-limited for the workspace.
+Type a short sentence (up to 200 characters), then press **Play** beside a voice.
+The same custom-preview control is available in the Voice Library, AI-agent
+creation and a saved AI agent's Voice settings. Playing a voice does not select
+it or change the AI agent's greeting, instructions or language. Use the separate
+voice-selection button when you want to change the voice.
 
-## OpenAI GPT-Live 1 voices
+Text-to-speech voices speak your text. GPT-Live, Gemini Live and Eleven Realtime
+use their own short native session and may rephrase it; these previews let you
+hear the voice, rather than promising a verbatim reading. For example, you type
+"Hi, this is Maya from Northwind Dental, calling to confirm your cleaning on
+Tuesday at 3 pm." A text-to-speech voice reads exactly that; a GPT-Live voice
+might say "Hi there, it's Maya from Northwind Dental. I'm calling to confirm
+your cleaning this Tuesday at three." Calls are not affected: on a call the
+AI agent follows its own instructions, not the preview text.
 
-The fourteen [GPT-Live 1](/docs/conversation-engines) voices are listed under
+Skysay does not store custom text or audio in its shared sample cache, so a
+custom preview starts a new provider render or native session every time. Each
+one counts against your workspace's voice-preview allowance (10 previews a
+minute) and, for conversation engines, against Skysay's shared limit on preview
+sessions running at once; when either is reached, **Play** says so and you can
+try again a moment later. Replaying a platform sample from the cache — whether
+a GPT-Live / Gemini Live sample or a managed text-to-speech voice in a reviewed
+language with blank text — uses neither the provider nor additional workspace
+preview allowance. Bring-your-own-key voices and ambience mixes always render
+fresh. Previews are never charged as call usage. Provider failures appear beside
+**Play** so you can retry.
+
+Leaving the field blank uses the platform sample sentence for the voice's
+preselected or chosen preview language. Voices with no built-in sample sentence
+open an inline text field when you press Play so you can enter your own text
+rather than receiving an English fallback. Only one preview plays at a time;
+editing the text or changing the voice stops the previous preview.
+
+### When the voice starts
+
+A GPT-Live, Gemini Live or Eleven Realtime preview of your own text starts
+playing as soon as the voice has spoken its first moment, while the rest of the
+sentence is still arriving, so a long sentence no longer means a long wait
+before you hear anything. Text-to-speech voices and the Eleven Realtime platform
+sample play their finished clip as soon as it is ready. Press **Play** again (it
+shows **Stop** while the preview loads and plays) to stop at any point; stopping
+a GPT-Live, Gemini Live or Eleven Realtime preview also ends its live session.
+
+A live preview reads your whole sentence, up to the 200-character limit; it is
+no longer cut off after 8 seconds. If the connection or the voice service fails
+after the voice has started, the preview stops and **Play** shows "The preview
+stopped early. Try again." You never hear the end of an older preview after
+changing the text or the voice.
+
+For example, you type the 190-character greeting "Hi, this is Maya from
+Northwind Dental. I can book a new appointment, move or cancel one you already
+have, and answer questions about our opening hours and prices. What would you
+like to do?" and press **Play** on a Gemini Live voice. The voice starts within
+a second or two and reads the whole greeting; you press **Stop** halfway and
+the sound stops at once.
+
+### Try a managed voice before signing in
+
+Open the [Voice Library](https://skysay.ai/voice-library), choose **Listen** on a voice card, and select the model and spoken language. Type up to 200 characters, choose a delivery preset if the model offers one, and select **Listen** to hear that voice. The website allows up to three free previews per network per day and applies a site-wide daily allowance. Once the free allowance is used, sign in to use your workspace preview allowance.
+
+### Preview a voice over the API
+
+To synthesize a short clip without placing a call, send an API key with the `agents:write` scope, the `project_id`, and the voice's `provider`, `model`, `voice_id`, and `language`. Set `text` to the sentence you want to hear, up to 200 characters. The JSON response includes the complete WAV in `audio_base64`. These endpoints use the workspace preview allowance.
+
+`POST /v1/voice-previews` returns the whole preview as one WAV file, so for a
+GPT-Live or Gemini Live voice the response comes once the voice has finished
+speaking: a long sentence takes as long as the voice needs, with its first
+audio within 10 seconds and the whole session within 30 seconds. Past either
+the request fails with `voice_preview_timed_out`, and past the 1 MiB audio
+limit with `voice_preview_too_large`; you never receive a clip that was cut
+short. An Eleven Realtime preview keeps its own limit: 9 seconds, counted from
+when its preview slot is reserved, to prepare, connect and receive the reply.
+Past that, or past its audio size limit, it fails with
+`voice_preview_rejected`; a reply whose start is not audible fails with
+`voice_preview_no_speech`. To play a preview as it is produced, send the same request
+body to
+`POST /v1/voice-previews/stream`. It answers with
+[NDJSON](https://github.com/ndjson/ndjson-spec), one JSON object per line:
+
+```json
+{"type":"start","provider":"gemini","model":"gemini-4-live","voice_id":"Kore","language":"en","encoding":"pcm_s16le","sample_rate_hz":24000,"text_source":"custom","sample_language":"en","cached":false}
+{"type":"audio","seq":0,"pcm_base64":"AAD+/wMA..."}
+{"type":"audio","seq":1,"pcm_base64":"BwAKAAgA..."}
+{"type":"end","audio_bytes":412800,"duration_ms":8600}
+```
+
+- The `start` frame carries the same fields as the WAV response, plus the
+  audio format: mono 16-bit little-endian PCM at `sample_rate_hz`.
+- Each `audio` frame holds at most 200 ms of that PCM, base64-encoded, in
+  `seq` order. Play them back to back.
+- The last frame is exactly one `end`, or one `error` frame such as
+  `{"type":"error","error":"voice_preview_timed_out"}` if the preview failed
+  after it started. A response that stops without an `end` frame also failed.
+- Every refusal (an invalid request, the workspace allowance, a busy preview
+  slot, a voice that does not speak) arrives before any audio, with the same
+  HTTP status and JSON error body as `POST /v1/voice-previews`.
+- GPT-Live and Gemini Live send audio once the voice has spoken 300 ms;
+  Eleven Realtime sends your text's audio as it arrives, once its first 100 ms
+  are audible. Text-to-speech voices and the Eleven Realtime platform sample
+  arrive as one finished clip.
+- Closing the connection ends a GPT-Live, Gemini Live or Eleven Realtime
+  preview session.
+- The same per-voice field rules apply: for Eleven Realtime send only the voice
+  fields, and GPT-Live and Gemini Live refuse a `credential_id`.
+- The limits are the same: up to 200 characters of text, 10 previews a minute
+  per workspace, and the shared limit on preview sessions running at once. A
+  GPT-Live or Gemini Live preview has its first audio within 10 seconds and
+  runs at most a 30-second session, and fails rather than being cut short if
+  the voice talks past the size limit. Eleven Realtime keeps its own 9-second
+  limit, as above; on this route the time your client takes to read counts
+  too, and a failure after the audio started is an `error` frame.
+
+## OpenAI GPT-Live 1.1 voices
+
+The 23 [GPT-Live 1.1](/docs/conversation-engines) voices are listed under
 the **OpenAI** provider, under **All voices** and on **Conversation engines (Live)**. They are conversation-engine voices, not
 text-to-speech voices, and a few things differ:
 
 - **Every language filter shows them, in a Multilingual group.** The engine
   follows the caller's language automatically, so no language filter can
   exclude a GPT-Live voice and no per-voice language list is shown. The group
-  says: "Follows the caller's language automatically. Widely supported
-  languages are recognised reliably. Some languages may be misheard and
-  answered in another language, so test yours before going live." When the
-  library is filtered to Sinhala, one extra note asks you to test first. The
-  dated results behind both sentences are on
-  [Which languages the voice agent follows](/docs/language-following).
+  recommends testing the languages your callers use. See the measured
+  results in [Which languages the voice agent follows](/docs/language-following).
 - **Details are OpenAI's words.** Gender comes from OpenAI's presentation
   (Feminine or Masculine). The row's details show OpenAI's regional influence
   (which OpenAI describes as speaking style, not accent fidelity), its
-  per-voice Language label (English or Portuguese, a description of the voice,
-  not a limit on what it speaks) and whether the voice is Natural or
+  per-voice Language label, which describes the voice independently of the
+  language it speaks on a call and whether the voice is Natural or
   Generated. Marin and Cedar are OpenAI's undocumented voices: they show a
   presentation and nothing else.
 - **Regional styles are searchable.** Search for the provider's words, such
@@ -273,13 +411,12 @@ text-to-speech voices, and a few things differ:
   Southern U.S. Broad regional labels remain searchable without being guessed
   into a single-country accent. These descriptions do not guarantee accent
   fidelity or language support; audition the voice in your intended language.
-- **Play runs a short real GPT-Live session.** The clip is rendered once per
-  voice and sample sentence and cached, so the same audition plays instantly
-  next time. It uses a fixed Skysay sample sentence for the chosen
-  preview language; text you type is not sent to a GPT-Live voice, and the
-  engine paraphrases rather than reading verbatim. With an
-  [ambience](/docs/audio-environments) selected, it is mixed over that sample.
-  Previews are not charged to your workspace and never count as call usage.
+- **Play runs a short real GPT-Live session.** Typed text is auditioned in
+  the selected voice and preview language and may be rephrased. Custom previews
+  are not cached. With no text, the platform sample is rendered once per voice,
+  language and sample version, then cached for the next audition. A selected
+  [ambience](/docs/audio-environments) is mixed for this request only. Previews
+  are not charged to your workspace and never count as call usage.
 - **Both figures say what they measure.** The latency is the time to first
   audio on a scripted greeting, measured by Skysay on the date the row
   shows; reply latency after a caller speaks is not measured and is not shown
@@ -287,7 +424,7 @@ text-to-speech voices, and a few things differ:
   model's tokens billed separately per call; see
   [Conversation engines](/docs/conversation-engines#billing) for the rate.
 - **Use switches the engine.** Choosing a GPT-Live voice for an agent sets
-  the agent's conversation engine to GPT-Live 1 and says so. The change is a
+  the agent's conversation engine to GPT-Live 1.1 and says so. The change is a
   draft until you publish, exactly as any other voice change.
 
 ## Choose a voice for an agent
@@ -301,16 +438,26 @@ private provider listing to other workspaces.
 
 ### Retired voice models
 
-A voice model can be retired from selection while agents that already use it
-keep working. **Google Gemini TTS (Flash, preview)**, model
-`gemini-2.5-flash-preview-tts`, is retired: it sends each reply as one finished
-clip rather than a stream, so a caller waits about three seconds before hearing
-anything. The library and the agent editor no longer offer it, and saving a new
-selection of it is refused with a message naming **Google Gemini TTS (Flash 3.1,
-preview)** as the replacement. An agent that already uses it keeps running, its
-editor keeps it as the current selection, and its voice stack carries a warning
-naming the replacement. Google Gemini TTS (Flash 3.1, preview) and Google Gemini
-TTS (Flash-Lite 3.8) both stream.
+A voice model can be retired from selection. Google is shutting down two Gemini
+voice models, so both are retired, with **Google Gemini TTS (Flash 3.8)**, model
+`gemini-3.8-flash-tts`, as their replacement:
+
+- **Google Gemini TTS (Flash 3.1, preview)**, model `gemini-3.1-flash-tts-preview`;
+- **Google Gemini TTS (Flash, preview)**, model `gemini-2.5-flash-preview-tts`.
+
+The library and the agent editor no longer offer them, and saving a new
+selection of either is refused with a message naming Gemini 3.8 Flash as the
+replacement. Skysay moved every AI agent that used one of them to Gemini 3.8
+Flash, keeping the same prebuilt voice (Kore stays Kore), in its own voice, its
+per-language voices and its published version. Where a language defaulted to
+Gemini 3.1 Flash (German, Spanish, Finnish, French, Italian, Dutch, Portuguese,
+Russian, Swedish, Ukrainian and Sinhala, and language sets that shared it, such
+as English plus German), the default is now Gemini 3.8 Flash.
+
+Gemini 3.8 Flash differs from Gemini 3.1 Flash in two ways. It keeps a saved
+[delivery profile](/docs/delivery-profiles) without applying it, and it does not
+say a stored value aloud to a phone menu (see
+[Typed and spoken values](/docs/phone-menu-navigation#typed-and-spoken-values)).
 
 ## Preview-only conversation models
 
@@ -319,15 +466,13 @@ Voices page its section says so once, and the model itself shows **Not
 available yet**. **Use in AI agent** stays disabled. Listening does not approve
 a voice for publishing, telephone calls or browser conversations.
 
-For Eleven Realtime, these samples are produced by the native Realtime
-model with the displayed voice, rather than by an ElevenLabs text-to-speech
-model. Playback uses a validated platform sample in the selected language.
-It does not send your instructions or typed text to ElevenLabs. If that exact
-voice and language have no validated sample, playback reports unavailable;
-it does not substitute another voice, language or model, or start a new live
-session. Custom delivery is not available for these samples. A selected
-[ambience](/docs/audio-environments) is mixed over the sample by Skysay, without
-contacting ElevenLabs.
+For Eleven Realtime, previews use the native Realtime model with the displayed
+voice, rather than an ElevenLabs text-to-speech model. Typed text starts a short,
+tool-free native session and is not kept in the shared cache. With no text,
+playback uses a validated platform sample in the selected language; a missing
+sample reports unavailable. No other voice, language or model is substituted.
+Custom delivery is not available. A selected
+[ambience](/docs/audio-environments) is mixed by Skysay for this audition only.
 
 The catalog count reflects the imported voices available for browsing, not
 ElevenLabs' entire voice library or a count approved for calls. ElevenLabs

@@ -18,6 +18,8 @@ A SIP trunk carries voice only. Numbers on it can't send or receive SMS.
 To do the same through the API, see
 [Bring your own SIP trunk](/docs/bring-your-own-sip-trunk).
 
+<Diagram name="sip-trunk-connections.svg" alt="Your SIP provider keeps your numbers and bills the line. Calls in come to the Skysay SIP server (port 5060, UDP or TCP, no registration) from your provider's IP addresses; calls out go to your provider using a password or an IP allow-list. Each number is answered by a Skysay-hosted agent or by your own audio agent at $0.05 per minute; a text-only agent is refused, and a SIP trunk carries voice only, no SMS." />
+
 ## What you need from your carrier
 
 - The carrier's SIP server (a host name or a public IPv4 address), its port,
@@ -37,6 +39,8 @@ To do the same through the API, see
 
 Open **Numbers → Import a number** and choose **Any carrier: your own SIP
 trunk**, then **Set up your SIP trunk**.
+
+<Walkthrough id="import-a-number" />
 
 <Steps>
 
@@ -86,10 +90,12 @@ works.
 
 ### Add your numbers
 
-Add each number you hold at your carrier, choose the Skysay-hosted AI agent
-that answers its incoming calls, and choose whether it calls out. Agents
-hosted outside Skysay (external agents) can't be used on your own trunk's
-numbers yet.
+Add each number you hold at your carrier, choose the AI agent that answers
+its incoming calls, and choose whether it calls out. The AI agent is a
+Skysay-hosted one, or one hosted outside Skysay that takes the call's audio
+over its [audio stream](/docs/audio-stream-protocol). A call with an outside
+audio agent costs a flat $0.05 per minute. A text-only AI agent can't answer
+on your own trunk.
 
 When you add a number, Skysay calls it once through the phone network to
 confirm it's yours. Nobody needs to answer: the call comes back to Skysay
@@ -117,7 +123,8 @@ Optional, but this is how a number gets its **Verified** badge. Test calls
 are ordinary calls, billed like any other.
 
 - **Call out through your carrier:** choose the number to call from, the
-  Skysay-hosted AI agent on the call, and a phone of your own, then select
+  AI agent on the call (a Skysay-hosted agent, or an outside agent that streams
+  audio), and a phone of your own, then select
   **Place test call**. The page shows **Calling…**, then **Answered** or
   **Not answered** with the status your carrier returned. After a call that
   wasn't answered, select **Try** with the next number format; after one that
@@ -175,6 +182,59 @@ these:
 
 If your carrier's portal doesn't list the addresses it sends calls from, ask
 its support for them.
+
+### From your own FusionPBX
+
+The same connection works when the calls come from your own phone system
+instead of a carrier's. Tested with FusionPBX 5.6 on FreeSWITCH 1.11: calls
+from an extension through a FusionPBX gateway to an AI agent, with Skysay
+recognising FusionPBX by its address and with a SIP login, each over UDP and
+TCP. Calls that offered only PCMU and calls that offered only PCMA both
+connected. Keypad tones reach Skysay in the standard form (RFC 4733).
+
+In Skysay, enter your FusionPBX's public IP address under **Your carrier's IP
+addresses**. The number you add is still one of your own numbers, confirmed
+as in [Add your numbers](#add-your-numbers): for that check, a call to the
+number from the phone network has to come back to Skysay, so FusionPBX has
+to send the number's incoming calls to the gateway below as well. We tested
+calls from extensions, set up through the API; the ownership check was not
+part of our test. In FusionPBX:
+
+1. **A gateway to Skysay.** Open **Accounts** > **Gateways** and add one
+   with:
+   - **Proxy**: the Skysay SIP server from the **At your carrier** panel.
+   - **Profile**: `external`, FusionPBX's default for gateways.
+   - **Register**: `False`. Skysay does not accept registrations.
+   - **Username** and **Password**: leave them empty when Skysay recognises
+     your address. If you set a SIP login for incoming calls on the
+     connection [through the API](/docs/bring-your-own-sip-trunk#create-the-connection),
+     enter that login here; FusionPBX answers Skysay's request for it by
+     itself.
+   - **Register Transport**: `tcp` if you chose TCP; leave it empty for UDP.
+2. **An outbound route to the gateway.** Open **Dialplan** > **Outbound
+   Routes** and add a route whose pattern matches the number you added to
+   the connection and whose gateway is the one from step 1. Send the number
+   in a format you chose on the connection, such as `12025550144`.
+3. **Your firewall.** Calls through a gateway on the `external` profile
+   leave FusionPBX from port `5080` unless you changed it. Allow the Skysay addresses from the panel to answer
+   on that port, and allow your audio ports (RTP; `16384`–`32768` UDP unless
+   you changed them).
+
+To have the call show its caller in Skysay, set **Outbound Caller ID Number**
+on the extensions that call the AI agent and **Caller ID In From** to `True`
+on the gateway. In our test, a gateway without a username and without both
+settings sent the name `FreeSWITCH` as the caller, and that is what the call
+showed in Skysay.
+
+> Mara's office runs FusionPBX. She adds `+1 202 555 0144` to her SIP
+> connection for her booking AI agent, adds the gateway and an outbound route
+> for `12025550144` in FusionPBX, and dials it from her desk phone.
+>
+> AI agent: "Hello, this is Acme Dental, how can I help you today?"
+>
+> Mara: "What are your opening hours this week?"
+>
+> AI agent: "We are open Monday to Friday, nine to five."
 
 ## When something doesn't work
 

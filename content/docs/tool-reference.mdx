@@ -1,11 +1,11 @@
 ---
 title: Tool reference
-description: Every Skysay MCP tool with its required scope, generated from the server's TOOL_SCOPES.
+description: Every Skysay MCP tool with its required scope, generated from the server's tool-scope table.
 icon: Wrench
 ---
 
 Every tool the agent can call, with the scope it requires. Scopes are
-authoritative on the server (`TOOL_SCOPES` in `src/telephony_ai/mcp.py`) — treat
+authoritative on the server's tool-scope table — treat
 the live `tools/list` on your instance as canonical. Required scopes are published
 under `_meta["ai.skysay/required_scopes"]`, with alternatives under
 `_meta["ai.skysay/alternative_required_scopes"]`. Read tool responses from
@@ -18,14 +18,17 @@ under `_meta["ai.skysay/required_scopes"]`, with alternatives under
 | --- | --- | --- |
 | `account_overview` | `account:read` | Bounded workspace summary: wallet, usage totals with up to 10 line items, and for agents, numbers, number requests, calls and SMS conversations a `total` with up to 5 newest previews and the `list_tool` that pages them. Never includes SMS message content. See [Bounded results and paging](/docs/mcp#bounded-results-and-paging). |
 | `list_audio_environments` | `account:read` | Read the immutable versioned ambience catalogue (including Off). It has the same result and scope as `GET /v1/audio-environments`; it never contacts a provider or changes a selection. |
+| `get_workspace_context` | `account:read` | The workspace your credential belongs to and a page of its projects (id, name, environment), oldest first (`limit` 1–100, default 50; `offset`). Tools that ask for `project_id` take one of these ids; it works before the workspace has any agent. |
+| `get_activation_state` | `account:read` | The workspace's set-up checklist: eight steps, whether each is done, and the next step with what to do. With `project_id`, agents, numbers, number orders, SMS conversations and calls are counted for that project only. |
 | `create_wallet_topup` | `wallet:write` | Initiate an explicitly owner-approved purchased-wallet top-up for the authenticated workspace: return a direct Stripe Checkout URL, or use a compatible wallet’s approved shared payment token. Permission alone approves no payment; see [funding paths and limits](/docs/billing#adding-funds-through-mcp). Absent from the read-only connector. |
+| `create_topup_checkout` | `wallet:write` | Open a Stripe checkout page for the workspace owner; this tool moves no money. When Stripe top-ups are on, the answer carries the page's checkout_url; otherwise it says they are disabled or not configured, and no page is made. Nothing is charged until a person pays on that page, and only Stripe's signed confirmation then adds amount_minor (the wallet currency's minor units, within the server's top-up bounds) to the wallet as credit. With number_request_id (needs numbers:read too), the page is for a number order waiting for payment and returns to that order; once the wallet covers the order's first charge, fulfilment starts, and get_number_request shows it. success_url, cancel_url and idempotency_key are then not used. Without idempotency_key, an unpaid page for the same amount is returned again while Stripe can still take payment on it, inside the reuse window (15 minutes by default) and after it, when it was opened for the same order and return pages; for another order or other return pages the new one is refused (ConflictError) until that page can no longer be paid. Absent from the OpenAI connector, like `create_wallet_topup`. |
 
 ## Coverage & catalog
 
 | Tool | Scope | Description |
 | --- | --- | --- |
-| `get_coverage` | `coverage:read` | Supported countries with voice, SMS, registration, and onboarding speed. |
-| `get_number_catalog` | `coverage:read` | Number SKUs with setup/monthly price, capabilities, and onboarding terms. |
+| `get_coverage` | `coverage:read` | Supported countries with voice, SMS, registration, and onboarding speed, and each country's per-minute phone-line price range for a voice call (`call_rates`: `outbound` to the country, `inbound` on a new Skysay number there). See [call prices in the coverage answer](/docs/billing#call-prices-in-the-coverage-answer). |
+| `get_number_catalog` | `coverage:read` | The kinds of phone number that can be ordered (offerings by country, number type and area, not exact numbers) with setup/monthly price, capabilities, and onboarding terms. `request_number` requests one. |
 | `get_agent_catalog` | `agents:read` **or** `coverage:read` | Selectable STT/LLM/TTS providers with cost, latency, languages, streaming, runnability, plus `conversation_engines`; optional `metered_only: boolean` defaults to `false`, and `true` returns only component-metered choices. |
 | `check_number_requirements` | `coverage:read` | Country and number-type onboarding requirements in plain terms. |
 
@@ -33,16 +36,31 @@ under `_meta["ai.skysay/required_scopes"]`, with alternatives under
 
 | Tool | Scope | Description |
 | --- | --- | --- |
-| `list_agents` | `agents:read` | Bounded newest-first `{ agents, pagination }` page (at most `limit` agents and 25,000 characters) using the safe REST agent item projection. |
-| `get_agent` | `agents:read` | Read one safe agent configuration projection. |
-| `create_agent` | `agents:write` | Create a first-class agent in `external_audio`, `external_text`, or `hosted` mode. |
+| `list_agents` | `agents:read` | Bounded newest-first `{ agents, pagination }` page (at most `limit` agents and 25,000 characters) each item the customer-safe agent record the REST list returns. |
+| `get_agent` | `agents:read` | Read one AI agent: the customer-safe agent record `GET /v1/agents/{agent_id}` returns. |
+| `create_agent` | `agents:write` | Create an agent in `external_audio`, `external_text`, or `hosted` mode. With `numbers:read`, the result names the project's numbers that answer nobody (`numbers_not_answering`). |
 | `connect_external_agent` | `agents:write` | Shortcut for an `external_audio` agent with webhook + audio-stream URLs. |
-| `update_agent` | `agents:write` | Apply the generic mutable-agent PATCH fields and REST validation. |
-| `get_agent_voice_stack` | `agents:read` | Read the selected stack and sparse language profiles. |
+| `update_agent` | `agents:write` | Change an AI agent's settings: only the fields sent change, with the same validation as `PATCH /v1/agents/{agent_id}`. As on that route, a field that is not known is ignored, not refused. |
+| `get_agent_public_link` | `agents:read` | Read an AI agent's public link, including its social preview card (`social_title`, `social_subtitle`, `social_theme`), its two conversation limits, its live switch and, with `recordings:read`, its shared conversations, and optionally check a proposed address. |
+| `set_agent_public_link` | `agents:write` | Publish, turn off, or rename a public link, customize its social preview card (`social_title`, `social_subtitle`, `social_theme`), change its two conversation limits, turn live conversations on or off, or replace its shared conversations (`recordings` also needs `recordings:read`). When enabled with live conversations on, visitors can start conversations billed to the workspace. |
+| `list_agent_public_link_recording_candidates` | `agents:read`, `recordings:read` | List one page of an AI agent's calls that can be shared as recorded conversations on its public link, and why a call cannot be shared yet. |
+| `list_share_pages` | `agents:read` | List one page of this workspace's [share pages](/docs/share-pages) (metadata only, without HTML). Available on request. |
+| `get_share_page` | `agents:read` | Read one [share page](/docs/share-pages), including its stored HTML. Available on request. |
+| `create_share_page` | `agents:write` | Publish a new [share page](/docs/share-pages) at `skysay.ai/for/<slug>` (HTML up to 2 MB, served verbatim). Available on request. |
+| `update_share_page` | `agents:write` | Replace a [share page's](/docs/share-pages) HTML, change its slug, or switch `enabled` on or off. Available on request. |
+| `delete_share_page` | `agents:write` | Delete a [share page](/docs/share-pages) and free its slug. Available on request. |
+| `get_agent_voice_stack` | `agents:read` | Read the selected voice stack and the language profiles of the languages that have their own settings. |
 | `set_agent_voice_stack` | `agents:write` | Set transcriber/model/voice, first message, system prompt, language, and optional `voice_frontend` (`cascade` or `gpt_live`). |
 | `preview_voice` | `agents:write` | Explicit bounded, rate-limited provider/BYOK Listen action; may have provider and safe state effects, so it is not read-only. |
 | `get_agent_variables` | `agents:read` | Read an AI agent's [call variables](/docs/call-variables) config with its `revision` and `schema_hash`; the same answer as `GET /v1/agents/{agent_id}/variables`. |
 | `set_agent_variables` | `agents:write` | Replace an AI agent's whole call variables config, checked and republished at once. Send `base_revision` to be refused rather than overwrite a newer write. A refused config returns `error.body.issues`. |
+| `get_agent_post_call_extraction` | `agents:read` | Read an AI agent's [result fields](/docs/post-call-results): the schema of what is written down after each of its calls, and whether it is on. |
+| `set_agent_post_call_extraction` | `agents:write` | Set or switch off an AI agent's result fields, the same as `PATCH /v1/agents/{agent_id}/post-call-extraction`: 1 to 24 scalar fields, a new schema version for later calls; the active schema sent again changes nothing. |
+| `send_agent_chat_turn` | `agents:write` | Send one text message to a hosted AI agent and read its reply, as the workspace's chat test does: the agent as a call would run it, without audio. Each turn runs the agent's model at Skysay's cost and is meant for a few test messages: a workspace can send 20 turns a minute and 200 a day. Nothing is saved and no call is made; tools other than knowledge search and `end_call` are held, not performed. |
+| `generate_agent_identity` | `agents:write` | Write an AI agent's instructions, first message and result fields from a template, the agent's name, your notes, the opening language and the text of ready knowledge documents. Saves nothing: pass `system_prompt`, `first_message` and `post_call_extraction` on to `create_agent`. A workspace has 10 requests a minute and 50 a day, shared with the REST route and the workspace. Naming `knowledge_document_ids` also needs `knowledge:read`. |
+| `duplicate_agent` | `agents:write` | Create an independent, stopped copy of an AI agent from its latest saved settings. The copy is not published and has none of the original's calls or history. Reuse `request_key` and `name` after an uncertain result. Connection secrets are never returned by this tool. |
+| `check_agent_deletion` | `agents:read` | Read what currently prevents an AI agent from being deleted. The check reserves nothing; `delete_agent` checks again. |
+| `delete_agent` | `agents:write` | Permanently remove one unused AI agent. Refused while it has numbers, routes or unfinished work. Its past calls, transcripts and billing are kept, and no number is cancelled. Ask the user to confirm before calling. |
 
 ## PBX connection keys
 
@@ -65,13 +83,61 @@ See [PBX connection keys](/docs/wire-an-agent#pbx-connection-keys).
 
 | Tool | Scope | Description |
 | --- | --- | --- |
-| `list_numbers` | `numbers:read` | Bounded newest-first `{ numbers, pagination }` page of phone numbers with registration status (`limit` 1–50, default 10; at most 25,000 characters). |
-| `get_number_rules` | `numbers:read` | Get customer-facing number rules for one phone number. |
-| `list_phone_servers` | `numbers:read` | List customer phone servers for self-hosted media/calling. |
-| `request_number` | `numbers:write` | Create a managed number request (live ordering needs operator approval). |
-| `update_number_rules` | `numbers:write` | Update customer-facing number rules for one phone number. |
-| `create_phone_server` | `numbers:write` | Create a customer phone server (dry-run verify before assigning). |
-| `test_phone_server` | `numbers:write` | Dry-run verify a customer phone server before assigning a number. |
+| `list_numbers` | `numbers:read` | Bounded newest-first `{ numbers, pagination }` page of phone numbers with registration status and `when_called`, what each number does when called (`limit` 1–50, default 10; at most 25,000 characters). |
+| `get_number_rules` | `numbers:read` | Read who answers calls to one phone number (`incoming.when_called`) and its outgoing and recording rules. |
+| `list_phone_servers` | `numbers:read` | List the workspace's phone servers: your own phone systems (PBX) that Skysay calls over SIP. Each record includes its sorted `tested_extensions` (empty unless verified now) and `tested_extensions_limit` (20). |
+| `get_phone_server_test_call` | `numbers:read` | Read a phone server test call: `calling`, `awaiting_code` (with `tries_left` and `code_expires_at`), `verified`, `failed` with a reason (`not_answered`, `not_played`, `call_not_placed`, `call_not_completed`, `server_changed`, `wrong_code`, `superseded`), or `expired` (`code_not_entered`). The code is never returned here. |
+| `request_number` | `numbers:write` | Create a managed number request (live ordering can need operator approval). Like an order placed through `POST /v1/number-requests`, it is marked as needing verification where the number's market requires it, and it records the connected credential as its requester. |
+| `update_number_rules` | `numbers:write` | Set who answers calls to one phone number: an AI agent, a forward to a phone number, or no answer (sending them to your phone server is refused for now) ([choose who answers a number](/docs/mcp#choose-who-answers-a-number)). Also its outgoing and recording rules. The change is recorded under the connected credential, whatever `actor_type` or `actor_id` the arguments carry. |
+| `create_phone_server` | `numbers:write` | Add a phone server: your own phone system (PBX) that Skysay calls over SIP. `server_address` is the public IPv4 address of your phone system (not a domain name), `transport` `udp` or `tcp`; `username` and `password` are its SIP login, if it asks for one (the password is stored sealed and never returned); `phone_number_id` is your active Skysay number the phone system will see. It reads `not_tested` until a test call is verified with `start_phone_server_test_call` and `enter_phone_server_test_call_code`. Once verified, an AI agent can [hand over a call](/docs/transfer-to-a-human#hand-over-to-a-phone-server) to its tested extensions; Skysay still does not send a number's calls directly to a phone server yet. Any input outside the tool's schema is refused. |
+| `start_phone_server_test_call` | `numbers:write` | Test a phone server or add another tested extension: Skysay calls the extension (3 to 20 digits) on the phone system, showing the server's Skysay number, and when answered speaks a six-digit code twice in the chosen `language` (`en`, `et`, `de`, `es`, `fr`, `ru`, `it`, or `ar`; default `en`) before hanging up. The code is never returned here; enter it with `enter_phone_server_test_call_code` within 5 minutes (at most 3 wrong tries). At most 20 tested extensions per server (a 21st answers `phone_server_extensions_full`; re-testing an already tested one is allowed). Allow calls from the addresses in the server's `allow_calls_from` first ([test a phone server](/docs/phone-servers)). |
+| `enter_phone_server_test_call_code` | `numbers:write` | Enter the six-digit `code` spoken on an `awaiting_code` phone server test call within 5 minutes (at most 3 wrong tries). Returns the test call together with the server's verification state; a match makes the server `verified` and adds that extension to `tested_extensions`. A wrong code answers `phone_server_code_wrong` with `tries_left`; too early answers `phone_server_test_not_ready`; too late answers `phone_server_code_expired`. The code is never logged or echoed back ([test a phone server](/docs/phone-servers)). |
+| `list_available_numbers` | `numbers:read` | List the exact numbers loaded for purchase, at most limit (default 100, at most 250), with each one's customer price and has_more. A row is a snapshot, not a reservation: availability and price are checked again with the carrier when the number is ordered. When nothing is loaded for a market, load it with search_available_numbers; order one with request_number. |
+| `search_available_numbers` | `numbers:write` | Load exact numbers from the carrier for one country and number type (default local), optionally narrowed by area code or region, and return at most limit of them (default 10, at most 20). Nothing is reserved, ordered or charged. A recent identical search is answered from the loaded numbers instead of asking the carrier again. Refused while the workspace's numbers are suspended. |
+| `get_number` | `numbers:read` | Read one phone number of the workspace: the record list_numbers shows, without when_called (who answers it: get_number_rules). |
+| `get_number_activation` | `numbers:read` | Read whether a number is active, and if not, what blocks it (for example verification still pending or information still needed) and what the customer can do. |
+| `list_number_requests` | `numbers:read` | List the workspace's number orders, newest first, a page of at most limit (default 50, at most 100), each with its status, the message and next step for the customer, and the number once one is assigned. Pass pagination.next_cursor as cursor for the next page. |
+| `get_number_request` | `numbers:read` | Read one number order: its status, the message and next step for the customer, and the number once one is assigned. |
+| `update_number_request` | `numbers:write` | Change the customer's own fields of a number order: customer_reference, preferred_phone_number (a wish shown with the order; it reserves nothing) and requested_capabilities. Fields that are sent replace the stored ones. Status, price and fulfilment are Skysay's and cannot be changed here. |
+
+## Call forwarding
+
+[Keep your number](/docs/keep-your-number): your own phone provider forwards calls from your existing business number to a Skysay number that an AI agent answers. No tool changes carrier settings, buys a number or places a phone call, and a forwarding condition is verified only by linked call evidence. `project_id` is optional and defaults to the workspace's first project.
+
+| Tool | Scope | Description |
+| --- | --- | --- |
+| `list_forwarding_setups` | `numbers:read` | List a project's call forwarding setups, newest first, 100 per page; `offset` continues the list. |
+| `create_forwarding_setup` | `numbers:write` | Create a setup; the same `idempotency_key` returns the same setup. A draft can be unfinished: `source_number` is your existing business number, `conditions` say when calls are forwarded (busy and unanswered unless chosen), `number_id` and `agent_id` are the Skysay number and the AI agent that answer them. |
+| `get_forwarding_setup` | `numbers:read` | Read one setup and its `revision`, which a change, a report and the start of a test take as `base_revision`. |
+| `update_forwarding_setup` | `numbers:write` | Change a setup; `base_revision` must be its current revision. Changing a number, the AI agent, the line type, the provider or the conditions cancels a watching test. After the instructions were recorded, the two phone numbers cannot be changed until `record_forwarding_stop`. |
+| `get_forwarding_instructions` | `numbers:read`, `agents:read` | Whether the setup is ready and, once it is, what to ask your phone provider for: the Skysay number to forward to and the conditions, with example codes your provider has to confirm. `instructions` is `null` until then. |
+| `record_forwarding_instructions` | `numbers:write` | Record that you report having set forwarding with your phone provider. Refused until the setup is ready. It is your report, not a verification. |
+| `record_forwarding_stop` | `numbers:write` | Record that you report having stopped forwarding with your phone provider. It cancels a watching test. |
+| `start_forwarding_test` | `numbers:write` | Start a three-minute watch for a test of one of the setup's conditions. Skysay places no call: from another phone you call your existing business number and, when the AI agent answers, enter the six-digit `challenge` from this answer on the keypad. Refused until the instructions were recorded for the current setup, and while another test of the setup is watching. For an unchanged setup the same `idempotency_key` returns the same test. |
+| `get_forwarding_test` | `numbers:read`, `calls:read` | Read one test: `status` is `watching`, `received_unconfirmed` (the call arrived and the code matched, which alone does not verify the condition), `verified`, `cancelled` or `expired`. It does not repeat the challenge; `start_forwarding_test` does, for the same `idempotency_key`, while the test is watching. |
+| `cancel_forwarding_test` | `numbers:write` | Stop a test that is still watching. |
+
+## SIP connections
+
+[Bring your own SIP trunk](/docs/bring-your-own-sip-trunk). These tools are for numbers on your own carrier SIP trunk; who answers any number is set with `update_number_rules`. No tool changes carrier settings. Passwords are write-only and never returned. `project_id` is optional and defaults to the workspace's first project.
+
+| Tool | Scope | Description |
+| --- | --- | --- |
+| `list_sip_connections` | `numbers:read` | List a project's SIP connections, newest first, 20 per page; `offset` continues the list. |
+| `create_sip_connection` | `numbers:write` | Save your carrier trunk with one generic form. Saving admits the inbound source networks to the Skysay SIP edge automatically once a number is attached for incoming calls. |
+| `get_sip_connection` | `numbers:read` | Read one connection: its settings and checks, and its attached numbers, 50 per page, each with its latest ownership check and test call; `offset` continues the numbers. |
+| `update_sip_connection` | `numbers:write` | Replace the connection's settings. Send `expected_revision`. Omit a password to keep the stored one; changing a username needs its password again. Changing the source networks or the carrier host requires every number's ownership to be confirmed again. |
+| `disable_sip_connection` | `numbers:write` | Disable the connection for good: its numbers are detached, and it cannot be changed or enabled again. This is not the pause for unusual call volume, which `resume_sip_connection` ends. |
+| `resume_sip_connection` | `numbers:write` | End a pause for unusual call volume early. Up to three times a day per connection. If the connection trips again within a day, it pauses for the next, longer window (10, then 30, then 60 minutes). |
+| `attach_sip_connection_number` | `numbers:write` | Attach a number you hold at your carrier. Attaching it for incoming calls places one Skysay verification call to the number that plays a one-time code (rate limited per number and per workspace); ownership is confirmed when the code is heard on that call arriving on this connection. Outbound calls with this number as caller ID are refused until then. A number can be attached to one connection in all of Skysay. |
+| `detach_sip_connection_number` | `numbers:write` | Detach the number. It stays in your workspace, not connected, and can be attached again. |
+| `check_sip_connection_number_ownership` | `numbers:write` | Place one more verification call to the number. Rate limited per number and per workspace. Outbound calls with the number are refused until its ownership is confirmed. A number attached for outbound only cannot be confirmed by a call; contact support. |
+| `get_sip_connection_ownership_check` | `numbers:read` | Read one ownership check of a number: one verification call and its result. |
+| `check_sip_connection_reachability` | `numbers:write` | Ask Skysay's SIP host to send one SIP OPTIONS to your carrier's server. The answer shows on the connection under `checks.reachability` within about a minute. It shows whether the server answers, not that calls work. Rate limited per connection. |
+| `start_sip_connection_test_call` | `calls:write`, `numbers:read` | Place one ordinary call from this number to a phone you own: admitted and billed like any call. Optionally tries another dialled-number format for this one call; save the one that was answered with `save_sip_connection_dial_format`. One test call at a time, at most three an hour per number. Refused until the number's ownership is confirmed. |
+| `get_sip_connection_test_call` | `numbers:read` | A test call's status: `calling`, `answered` or `failed`, with the SIP status your carrier returned when there is one. |
+| `save_sip_connection_dial_format` | `numbers:write` | Save the dialled-number format of an answered test call as the connection's format. |
+| `arm_sip_connection_inbound_test` | `numbers:write` | Arm a three-minute window: call the number from any phone, and the call is noted on the number (the caller's last four digits only). The call itself is answered exactly as any other. |
 
 ## Calls & recordings
 
@@ -79,12 +145,19 @@ See [PBX connection keys](/docs/wire-an-agent#pbx-connection-keys).
 | --- | --- | --- |
 | `list_calls` | `calls:read` | Bounded newest-first `{ calls, pagination }` page of call records without `runtime_config` (`limit` 1–50, default 10; at most 25,000 characters). `get_call` returns the full record. |
 | `get_call` | `calls:read` | Get call status, recording state, and where its conversation workflow ended (outcome, interrupts taken, settled). |
-| `get_call_recording` | `recordings:read` | Get recording metadata and disclosure state. |
+| `get_call_recording` | `recordings:read` | Get the record of a call's recording (metadata, never the audio) and the call's recording disclosure state. |
 | `get_call_transcript` | `recordings:read` | Get transcript turns. |
 | `get_call_summary` | `recordings:read` | Get the call's [AI summary](/docs/call-summaries): summary, follow-up, goal met and sentiment, each an AI estimate. |
-| `create_outbound_call` | `calls:write` | Place a policy-gated outbound call. |
-| `start_highlevel_call` | `calls:write` | Start the exact administrator-approved HighLevel contact call using `approval_id`, `location_id` and `contact_id`. Rechecks opt-outs and existing admission; requires sufficient purchased balance without inline auto-recharge. Returns only `callId`, `state`, `status`. Repeating the same approval returns the original call, never a replacement. |
-| `get_highlevel_call_outcome` | `calls:read` | Read only `callId`, `state`, `status` for the original approval-bound call, using the same three identifiers and authenticated workspace. Never places a call or contacts HighLevel. See [HighLevel setup](/docs/highlevel). |
+| `create_outbound_call` | `calls:write` | Request a policy-gated phone call from one of the workspace's numbers. The answer is the call record with its current status; it does not wait for the call to end. |
+| `cancel_call` | `calls:write` | Cancel an outbound call before it is dialled: queued, waiting while live calling is switched off, or held for review. A queued call's reserved credit is released. Refused once a call is being dialled, live or ended; hang up a live call with `hangup_call`. |
+| `get_call_stats` | `calls:read` | Call totals over up to 8 date windows from the whole history (calls, answered, failed, talk time, spend), each window `<key>:<since>`, with an optional per-agent breakdown of one window, the same as `GET /v1/calls/stats`. |
+| `get_call_events` | `calls:read` | One page of a call's event log, oldest first (`limit` 1–1000, default 200); continue with `after` set to `page.next_cursor` while `page.has_more` is true. The same events as `GET /v1/calls/{call_id}/events`. |
+| `get_call_post_call_extraction` | `recordings:read` | What a call wrote down in its AI agent's result fields, with the evidence it rests on. |
+| `hangup_call` | `calls:write` | Ask a live call to hang up. It answers at once with `hangup_requested_at` and never reports the call as ended: read `get_call` to confirm. Repeating the request returns the original timestamp; after three failed attempts it is refused. A call not yet dialled is refused: cancel it with `cancel_call`. |
+| `get_call_translations` | `recordings:read` | Read the saved machine translations of a call. No paid work is created. |
+| `request_call_translation` | `recordings:read` **and** `translations:write` | Request a paid translation of a call's stored text, even with automatic translation off: $0.02 per 1,000 original words needing translation per target language, minimum $0.01. A result that is already ready, and text already in the target language, cost nothing. |
+| `start_highlevel_call` | `calls:write` | Start one administrator-approved HighLevel contact call. Retrying the same approval returns its original call. |
+| `get_highlevel_call_outcome` | `calls:read` | Read the original call's ID, state and status without placing another call. See [HighLevel setup](/docs/highlevel). |
 
 ## Contacts
 
@@ -93,23 +166,82 @@ See [PBX connection keys](/docs/wire-an-agent#pbx-connection-keys).
 | `list_contact_lists` | `calls:read` | Bounded newest-first `{ contact_lists, pagination }` page of the workspace's contact lists, the REST contact-list record (`limit` 1–50, default 20; at most 25,000 characters). |
 | `get_contact_list` | `calls:read` | Read one contact list, the REST record with `row_count`. |
 | `list_contacts` | `calls:read` | Bounded `{ contact_list_id, contacts, pagination }` page of one list's contacts in import order, the REST contact record (`limit` 1–100, default 25; at most 25,000 characters; a contact too large for any page is named in `pagination.omitted`). |
+| `create_contact_list` | `calls:write` | Create a contact list, optionally with rows (`phone_e164`, `name`, `first_name`, `language`, `time_zone`, `external_reference`, `variables`). Returns a report per row; an invalid row is reported and never fails the list. |
+| `add_contacts` | `calls:write` | Append rows to a contact list, at most 10,000 per call. Duplicates within the list are skipped. |
+| `add_do_not_call` | `calls:write` | Add numbers to the workspace's do-not-call register. Every outbound call and campaign refuses them from then on. |
 
 ## SMS
 
 | Tool | Scope | Description |
 | --- | --- | --- |
-| `list_conversations` | `sms:read` | List SMS conversations for a workspace. |
+| `list_conversations` | `sms:read` | List the workspace's SMS conversations, newest first, a page of at most limit (default 50, at most 200). Each carries its message count and its last message, not its history: read that with list_messages. Pass pagination.next_cursor as cursor for the next page. |
+| `get_conversation` | `sms:read` | Read one SMS conversation with its message count and its last message, whose status says whether it arrived. Its history is list_messages with this conversation_id. |
+| `list_messages` | `sms:read` | List the workspace's SMS messages, newest first, a page of at most limit (default 100, at most 500), each with any stored translation and its status: for a sent message, the last delivery state the carrier reported (for example delivered or failed), and updated_at says when. With conversation_id, only that conversation's history. Pass pagination.next_cursor as cursor for the next page. |
+| `get_message_translations` | `sms:read` | Read cached machine translations for an SMS. No paid work is created. |
 | `send_sms` | `sms:send` | Send a policy-gated SMS message. |
 | `send_agent_template_message` | `sms:send` **and** `agents:read` | Send one of an AI agent's published [SMS templates](/docs/call-variables), filled with your variables and slots, from a number in the agent's own project. |
+| `request_message_translation` | `sms:read` **and** `translations:write` | Request a paid translation of an SMS's stored text: $0.02 per 1,000 original words needing translation per target language, minimum $0.01. Reading a saved translation never charges. |
+| `get_sms_sender_name` | `sms:read` | Read the name your AI agents' texts go out under, and the countries texts go to under it. See [Set your sender name](/docs/send-sms#set-your-sender-name). |
+| `set_sms_sender_name` | `sms:read` **and** `sms:send` | Set that name: 3 to 11 letters A-Z, digits and spaces, with a letter. Each change is audited; a text agreed to under the old name is not sent. |
+| `get_agent_sms_message_defaults` | `sms:read` | Read when AI agent texts that use the workspace default are sent. |
+| `set_agent_sms_message_defaults` | `agents:write`, `sms:read` **and** `sms:send` | Set that default: during the call, when it ends, or 1 to 1,440 minutes after it ends. |
+| `list_agent_sms_messages` | `agents:read` | List the messages an AI agent can offer to text a caller, each with its revision, and the fields a text can use. |
+| `save_agent_sms_message` | `agents:read`, `agents:write` **and** `sms:send` | Add an AI agent's message or change it, including switching it on or off. Texts are sent only after the caller agrees. See [With the API or MCP](/docs/send-sms#with-the-api-or-mcp). |
+| `preview_sms_sender` | `sms:read` | Show who a text to a number comes from and what it costs. Nothing is sent or charged. |
+| `preview_agent_sms_message` | `agents:read` **and** `sms:read` | Render an AI agent's message with sample values and quote its sender and price. Nothing is sent or charged. |
+
+## Campaigns
+
+See [campaigns](/docs/campaigns) for runs, retries, outcomes and the review inbox.
+
+| Tool | Scope | Description |
+| --- | --- | --- |
+| `create_campaign` | `calls:write` | Create a draft outbound campaign: agent, caller-id numbers, contact list, purpose, consent_basis (existing_customer \| explicit_consent), calling windows, retry policy (or a preset: sales, collections, single_attempt), concurrency and optional schedule. It starts only when launched with launch_campaign. |
+| `update_campaign` | `calls:write` | Edit a campaign's settings. A draft accepts every setting; a scheduled or paused campaign accepts name, from_number_ids, calling windows and zone, retry policy, concurrency, ends_at and language (and scheduled_start_at while scheduled). A running campaign accepts no edits until it is paused. Returns the campaign and the list of changed fields. |
+| `launch_campaign` | `calls:write` | Authorize and start a draft campaign. Existing-customer / consented lists on active workspace capabilities start immediately; the result carries the authorization decision. |
+| `enroll_campaign_contacts` | `calls:write` | Add contacts to a scheduled, running or paused campaign (at most 10,000 per call): they join the campaign's own contact list and its queue in one step and are called inside their calling hours. Idempotent: a contact already in the queue is not added again. Refused when the campaign is a draft, completed or cancelled, or when the audience with these contacts would need review (for example a new destination country). |
+| `pause_campaign` | `calls:write` | Pause a running campaign; no new attempts are placed until it is resumed. |
+| `resume_campaign` | `calls:write` | Resume a paused campaign. |
+| `cancel_campaign` | `calls:write` | Cancel a campaign: queued calls are cancelled, remaining contacts are skipped. |
+| `delete_campaign` | `calls:write` | Delete a draft, held, blocked, completed or cancelled campaign: it leaves the campaign listings; its calls, recordings, transcripts and billing records are kept. A launching, scheduled, running or paused campaign must be cancelled first (409 campaign_active); a repeat answers 404. Ask the user to confirm before calling. |
+| `duplicate_campaign` | `calls:write` | Copy a campaign's settings into a new draft, optionally with another name, contact list, start and end. The copy keeps the AI agent, caller IDs, calling hours and retries; its concurrency is lowered to today's limit when needed (clamped says so). Nothing is launched. |
+| `start_campaign_test_call` | `calls:write` | Place one real phone call, billed like any call, from a draft campaign to one contact of its contact list, with the campaign's AI agent, caller ID and that contact's values. The usual checks apply: do-not-call list, calling rules, balance, the campaign's calling hours, and one unfinished test call per draft. The campaign stays a draft and the contact is called again when it launches. Ask the user to confirm before calling. |
+| `list_campaigns` | `calls:read` | List campaigns in the workspace with their latest run and counters (bounded page). |
+| `get_campaign` | `calls:read` | Read one campaign with its latest run and contact counters. |
+| `list_campaign_contacts` | `calls:read` | List the contacts of a campaign's latest run in list order, a page of at most limit (default 100, at most 500) from offset, with has_more: each one's status, result, attempts so far and next attempt. Each row's id is the contact_id list_campaign_contact_attempts takes. |
+| `get_campaign_results` | `calls:read` | List the contacts of a campaign's latest run with what each one's last call came to: the outcome its conversation flow reached, the agent's Result fields and whether a recording and transcript exist. A page of at most limit (default 100, at most 500) from offset, with has_more. |
+| `list_campaign_contact_attempts` | `calls:read` | Read one contact's timeline in a campaign: every attempt in order with its kind (first_contact, retry, callback, reopened), result, call id and what the campaign decided next (retry, callback, deferred or finished, and when). Bounded page; contact_id is the id of a campaign contact row. Values the campaign did not record are null. |
+| `list_campaign_reviews` | `calls:read` | List a campaign's review inbox: the calls whose conversation flow ended on an outcome marked for review, open ones by default. A page of at most limit (default 50, at most 200) from offset, with has_more. Beside the page, it counts the inbox by outcome and by contact language as stored on each contact; those counts are not paged. Resolve one with resolve_campaign_review. |
+| `resolve_campaign_review` | `calls:write` | Mark one review of a campaign as resolved, with an optional note of at most 2,000 characters. With requeue_contact, the contact is put back in the campaign's queue and will be called again (billed), unless its number is on the do-not-call list or the run can no longer call; the answer says when that was refused. A review is resolved once; a second resolve is refused. |
 
 ## Policy & onboarding
 
 | Tool | Scope | Description |
 | --- | --- | --- |
 | `evaluate_outbound_policy` | `policy:evaluate` | Return the outbound policy decision and cost before anything leaves. |
-| `authorize_outbound` | `policy:evaluate` | Authorize a policy-approved outbound action. |
+| `authorize_outbound` | `policy:evaluate` | Ask whether a call or SMS would be allowed before placing it, with the same answer as `POST /v1/policies/authorize-outbound` for the same fields. See [Check before you call](/docs/policy-and-outbound). |
 | `get_capabilities` | `onboarding:read` | Read the workspace capabilities (state, profiles, channels, destinations, caps, calling rules, usage). |
 | `request_capabilities` | `onboarding:write` | Request more capabilities (profiles, channels, destinations) and accept the outbound policy. The destination choice is required: `all_countries: true`, or `countries` naming at least one ISO 3166-1 alpha-2 code. |
+
+## Knowledge bases
+
+Every knowledge tool takes `project_id`. See [fill and test a knowledge base](/docs/mcp#fill-and-test-a-knowledge-base).
+
+| Tool | Scope | Description |
+| --- | --- | --- |
+| `list_knowledge_bases` | `knowledge:read` | A page of a project's knowledge bases, each with its document counts (`limit` 1–100, default 50; `offset`); follow `pagination` while `has_more` is true. |
+| `get_knowledge_base` | `knowledge:read` | One knowledge base. |
+| `list_knowledge_documents` | `knowledge:read` | A page of a base's documents with each one's state (`processing`, `ready`, `failed`). |
+| `get_knowledge_document_text` | `knowledge:read` | A page of one document's extracted text (`limit` up to 50,000 characters). |
+| `test_knowledge_base` | `knowledge:read` | Ask a base one question; returns the grounded answer and its sources. Saves nothing. A workspace can run 20 tests a minute and 200 a day. |
+| `get_agent_knowledge_bases` | `agents:read`, `knowledge:read` | Which bases an AI agent searches. |
+| `create_knowledge_base` | `knowledge:write` | Create an empty base in a project. |
+| `update_knowledge_base` | `knowledge:write` | Rename a base. |
+| `add_knowledge_document` | `knowledge:write` | Add up to 80,000 characters of text as one `.txt` or Markdown document; it becomes searchable when ready. Identical text returns the existing document. |
+| `set_agent_knowledge_bases` | `agents:write`, `knowledge:write` | Replace the list of bases an AI agent searches (at most 20; `[]` clears it). |
+| `delete_knowledge_base` | `knowledge:write` | Delete a base and its documents: detached from every AI agent and no longer searchable at once, its files removed in the background. Cannot be undone. |
+| `delete_knowledge_document` | `knowledge:write` | Delete one document: no longer searchable at once, its file removed in the background. Cannot be undone. |
+| `retry_knowledge_document` | `knowledge:write` | Process a document again whose state is retryable (or a ready one whose extracted text is missing or damaged). An unreadable file is replaced in the workspace or over the REST API instead. |
 
 ## Simulations Lab
 
@@ -127,6 +259,7 @@ costs.
 | `get_simulation_run` | `agents:read` | One run's status and verdicts. Conversation content and recording references additionally require `recordings:read`. |
 | `get_simulation_run_results` | `simulation_suites:read` | The redacted pass/fail projection for a build server. |
 | `cancel_simulation_run` | `agents:write` | Cancel a queued or running run. |
+| `delete_simulation_suite` | `agents:write` | Permanently delete a simulation suite that has never had a run. Needs its current revision. A suite with run history is archived through the suite API instead. |
 
 The authored configuration and run metadata take `agents:read`.
 `get_simulation_run` omits transcript, recording references and facts without

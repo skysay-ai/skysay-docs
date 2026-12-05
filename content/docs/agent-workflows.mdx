@@ -10,8 +10,8 @@ turn. You build the graph visually — or describe it in plain language and let
 AI draft it — while Skysay continuously compiles it into a versioned,
 server-validated runtime contract. The model decides nothing on its own
 authority: it chooses between the routes you declared, and the server applies
-the transition. On the Cascade engine every line is spoken exactly as you
-wrote it; on GPT-Live 1 the model says each line in its own words (see
+the transition. On the Standard engine the workflow supplies the text sent to the selected
+text-to-speech voice; on GPT-Live 1.1 the model says each line in its own words (see
 [Spoken workflow calls](#spoken-workflow-calls)).
 
 ## Voice and turn-taking
@@ -23,7 +23,7 @@ clearing a value restores the preset.
 
 For an agent with a workflow, **Voice** also shows the published ordinary-call
 input per language. Calls without a bound workflow keep that published input;
-a workflow-only listener is never presented as the ordinary cascade input.
+a workflow-only listener is never presented as the ordinary Standard input.
 **Save settings** stages the workflow input, then workflow **Publish** applies it.
 
 These are the agent's shared editable settings. A workflow's **Publish** view
@@ -44,27 +44,35 @@ languages** picker offers those languages. See
 | --- | --- | --- | --- |
 | Deepgram Nova-3 | Every call language | English, Tamil | Skysay or your supported credential |
 | Azure Realtime | Every call language Skysay has an Azure regional tag for | English, Sinhala | Skysay only |
-| Soniox STT-RT v5 | Every call language | English | Skysay or your supported credential |
+| Soniox STT-RT v6 | Every call language | English | Skysay or your supported credential |
 | OpenAI GPT-Live Transcribe | Every call language | English | Skysay only |
 
 GPT-Live Transcribe is a finite **workflow listener**. It is not offered as a
-transcriber for an ordinary cascade conversation. It uses OpenAI's transcription
+transcriber for an ordinary Standard conversation. It uses OpenAI's transcription
 connection directly, and bills provider-reported audio seconds, including the
 provider's rounding. It does not provide detected-language evidence for
 **Follow the caller**. It accepts every call language, Skysay has tested
 English only, and it makes no claim about automatic language switching.
 
+Soniox STT-RT v6 writes amounts and codes the way the caller says them. A
+caller who says "fifteen dollars and twenty cents" is written as "15 dollars
+and 20 cents", not "$15.20", and a code is written without hyphens the caller
+did not say ("NP38BX"). Soniox STT-RT v5 is no longer available: Skysay moved
+every agent on it to v6, with nothing for you to change. Calls that used v5
+keep their call details and charges. A test run made on v5 stays readable but
+cannot be rerun, so start a new run from the suite instead.
+
 For ordinary GPT-Live or Gemini Live conversations, the live engine handles
 listening and turn-taking. A GPT-Live spoken workflow instead uses the listener
 under **Voice → Transcriber** to hear the caller and the live session to speak.
 GPT-Live's workflow output is accepted in every language, with English marked
-**Tested by Skysay**; the model speaks in its own wording. Cascade workflow
+**Tested by Skysay**; the model speaks in its own wording. Standard workflow
 outputs use the agent's selected voice. See
 [conversation engines](/docs/conversation-engines).
 
 Workflow presets use voice activity detection, rather than a semantic turn
 model. Silence holds accept 300–3000 ms and minimum interruption speech accepts
-0–1000 ms. Ordinary cascade overrides retain their existing 100–2000 ms and
+0–1000 ms. Ordinary Standard overrides retain their existing 100–2000 ms and
 80–2000 ms bounds. The settings express the same intent across modes; their
 underlying turn detectors differ.
 
@@ -76,7 +84,7 @@ caller's turn ahead of time, and uses that decision only if the words the turn
 ends with are exactly the same. If the caller keeps talking and the words
 grow, it decides ahead again on the longer words, up to three times in one
 turn. If the turn ends with words none of these decisions saw, it decides again
-from the final words. On a Cascade workflow, it may also decide ahead on the
+from the final words. On a Standard workflow, it may also decide ahead on the
 listener's words that are not yet final, once they have stayed the same for a
 quarter of a second, up to two more times in one turn; those decisions follow the
 same rule and are used only if the turn's final words are exactly the same. This
@@ -157,6 +165,15 @@ rail. They can preempt any ordinary step, and when a caller's utterance
 matches more than one, the server picks the highest-precedence interrupt from
 a fixed order; the model never decides precedence.
 
+**The callback interrupt reads the time.** When a reply takes the `callback`
+interrupt, the turn also reads when the caller asked to be called back ("in
+two minutes", "tomorrow at three"), on the call's own local clock, and records
+it on the call as [`call.workflow_callback_time`](/docs/read-call-evidence#callworkflow_callback_time).
+On a campaign call the campaign places the [call-back](/docs/campaigns#call-backs)
+at that time. Only the interrupt records a call-back request: an authored route
+to the same step records none, including in workflows published before this
+reading existed. New payment-reminder drafts no longer add such a route.
+
 **What counts as a request for a person.** The human-request interrupt means an
 explicit request to speak to a person instead of the AI agent ("Can I talk to
 someone at reception?", "Put me through to a real person"). Asking a question,
@@ -215,8 +232,8 @@ on the route, or set `"while_speaking": true` on it through the API. Words over 
 the marked routes, as one choice with the dispute, hardship, callback and
 human-request interrupts. A marked route is taken only when the caller's words
 themselves state what its label says. A bare "yes", a plan to pay or "let me
-check" takes none, and the line goes on (Cascade) or is spoken again
-(GPT-Live 1), as for any words over a line (see
+check" takes none, and the line goes on (Standard) or is spoken again
+(GPT-Live 1.1), as for any words over a line (see
 [How the lines are spoken](#how-the-lines-are-spoken)).
 
 ```json
@@ -278,16 +295,41 @@ you restore from a version published with the old label, so publishing it again
 does not bring the old claim back. The old text is recognised however it is
 spaced or capitalised; a label you wrote yourself is kept as it is.
 
-A reply to a **Tell / Say** line is judged together with that line as the
-caller heard it, including the call's values it stated, so a short "no" to a
-question the line asked — "Have you already paid it?" — is an answer, not a
-denial of identity. Only that one line is added: the workflow's other steps,
-the caller's earlier replies and any variable the line does not state never
-reach the decision model. The values are included only when the model that
-judges replies runs on the same provider as the agent's own model, so your
-data reaches no provider the call was not already using. For any other
-provider the line goes as you wrote it if it names no variable, and is left
-out if it does.
+A reply is judged together with the line the caller just heard, in the
+language they heard it in and with the call's values it stated. A short "yes"
+or "no" is judged with the question it answers: "Yes." to "Am I speaking with
+Mari Tamm?" is judged a confirmation, and "No." to "Have you already paid it?"
+is an answer, not a denial of identity. This holds for an **Ask** and a
+**Tell / Say** line alike, and for a workflow step that fills a tool's details
+from what the caller said.
+
+The recent conversation of the same call goes with it, so a reply that points
+back can be understood: "As I just told you." after "Yes, this is Mari. I
+already paid this last week." is judged as already paid. That is the last few
+turns before the line (at most four, and 1,200 characters), oldest first: the
+agent's lines as the caller heard them, in the language they were spoken in and
+only those played to the end (a line the caller cut off is left out), and the
+caller's replies to them. It is context
+only. The reply is still judged against the step's own routes, and something
+said earlier counts only when the reply refers back to it: an earlier "I already
+paid" followed by "Yes, I can pay today." is a promise to pay. The caller's
+answer to a `knowledge_match` question is never part of it, and neither is the
+conversation when a step extracts an answer, fills a tool's details or reads a
+call-back time: those use the reply and its line, as before. A
+[Chat test](#testing-with-values) works the same way: the Chat panel sends your
+earlier messages, and the agent's lines come from the run itself.
+
+Nothing else is added. The workflow's other steps and any variable no line the
+caller heard stated never reach the model that judges replies. That model runs
+on Skysay's own provider account, whatever model your AI agent uses (another
+provider, or your own provider key), so the values those lines state reach it in
+every case. Two things never do: a protected variable before the caller is
+confirmed (no line before the confirming step may name one, so no earlier line
+can carry one either), and the stored value a `knowledge_match` question
+compares the answer with (see [Protected values](#protected-values)). A line
+that cannot be filled in is left out rather than sent with its `{{…}}`
+placeholders. The recent conversation is put together for each decision and
+sent to that model only; nothing is stored for it.
 
 Because the two mean different things, a workflow may not point both
 interrupts at one outcome step, and validation refuses a draft that does. Both
@@ -416,24 +458,25 @@ where callers go instead and how to fix it:
 | `tool_missing` | The AI agent has no tool with the step's name. |
 | `tool_not_write` | The tool exists, but it only looks things up; an Action needs a tool set up as an action that changes something. |
 | `integration_action_unavailable` | The Integration action saved on the AI agent no longer matches an action of its integration in this project (it was removed, renamed or moved). |
-| `transfer_number_missing` | The step transfers the caller, and the AI agent's Transfer to a human tool has no phone number. |
+| `transfer_number_missing` | The step transfers the caller, and the AI agent's Transfer to a human tool has no destination set. |
 | `transfer_number_invalid` | The Transfer to a human tool's phone number can't be dialled. Enter it in international format, starting with `+` and the country code. |
 
 On a call such a step takes its `on_error` route. In the Receptionist starter,
-for example, a caller who asks for a person on an agent with no transfer number
-goes to the step's error route instead of being connected.
+for example, a caller who asks for a person on an agent with no transfer
+destination goes to the step's error route instead of being connected.
 
 The warning never blocks publishing. It appears in the draft's validation (the
 editor's **Validation** view and the publish panel, and `validation.warnings`
 over the API) and in the publish response's `warnings`. Unlike other warnings it
 is never acknowledged: you don't send it in `acknowledged_warning_codes`, and
 the editor's publish panel lists each step without asking you to tick it. Health that can change after publishing, such as a
-calendar or integration that is switched off later, is not part of this
-warning; the step's `on_error` route handles it on the call.
+calendar or integration that is switched off later, or a phone server that stops
+being verified, is not part of this warning; the step's `on_error` route handles
+it on the call.
 
 **Removing a tool a published workflow uses.** Saving the agent's tools with
 `PATCH /v1/agents/{id}` or `PATCH /v1/agents/{id}/voice-stack` still succeeds
-when it takes away a tool, or clears a transfer number, that a step of the
+when it takes away a tool, or clears a transfer destination, that a step of the
 published workflow needs. The response then carries `workflow_warnings`: one
 entry per step this save left unable to run, with the agent, the workflow and
 its published `version`, the step and the reason, in the same shape as the
@@ -442,6 +485,18 @@ agent's problems, and the workflow's publish panel shows the live version's
 steps that can't run, until the tool is back. Calls take each step's error
 route meanwhile. You don't need to publish again: restoring the tool is enough,
 because a call looks up the agent's tools when it reaches the step.
+
+**Knowledge search after unlinking its sources.** Unlinking an AI agent’s
+knowledge sources does not remove steps from its workflow. If the workflow's
+validation reports `AGENT_TOOL_NEEDS_SOURCE` for `search_knowledge_base`,
+open that step. To keep knowledge search, choose the AI agent’s knowledge-search
+tool: its declaration uses `source: "agent"` and an empty `projection`, and its
+fixed result is `knowledge_answer`.
+
+If you do not want knowledge search, remove its step and unused tool declaration,
+reconnect the surrounding routes and remove references to its answer. Check
+validation again before testing. Repairing a tool declaration makes it valid;
+it does not remove the tool or change the workflow’s starting step.
 
 Four test modes run against the exact draft — its voice stack, knowledge,
 tools, and workflow:
@@ -505,9 +560,9 @@ its own to edit, and nothing on the canvas or in the graph sets one.
 | **Receive caller speech** | **Voice → Transcriber** | Turns on the listener for the agent's spoken workflows. Turned off, the publish view shows **No voice input (text only)**: the workflow runs in Chat and Simulations but cannot make spoken calls. |
 | **Speech recognition model** | **Voice → Transcriber** | The listener, a model from the table in [Voice and turn-taking](#voice-and-turn-taking). |
 | **Caller languages** | **Voice → Transcriber** | Every language the workflow speaks, and every language the agent is set up to speak, must be in this list, and the model must accept each of them. The list offers every language Skysay lists for the model; the ones Skysay has tested with that model carry a **Tested by Skysay** badge. |
-| **Credential source** | **Voice → Transcriber** | **Skysay managed**, or **Your provider key**: an active speech-to-text key for the same provider, in this workspace and project. |
+| **Credential source** | **Voice → Transcriber** | **Skysay managed**, or **Your provider key**: an active speech-to-text key for the same provider, stored in any project of this workspace. |
 | **Additional silence (ms)** | **Tuning → Turn-taking** | How long to wait after the caller stops speaking before their turn is submitted: 300 to 3000 for a workflow. |
-| **Minimum interruption speech (ms)** | **Tuning → Turn-taking** | How much caller sound it takes to stop a line being spoken: 0 to 1000 for a workflow. Shorter noise is ignored, and recognized words always cut the line off. On the Cascade engine, a longer sound first pauses the line; if the caller said no words (a cough or an "um"), the line continues from where it paused. |
+| **Minimum interruption speech (ms)** | **Tuning → Turn-taking** | How much caller sound it takes to stop a line being spoken: 0 to 1000 for a workflow. Shorter noise is ignored, and recognized words always cut the line off, except the [closing line](#the-closing-line-is-said-in-full). On the Standard engine, a longer sound first pauses the line; if the caller said no words (a cough or an "um"), the line continues from where it paused. |
 
 A published workflow keeps hearing callers through that setup. Publishing
 freezes a copy of the saved listener and timing into the version, so each
@@ -547,7 +602,7 @@ call starts, as described next.
 A listener or voice on this list is **accepted** for every language Skysay
 lists for that model: the languages its provider supports that Skysay runs
 calls in, shown in the **Caller languages** picker for a listener and in the AI
-agent's language settings for a voice. GPT-Live 1
+agent's language settings for a voice. GPT-Live 1.1
 publishes no per-language list, so it is accepted in every language Skysay
 runs calls in. Nothing else has to happen first: no test by Skysay, no review,
 no release. Any other provider or model, or a language the model does not
@@ -564,29 +619,34 @@ Test your own languages before you launch.
 | --- | --- | --- | --- |
 | Listener | Deepgram Nova-3 (`nova-3`) | Every call language | English, Tamil |
 | Listener | Azure AI Speech real-time transcription | Every call language Skysay has an Azure regional tag for | English, Sinhala |
-| Listener | Soniox Real-time v5 (`stt-rt-v5`) | Every call language | English |
+| Listener | Soniox Real-time v6 (`stt-rt-v6`) | Every call language | English |
 | Listener | OpenAI GPT-Live Transcribe (`gpt-live-transcribe`) | Every call language | English |
-| Voice (Cascade) | ElevenLabs Flash v2.5 (`eleven_flash_v2_5`) | English | English |
-| Voice (Cascade) | Azure AI Speech neural voices | All the languages it lists | Sinhala, English |
-| Voice (Cascade) | Fish Audio S2 Pro (`s2-pro`) | English, Tamil | Tamil |
-| Voice (Cascade) | Soniox (`tts-rt-v2`) | All the languages it lists | English |
-| Engine | GPT-Live 1, any of its voices | Every language | English |
+| Voice (Standard) | ElevenLabs Flash v2.5 (`eleven_flash_v2_5`) | The languages ElevenLabs lists for the model | English |
+| Voice (Standard) | Azure AI Speech neural voices | All the languages it lists | Sinhala, English |
+| Voice (Standard) | Gemini 3.8 Flash-Lite TTS (`gemini-3.8-flash-lite-tts`) | The languages listed in the agent catalog | — |
+| Voice (Standard) | Gemini 3.8 Flash TTS (`gemini-3.8-flash-tts`) | The languages listed in the agent catalog | — |
+| Voice (Standard) | [Fish Audio S3-Pro](/docs/voice-library#fish-audio-s3-pro) (`s3-pro`) | Languages listed for the model in the agent catalog | — |
+| Voice (Standard) | Soniox (`tts-rt-v2`) | All the languages it lists | English |
+| Engine | GPT-Live 1.1, any of its voices | Every language | English |
 
 So one listener can cover a workflow in several languages: Azure real-time
 transcription accepts English, Sinhala and Tamil, so an English, Sinhala and
-Tamil payment reminder can use it alone, spoken by an Azure voice on Cascade or
+Tamil payment reminder can use it alone, spoken by an Azure voice on Standard or
 by GPT-Live 1. A Tamil workflow can use Deepgram Nova-3 with Fish Audio, and a
 GPT-Live workflow in any language can use a listener that accepts that
 language.
 
-Azure, as listener or voice, and GPT-Live run on Skysay-managed credentials
-only. A workspace cannot add its own Azure or OpenAI key, and a call whose
-workflow would use a workspace key for one of them is refused before funds are reserved
+Azure, as listener or voice, the Gemini TTS models above, and GPT-Live run on
+Skysay-managed credentials only. A workflow using one of these sources with a workspace provider key is
+refused before funds are reserved
 (`source_credential_platform_only`, see
 [When a spoken workflow call is refused](#when-a-spoken-workflow-call-is-refused)).
-Other voices, such as Cartesia and Gemini TTS, and other listeners still work
-on AI agents without a workflow; they are not accepted on spoken workflow calls
-yet. Gemini Live cannot run a spoken workflow.
+Choose Gemini 3.8 Flash-Lite TTS on the **Standard** engine for short, responsive
+turns. For more expressive delivery or difficult pronunciation, choose Gemini
+3.8 Flash TTS. Both offer voices such as Kore and Sulafat. Publish the voice and
+a listener that accepts the workflow's languages, then listen to a test call in
+each language you use. **Gemini Live** cannot run a spoken workflow. Unlisted
+sources remain available on ordinary agents where supported.
 
 Which languages count:
 
@@ -604,15 +664,16 @@ Which languages count:
 
 ### How the lines are spoken
 
-- **Cascade** speaks each line exactly as you wrote it, in the agent's voice.
+- **Standard** sends your authored line to the selected text-to-speech voice.
+  Test the spoken audio in your language; exact spoken wording is not guaranteed.
   A line is split only at spaces, into at most 128 pieces of up to 160 bytes
   of UTF-8 text each. A single word, or a run of text with no spaces, longer
   than that is refused rather than cut short; this matters for languages
   written without spaces.
-- **GPT-Live 1** speaks each line through the call's live session, in GPT's
+- **GPT-Live 1.1** speaks each line through the call's live session, in GPT's
   own voice and its own wording. The meaning follows your line, but the words
-  are not guaranteed to match it. Use Cascade when a line must be said word for
-  word, such as a legal disclosure.
+  are not guaranteed to match it. Standard gives the voice your authored wording,
+  but you must verify the audio before relying on a required spoken disclosure.
   A line counts as spoken only once GPT-Live has played it to the caller in
   full, its ending included. If the model pauses partway through a line,
   Skysay waits up to 3 seconds for the rest and plays it. The call's
@@ -636,7 +697,7 @@ changes which step comes next.
 On both engines, words the caller says before a step's line has been heard in
 full are never an answer to it.
 
-On **Cascade**, a line pauses as soon as the caller makes a sound over it. A
+On **Standard**, a line pauses as soon as the caller makes a sound over it. A
 cough or line noise lets it go on. When the caller's words take one of the
 workflow's global interrupts, a language switch or a route you marked for
 statements over a line (see
@@ -649,7 +710,7 @@ are not a turn, and they do not count toward the repeat limit below. If
 Skysay cannot tell within 3 seconds, or the caller speaks again meanwhile, the
 line stops as described next.
 
-On **GPT-Live 1**, and on Cascade whenever the words stop the line without
+On **GPT-Live 1.1**, and on Standard whenever the words stop the line without
 taking an interrupt or a marked route, the step is spoken again. It is spoken again at
 most twice after the caller's words: if the caller speaks over it a third time,
 the call ends with `ended_reason` `workflow_line_undelivered` (see
@@ -662,12 +723,75 @@ repeat the caller could hear start counts toward the three. A step in a
 not spoken again at all: the workflow goes to the group's `on_exhausted` step
 instead of ending the call this way.
 
-On the Cascade engine, a sound with no words in it does not cut a line. The
+On the Standard engine, a sound with no words in it does not cut a line. The
 line pauses while the caller's sound is recognized and then continues from
 where it paused, so it is heard in full once and is not spoken again. The
 caller can answer as soon as it ends. Recognized words still cut the line off,
 as above. On GPT-Live, any caller sound long enough to interrupt still cuts the
 line off.
+
+### The closing line is said in full
+
+Once the workflow has ended, the agent says its closing line straight away and
+in full: the end step's farewell, or the goodbye line after a failed run (see
+[When a workflow run fails](#when-a-workflow-run-fails)). The caller cannot
+interrupt it. Words, a cough or a "hello?" do not cut it off or pause it, even
+when the caller is still talking as the workflow ends, and this is the same on
+every engine. When it has been said, the call ends as usual. On a call where
+[phone menu navigation](/docs/phone-menu-navigation) has the agent in a menu or
+waiting on hold, the closing line is said when that ends.
+
+Speech that starts after the workflow has ended is kept in the call recording,
+but it is not transcribed and nothing answers it. A caller who hangs
+up while the closing line plays still ends the call, with `ended_reason`
+`remote_party_disconnected`.
+
+### Delivery for a step's line
+
+An `ask`, `say` or `end` step can set `delivery` to one of the four
+[delivery profiles](/docs/delivery-profiles): `natural`, `lively`, `calm` or
+`precise`. It changes how that step's line is spoken, for that line only; the
+words stay exactly as you wrote them, and routing does not change. A step
+without `delivery` is spoken as workflow lines always are. For example, a
+payment reminder can say the amount due with `precise` and its hardship offer
+with `calm`:
+
+```json
+{
+  "id": "hardship_offer",
+  "type": "say",
+  "name": "Offer a payment plan",
+  "prompt": "If now is difficult, we can spread the amount over three months.",
+  "delivery": "calm",
+  "next": "ask_plan"
+}
+```
+
+Send the step in `workflow.steps` with `PATCH /v1/agents/{agent_id}/workflow`,
+then publish. In the editor, select the step and choose **Delivery**; **Usual
+delivery** removes it. Any other value is reported on the draft as
+`INVALID_STEP_DELIVERY`, and publishing is refused until it is corrected or
+cleared.
+
+Which voices apply it is the same table the agent's own delivery uses, read for
+the voice that speaks the line (with Follow Caller, each language's own voice):
+
+| Voice | What a step's delivery changes |
+| --- | --- |
+| ElevenLabs `eleven_flash_v2_5` | That request's voice settings: stability, similarity and speed. |
+| Gemini `gemini-3.8-flash-tts` and `gemini-3.8-flash-lite-tts` | A short style note sent beside the line, never as part of it. `natural` is the voice's own delivery. |
+| Soniox `tts-rt-v2` | That request's speaking rate. |
+| Fish Audio `s3-pro` | That request's speaking rate. `natural` is the voice's own delivery. |
+| Azure neural voices, GPT-Live 1.1 | Nothing yet: the line is spoken in the voice's usual delivery. |
+
+A step's delivery never stops a publish or a call. When the voice cannot apply
+it, the line is spoken in its usual delivery and the publish response's
+`warnings` include `STEP_DELIVERY_NOT_APPLIED`, naming the steps and the voice
+(`details.step_ids`, `details.provider`, `details.model`, and
+`details.language` when the agent follows the caller). The warning is in the
+API response to `POST /v1/agents/{agent_id}/workflow/publish`; the workflow
+editor does not show it yet. If you change the AI agent's voice later, calls
+keep working; publish the workflow again to see the warning for the new voice.
 
 ### When the caller isn't understood
 
@@ -718,8 +842,8 @@ happens, the run's `workflow.status` is `failed` and its `fail_reason` names
 the cause, for example `UNHEARD_REPEATS_EXHAUSTED`, `NO_WORDS_EXHAUSTED`,
 `MAX_VISITS_EXHAUSTED`, `MAX_TURNS_EXHAUSTED` or `TURN_TIMEOUT`.
 
-The agent then says the workflow's goodbye line once, in the call's language,
-and ends the call. The line is *"Sorry, I'm having trouble continuing this
+The agent then says the workflow's goodbye line once, in full, in the call's
+language, and ends the call. The line is *"Sorry, I'm having trouble continuing this
 call. Goodbye."*. It is rendered into each published language when you publish,
 like the apology above, and it is the only thing said after the failure: a line
 the failed turn would otherwise have said is not spoken. A run stopped by a
@@ -748,7 +872,7 @@ by the published workflow when there is one.
 | Select a listener for this workflow and publish a new version. | The published version has no listener. Choose a transcriber under **Voice**, save, and publish the workflow again. |
 | The selected workflow sources are not qualified for spoken calls. | The listener or the voice is not in the table above, or does not accept one of the call's languages. |
 | This voice engine has no qualified workflow source adapter. | The AI agent's engine cannot speak workflow lines. |
-| Gemini Live is unavailable for workflow-bound calls | Gemini Live cannot run workflow calls. Switch the AI agent to Cascade or GPT-Live 1. |
+| Gemini Live is unavailable for workflow-bound calls | Gemini Live cannot run workflow calls. Switch the AI agent to Standard or GPT-Live 1. |
 | The workflow listener configuration changed. Publish a new version. | The listener frozen into the published version is no longer valid. Check the transcriber under **Voice**, save, and publish again. |
 | This workflow has no spoken lines for *language*. Publish it again before calling. | The call's language has no rendered lines. |
 | The workflow voice configuration is invalid. | The AI agent's engine and voice settings disagree. Check them and publish the AI agent again. |
@@ -766,7 +890,8 @@ error `message`. They also run before any funds are reserved:
 
 When a spoken workflow call starts, Skysay places a hold that prices each
 source in its provider's own unit: the listener in audio seconds (Soniox in
-tokens), the voice in characters (Fish Audio in UTF-8 bytes, Soniox in tokens),
+tokens), the voice in characters (Fish Audio in UTF-8 bytes, Gemini TTS and
+Soniox in tokens),
 and on GPT-Live the session in seconds, with no backend model line and no
 text-to-speech line (see [Billing](/docs/conversation-engines#billing)). When
 the call ends, it settles to the usage of each source, and any difference from
@@ -780,7 +905,7 @@ seconds it measured itself:
 | --- | --- |
 | Listener: Deepgram Nova-3, Azure, Soniox | The caller audio Skysay sent to the listener while it was open. |
 | Soniox voice | The audio the voice returned for each line. |
-| GPT-Live 1 workflow line | The seconds of each line the caller heard. |
+| GPT-Live 1.1 workflow line | The seconds of each line the caller heard. |
 
 A measured source is charged whether the line or caller turn finished, was
 interrupted, or failed, because the provider received that audio. Audio that
@@ -853,11 +978,12 @@ workflow is published.
 A variable marked `protected` is held back until the caller has shown they are
 the right person — a balance, an account number, a date of birth. Until then it
 is not spoken, not given to any model, not sent by SMS, and not sent to any
-tool. The workflow is checked when you publish it: a line or SMS the caller
+tool; on such a call no tool step runs before the confirmation (see
+[Tools on a call with protected values](#tools-on-a-call-with-protected-values)). The workflow is checked when you publish it: a line or SMS the caller
 could reach before being confirmed that names a protected variable is refused
 as `PROTECTED_BEFORE_CONFIRMATION`, naming the step, whichever way the call
 reaches it — from the entry step, an interrupt or the fallback step. This holds
-on GPT-Live as on Cascade: the GPT-Live session that speaks the workflow is
+on GPT-Live as on Standard: the GPT-Live session that speaks the workflow is
 given each line only as the workflow releases it, so it is given no protected
 value before the confirming step either.
 
@@ -959,6 +1085,8 @@ Use an **Action** with the AI agent's `send_sms` tool. Set its arguments to
 Authored arguments can use call-variable templates; protected values require
 their identity gate first. Connect all five Action routes.
 
+<Diagram name="workflow-action-step.svg" alt="An Action step prepares one write (an SMS, a transfer or a booking), reads it back, and waits for the caller's answer. A yes does it and follows next, on_error or on_unknown from its result, except that an answered transfer ends the workflow as transferred; a no takes on_declined and nothing is done; a change takes on_change for a new read-back; an unclear answer is asked once more. Nothing is written before an explicit yes, so connect all five routes." />
+
 The caller hears the proposed message and recipient before being asked to
 confirm. Only a later explicit yes queues the send, after that turn commits.
 The call waits for its receipt. A provider timeout takes `on_unknown` and is
@@ -973,9 +1101,10 @@ short line in the call's language: “I'll connect you to *name*. Shall I go
 ahead?” The name comes from the step's own name: a step called “Transfer to
 reception” says “I'll connect you to reception”. If the step's name does not
 name a person, team or place, the agent says “someone from our team”. The
-read-back never says the destination number or the caller's own number. A
-later explicit yes permits one dial attempt; a no or changed request does not.
-The workspace's outbound policy and the tool's destination restrictions still apply.
+read-back never says the destination number, the extension, or the caller's own
+number. A later explicit yes permits one dial attempt; a no or changed request
+does not. The workspace's outbound policy and the tool's destination
+restrictions still apply.
 
 After the dial is accepted, the workflow waits for its actual outcome. An
 answered call connects the caller and person, ending the workflow with status
@@ -986,17 +1115,21 @@ answer another workflow question.
 
 A transfer says nothing of its own beyond its read-back, so put a **Tell /
 Say** step before it ("One moment, I'll put you through.") if the caller should
-hear one after the yes. While the person's phone rings the caller hears
-silence. A call with a person on it dials from your number the caller reached
-(inbound) or the number the call was placed from (outbound). Transfer Actions
-run on Cascade and GPT-Live workflows alike.
+hear one after the yes. While the person's phone rings the caller hears it
+ringing: silence for about the first five seconds, then a ring every five
+seconds, until the person answers or the ring time ends. The workflow says
+nothing over the ringing. A hand-over to a phone number dials from your number
+the caller reached (inbound) or the number the call was placed from (outbound);
+a hand-over to a phone server dials the tested extension through the phone
+server's own connection, showing the phone server's Skysay number. Transfer
+Actions run on Standard and GPT-Live workflows alike.
 
 The run's trace records how the step went: `tool_status` `success` when the
 person answered, otherwise `error` with a `policy_reason` such as
 `transfer:busy`, `transfer:no_answer`, `transfer:rejected`, `transfer:failed`
 or `transfer:caller_hangup`, or `write_not_configured` when the AI agent has no
 Transfer to a human tool. The workflow warns about a missing tool or transfer
-number before you publish; see [A step this AI agent can't run](#a-step-this-ai-agent-cant-run).
+destination before you publish; see [A step this AI agent can't run](#a-step-this-ai-agent-cant-run).
 
 A browser **Talk** test has no phone number on the line and cannot dial a
 person. **Chat** and scripted simulations use recorded-only outcomes after
@@ -1086,6 +1219,51 @@ tool step reached after a spoken line of the same turn does not run and takes
 its error route, because every line of a turn is said with one set of values;
 validation warns about it (`AGENT_TOOL_AFTER_SPOKEN_LINE`).
 
+### Tools on a call with protected values
+
+On a call that holds a [protected value](#protected-values), the workflow's
+tool steps run only after the caller is confirmed. Before that, every tool
+step takes its error route, a transfer to a person included: a tool's result
+is not checked for what the call protects (an Integration action can return
+the balance itself), so no tool runs while the caller may be the wrong person.
+
+- Confirming the caller does not approve a write. A booking, an SMS or an
+  Integration write still reads back what it will do and waits for the
+  caller's own yes.
+- After the confirmation, a released value can be part of a step's request:
+  in the search query or the arguments worked out from what the caller said
+  and the line they answered, or in an action's arguments and read-back. It is
+  kept with the call's own records, as the call's transcript is. A tool
+  request's `context.variables` never carries a protected value.
+
+Known limits:
+
+- **A tool step in the turn that confirms the caller does not run.** The
+  confirmation counts once it is stored, at the end of the turn that confirms
+  the caller, so a step placed directly after the identity question's verified
+  route takes its error route in that turn; the next turn's steps run. Put an
+  **Ask** between the identity question and the first tool step.
+
+  > **Agent:** Am I speaking with Mari Tamm?
+  > **Caller:** Yes, this is Mari.
+  > *(the verified route leads straight to a step that reads the balance from your system: it takes its error route)*
+  > **Agent:** Sorry, I can't look that up right now.
+
+- **Before the confirmation, no tool step runs**, a transfer to a person
+  included.
+
+For example, with a workflow that protects the balance:
+
+> **Agent:** Am I speaking with Mari Tamm?
+> **Caller:** Where is your parcel locker?
+> **Agent:** Sorry, I don't have that information. *(the search step took its error route: not confirmed yet)*
+>
+> **Agent:** Am I speaking with Mari Tamm?
+> **Caller:** Yes, this is Mari.
+> **Agent:** Thank you. Your balance is 41.20 euros. How can I help?
+> **Caller:** Where is your parcel locker?
+> **Agent:** The parcel locker is inside the Brightwater Arcade on Quillon Street.
+
 ### Speak a result
 
 A step's results are values in the `tool.` namespace that later lines of the
@@ -1172,7 +1350,8 @@ it takes its error route. A template does not change a draft you already have.
 
 ### Engines and tests
 
-- **Cascade** says each line with its results exactly as written. **GPT-Live
+- **Standard** sends each line, with its results filled in, to the selected
+  text-to-speech voice; verify its spoken output. **GPT-Live
   1** is given each line, results filled in, to read exactly, and says it in
   its own voice; its words are not guaranteed to match. Gemini Live cannot run
   workflow calls.
@@ -1198,8 +1377,9 @@ it takes its error route. A template does not change a draft you already have.
 The step can use only a tool configured on its own AI agent, with its actual
 read/write kind. A declaration cannot turn a write into a read. Reads run without
 business confirmation; writes use Action. Ending a call and language switching
-remain conversation controls. Protected values keep their existing disclosure
-and tool restrictions; adding an Action never bypasses them.
+remain conversation controls. On a call that holds a protected value, no step
+runs a tool before the caller is confirmed, and adding an Action never
+bypasses that.
 
 A workflow's tool results are kept with the call's transcript and deleted with
 it, when the call's recording is deleted.
@@ -1215,7 +1395,7 @@ The compiled contract enforces, server-side, on every turn:
   offered none; every business write runs only after the
   caller's later explicit yes to its read-back;
 - a protected value leaves the server only after the caller's confirmation is
-  stored, and only in the lines after it;
+  stored, and only in the lines and tool steps after it;
 - per-step visit counts, a total turn budget, a per-turn timeout and each
   question group's presentation limit are hard limits;
 - unknown routes, malformed decisions, missing capabilities, and exhausted

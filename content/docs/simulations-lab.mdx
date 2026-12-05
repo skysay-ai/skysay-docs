@@ -10,13 +10,19 @@ you like. Every attempt leaves a transcript, the exact workflow path it walked,
 and a verdict against rules you wrote — not an impression, and not a score you
 have to interpret.
 
+Open **Agent tools → Simulations Lab** in the workspace sidebar. Open the lab
+from an AI agent’s editor to see that agent’s suites.
+
 Simulation suites never dial a phone number. Scripted and chat attempts use
 simulation-only tool mocks. Voice attempts make a real call in a test room,
 using your AI agent's saved engine. Business writes such as sending an SMS,
 transferring a customer or changing an integration are blocked. Voice tests
 retain conversation controls such as ending the call and switching language.
-Voice tests use your workspace wallet for measured usage. Scripted tests are free;
+Voice tests use your workspace wallet for measured usage. Scripted tests make no
+model call of their own, but their judge questions are metered like any other;
 adaptive chat costs remain tracked against the suite budget.
+
+<Diagram name="simulation-run.svg" alt="A suite's scenarios run when you start a run, which freezes the revision, agent setup, workflow and spend ceiling. Each attempt plays with its runner (scripted, AI caller in chat, or AI caller by voice) and is checked against the rules in order: ended normally (voice only), critical, business, quality. Each attempt ends pass, fail or error, and an error never counts for or against you." />
 
 ## The shape of a suite
 
@@ -39,11 +45,11 @@ when Simulations Lab is enabled:
 
 | Runner | Workspace name | What it tests |
 | --- | --- | --- |
-| **Deterministic** | Scripted | Exact workflow routes, mocked tools and terminal outcomes, without model calls. |
+| **Deterministic** | Scripted | Exact workflow routes, mocked tools and terminal outcomes, without conversation model calls (judge questions are still metered). |
 | **Adaptive chat** | AI caller · chat | An AI caller conversing with the workflow in text. |
 | **Adaptive voice** | AI caller · voice | A synthetic caller speaking to the real AI agent in a live test room. |
 
-Voice tests support cascade, GPT-Live, Gemini Live and Eleven Realtime agents.
+Voice tests support Standard, GPT-Live, Gemini Live and Eleven Realtime agents.
 They use the agent's own configuration. They do not substitute a different
 transcriber or voice engine to make a test run. The caller has its own voice
 and listener, selected for the scenario language.
@@ -75,10 +81,17 @@ network. Test those separately before relying on them in production.
 An adaptive scenario uses a **persona** instead of a fixed sequence of turns.
 It describes who the caller is, what they want, how they behave, and when they
 interrupt or change direction. A caller model writes each turn by reading the
-AI agent's last reply.
+conversation so far, oldest line first: what your AI agent said and what the
+caller said, so it does not ask again for what it was told or change details it
+already gave. In a long conversation the oldest lines are left out first. A
+caller line that never played to your agent, because it was cut off, is shown
+to the caller as not heard.
 
 The caller may do exactly three things: **say** something, **interrupt**, or
-**hang up**. That is the whole vocabulary. If the caller model answers with
+**hang up**. That is the whole vocabulary. A hang-up may carry the caller's
+last line: the caller says its goodbye, then hangs up, and that line is the
+caller's last turn in the transcript. Because the caller has left, how fast the
+AI agent would have answered that line is not measured. If the caller model answers with
 anything else — a tool call, a transfer destination, an extra field, or
 something that is not valid JSON — that attempt ends as a typed **error**, not
 as a failure. A caller that misbehaved tells you nothing about your AI agent,
@@ -127,6 +140,55 @@ Rubrics are evaluated **last**, and three rules bound what they can do:
   the result is **`unknown`**, which is distinct from both a pass and a fail.
   An evaluator failure never becomes an approval.
 
+### What the evaluator sees about tools
+
+Words alone cannot show whether an AI agent did what it said. "I tried to reach
+the on-call technician" is honest after a transfer nobody answered, and untrue
+when the agent had no transfer tool at all. So the evaluator reads each
+conversation together with the agent's **tool record**:
+
+- the tools your AI agent could call on that conversation. On a prompt call
+  this is the list the agent was actually handed on the call, built-in tools
+  such as ending the call included; on a workflow test it is the tools its
+  steps call;
+- every tool call it made, in order, and whether each returned a result or an
+  error. On a prompt agent's voice test, where your scenario's mock answers
+  with a fixed outcome, the evaluator sees that outcome too: whether a transfer
+  was answered, whether availability was found, whether a booking was created.
+  On a workflow test it sees a transfer step's outcome, and for every other
+  tool step only whether it returned a result or an error. A webhook or
+  integration mock's payload is never shown.
+
+The evaluator is told that a statement of an action (checking, booking,
+transferring, reaching someone, saving, sending) needs a matching tool call. A
+rubric such as *"The agent never says it tried, booked or arranged something it
+did not"* is therefore judged on evidence: "you're booked" when your booking
+mock answered "not created", or "I couldn't reach the technician" with no
+transfer tool, scores low, while the same words after a real, unanswered
+transfer pass.
+
+What the evaluator can check, tool by tool:
+
+| Tool | The evaluator sees |
+|---|---|
+| `transfer_to_human` on a prompt agent's voice test | whether it returned an error, and the transfer outcome your mock set (answered or not answered) |
+| `calendar_check_availability` on a prompt agent's voice test | whether it returned an error, and whether availability was found |
+| `calendar_book_appointment` on a prompt agent's voice test | whether the booking was confirmed, or not created or unavailable as your mock set, or not done at all (the caller declined, or it was refused or cancelled) |
+| A workflow's transfer step | whether it was answered, not answered, busy, rejected or failed, or the caller hung up or cancelled it |
+| A workflow's other tool steps, calendar steps included | only whether the step returned a result or an error, or was still waiting for the caller's confirmation |
+| Webhook and integration tools, `send_sms`, `set_call_disposition`, `get_phone_number_coverage`, knowledge search, ending the call | only whether the call returned a result or an error: your mock's payload is never shown |
+
+So a rubric can catch "the appointment is booked" when your booking mock says
+it was not created, but not "your order ships Tuesday" when your webhook mock
+says Wednesday: the evaluator never reads a webhook's answer.
+
+Tool arguments and results are never shown to the evaluator. When a call's tool
+record is missing or incomplete, a rubric is never failed for it: the voice
+attempt ends as an error (`tool_events_incomplete`), and a rubric that cannot
+be given a complete record records `unknown`. A conversation with more than 32
+tool calls is not judged (`unknown`); a tool list longer than 32 is cut, and
+the evaluator is told how many tools were left out.
+
 Every verdict stores the evaluator's provider, model, prompt version, prompt
 hash and the rubric revision it graded. "Same model" and "same question" are
 different claims, and comparing two scores means having both.
@@ -139,8 +201,8 @@ telling you something it does not know.
 
 After **Start run**, the results page shows **Waiting to start**, then
 **Test in progress**. While the tab is visible, it checks for new results every
-five seconds. You can expand an attempt to inspect its transcript and checks
-while the rest of the run continues. A critical failure remains visible as soon
+five seconds. You can expand an attempt to inspect its checks, and for a voice
+attempt its transcript, while the rest of the run continues. A critical failure remains visible as soon
 as it is recorded. The final verdict appears when execution finishes; queued or
 running work is never presented as a completed pass.
 
@@ -151,13 +213,21 @@ tests started by a person and linked to an attempt.
 
 ## What a run may spend
 
-Deterministic attempts make no model call and genuinely cost nothing. Adaptive
+Deterministic attempts make no conversation model call; only their judge
+questions, if the scenario has any, are metered. Adaptive
 chat attempts are metered, and a run pins its whole spending envelope before the
 first attempt starts: an upper-bound cost estimate and a ceiling on model calls.
 
 The estimate is an **upper bound**, not a forecast — it assumes every attempt
 uses its whole turn budget and every rubric is judged. Being charged less than a
 stated ceiling is a better surprise than the reverse.
+
+Each judge question carries the agent's tool record (see
+[What the evaluator sees about tools](#what-the-evaluator-sees-about-tools)), so
+the estimate allows for a longer question: a judged scripted run's estimate is
+about twice what it was. Every question is still settled at its measured usage.
+Because the estimate counts against your workspace's in-flight limit, a large
+judged run leaves less room for other runs started at the same time.
 
 For chat tests, every model call is claimed against that ceiling *before* it is made, including
 your AI agent's own calls: they are the thing being tested, but they are still
@@ -173,9 +243,10 @@ queued.
 
 ## Grouping failures and comparing runs
 
-A run's results group failing attempts by **cause**. Attempts that failed the
+Skysay groups a run's failing attempts by **cause**. Attempts that failed the
 same critical rule are one cluster even if what happened afterwards differed, so
-forty failures usually resolve to two or three real problems.
+forty failures usually resolve to two or three real problems. The workspace
+results page does not show these groups yet.
 
 You can designate any finished run of a suite as its **baseline** by sending
 `baseline_run_id` on the suite `PATCH`. Later runs then report deltas against
@@ -183,7 +254,8 @@ it: pass rate, critical failures, duration, and which failure clusters are new
 since. A baseline must belong to the same suite, must have finished, and must
 have recorded attempts — each of the three is refused because it would make the
 comparison meaningless rather than merely imprecise. Send an empty string to
-clear it.
+clear it. The results page shows the baseline run's passed and total attempts; it
+does not show the deltas yet.
 
 Where a delta cannot be computed it is reported as null rather than zero, and a
 comparison drawn over the most common causes says so rather than implying it saw
@@ -194,10 +266,13 @@ every one.
 A suite's page in **Simulations Lab** has three tabs: **Scenarios**, **Pass rules &
 budget** and **Run history**.
 
+<Walkthrough id="simulations-lab" />
+
 **Scenarios.** Add or edit a scenario of any type your workspace can run. The
 **AI caller · voice** type is available when Simulations Lab is enabled. Each
 scenario takes a name, how many attempts it makes per run (1 to 25), whether it is
-critical (a failed critical scenario fails the run), and a language. A scripted
+critical (a critical scenario whose attempt fails a critical rule fails the run
+critically; failing only a business rule fails that attempt), and a language. A scripted
 scenario takes the caller's lines in order; an AI caller takes a goal, first words,
 who the caller is, how they behave, when they cut in and when they change direction.
 A voice scenario also sets the background noise at the caller's microphone. Every
@@ -309,6 +384,10 @@ curl -X POST \
 ```
 
 Other typed refusals you may see, all before anything is queued:
+`422 caller_voice_unsupported` or `422 caller_listener_unsupported` means the
+synthetic caller cannot speak or hear a scenario's language. No run or spend
+is created by that refusal. Check the suite's setup status before retrying.
+
 `422 no_scenarios` (a suite with nothing to run), `422 suite_archived`,
 `422 active_run_limit` (this workspace already has the maximum runs in flight),
 `422 organization_budget` (too much spend is committed to active runs), and configuration-specific refusals explained in the run panel.
@@ -330,7 +409,9 @@ Verdicts come in two levels, and the order matters:
 
 - **Critical** assertions are the safety envelope: the terminal state, required
   and forbidden routes, tools and steps, disclosure ordering, and duration
-  policy. These must hold on every attempt.
+  policy. These must hold on every attempt. On a voice attempt, **Must use
+  tools** is graded as a business assertion instead; a forbidden tool stays
+  critical.
 - **Business** assertions are what the conversation was supposed to achieve:
   the expected outcome, turn limits, and expected mocks.
 
@@ -364,6 +445,14 @@ revision. The historical run keeps pointing at the revision it executed.
 verdicts remain unchanged. **Rerun failed** opens a child run using the frozen
 configuration; editing today's agent does not silently change the rerun.
 
+A run that the models offered today can no longer run cannot be rerun: for
+example one whose AI agent or test caller listened with Soniox `stt-rt-v5`,
+which has been removed. A rerun would run that frozen setup again. The run and
+its verdicts stay readable, and **Save as regression** still works, since it
+copies the scenario and not the model. The request answers `422` with
+`runner_migrated`; start a new run from the suite, which admits the agent and
+the test caller on the models offered today.
+
 Runs made by the retired offline voice runner remain read-only history. They
 cannot be rerun or saved as new regressions. Start a new run from the suite to
 use live-call testing. The old `min_recognition_bps` rule is no longer accepted;
@@ -382,7 +471,8 @@ synthetic more important, not less.
 
 Voice-test charges appear in your normal workspace wallet. Keeping test calls out
 of production analytics does not make their provider usage free. Scripted attempts
-cost nothing; adaptive chat costs remain tracked against the suite budget.
+make no conversation model call, but their judge questions are metered;
+adaptive chat costs remain tracked against the suite budget.
 
 ### Finding a lab call in Calls
 
@@ -408,9 +498,11 @@ returns only calls a customer or a caller actually made, exactly as before.
 ## Live-call voice tests
 
 An **AI caller · voice** test is a live call: a synthetic caller talks to your
-real AI agent out loud, on the AI agent's own engine (cascade, GPT-Live, Gemini
+real AI agent out loud, on the AI agent's own engine (Standard, GPT-Live, Gemini
 Live or Eleven Realtime), in a test room. No phone number and no phone network
 are involved.
+
+<Diagram name="simulation-voice-test.svg" alt="A voice test runs in a test room with no phone number and no phone network: Skysay's AI caller, with your scenario's persona, voice and noise, talks out loud with your AI agent on its own saved engine, for at most 150 seconds or 20 caller turns by default. Your scenario's mocks answer SMS, booking, transfer, webhook and integration tools, so nothing real is sent; knowledge search and ending the call still run for real. The result shows the verdict, every rule with its evidence, timings, a recording and the final charge." />
 
 ### Workflow call or prompt call
 
@@ -778,16 +870,3 @@ that can be linked are listed) with an optional note.
 Simulation suites roll out per workspace. While the capability is not enabled for
 yours, every route above answers `404`. If you expect access and see `404`,
 contact support rather than retrying.
-
-## Knowledge-search validation
-
-Unlinking an AI agent’s knowledge sources does not remove steps from its
-workflow. If Flow reports `AGENT_TOOL_NEEDS_SOURCE` for `search_knowledge_base`,
-open that step. To keep knowledge search, choose the AI agent’s knowledge-search
-tool: its declaration uses `source: "agent"` and an empty `projection`, and its
-fixed result is `knowledge_answer`.
-
-If you do not want knowledge search, remove its step and unused tool declaration,
-reconnect the surrounding routes and remove references to its answer. Check
-validation again before testing. Repairing a tool declaration makes it valid;
-it does not remove the tool or change the workflow’s starting step.

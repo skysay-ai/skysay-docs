@@ -29,6 +29,23 @@ jobs:
       - name: Scan repository
         run: python3 scripts/scan_secrets.py .
 
+  release-log:
+    name: Release log rule
+    runs-on: ubuntu-latest
+    steps:
+      # On a pull request this is the merge commit; depth 2 keeps its base
+      # parent, so release_log_tests/test_release_log_scope.py can read the
+      # change set. Without it the scope test cannot judge the pull request.
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      # A feature pull request does not edit content/docs/changelog.mdx; its
+      # entry goes in the PR description under `Release log entry` (AGENTS.md).
+      - run: python3 -m unittest discover -v -s release_log_tests
+
   api-reference:
     name: Generated API reference
     runs-on: ubuntu-latest
@@ -55,6 +72,11 @@ jobs:
       # Fetch order, contract checks and fallback for the Blog part of the
       # root llms files (no network: the blog app is faked locally).
       - run: npm run llms-blog:test
+      - run: npm run llms-pages:test
+      # No label under 14px in public/diagrams, and every <Diagram> exists.
+      - run: npm run diagrams:test
+      # Verify synced canonical social card kit, manifest SHA-256, and dynamic OG rendering.
+      - run: npm run social-card:test
       - run: npm run build
       # Boot the production server and assert every URL this app owns resolves,
       # the redirect and rewrites fire, and both llms corpora are complete.

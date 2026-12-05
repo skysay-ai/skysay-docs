@@ -4,11 +4,22 @@ description: Use a metered browser session before moving to purchased-funds phon
 icon: Headset
 ---
 
+<Diagram name="test-an-agent.svg" alt="Three ways to test an agent: chat in text (no audio, not metered, no call record, and SMS, transfer, webhook and integration tools are held), a browser test (your microphone, no number, browser credit or purchased funds, up to 180 seconds), and a real phone call (your number and carrier route, purchased funds only, the usual policy checks). Browser tests and phone calls are reviewed in Calls or with the call-evidence tools; only a phone call proves your number and carrier route." />
+
 ## Hear your agent in the browser
 
 Open **Agents**, select your agent, configure its supported STT, LLM, and TTS
 components, then start a browser test. Allow microphone access and end the
 session when you finish. Each session is capped at 180 seconds.
+
+Your browser asks for the microphone once the test has connected. An AI agent
+greets you straight away and hears you from the moment your microphone is on,
+including an agent whose business tools ask you to confirm before they act. An
+agent that runs a workflow waits for your microphone before it speaks its first
+line. The silence limit (20 seconds by default) counts from the start of the
+test, so allow the microphone before it runs out: if nobody has spoken by then,
+the test ends the way a call ends when nobody speaks, with the reason
+`no_caller_speech_after_answer` in **Calls**.
 
 Authenticated browser tests use [welcome browser credit](/docs/billing) or
 purchased funds at the selected components' metered prices. You do not need a
@@ -45,6 +56,10 @@ another test to retry with the same selected configuration. Each retry creates
 a new call and passes the usual balance and admission checks; it does not
 retry automatically.
 
+If every voice line is in use when the test starts, the test does not start
+and the panel says the voice lines are busy. That test is listed in **Calls**
+as canceled and is not charged. Wait a few minutes and start another.
+
 If a connection ends before its outcome can be confirmed, the panel says so.
 This message does not mean your configuration is wrong or confirm a refund.
 Microphone resources are closed before you retry. Ending the test yourself
@@ -63,6 +78,15 @@ string when no outcome is known. `worker_ended` confirms teardown, not billing
 success. The transport still completes through its normal lifecycle. A failed
 opening has `ended_reason: browser_startup_failed` after completion. These
 fields do not certify a refund.
+
+When the test ends, the panel sends what your browser counted on the call's
+audio (packets lost, jitter, concealed audio, round-trip time) with the
+settle request, and the call keeps it as a
+[`browser.media_stats` event](/docs/read-call-evidence#browsermedia_stats).
+An integration that settles its own sessions with
+`POST /v1/agents/{agent_id}/browser-sessions/{session_id}/settle` may send the
+same figures as the optional `audio_stats` object; see the
+[API reference](/docs/api-reference).
 
 ## Chat with your agent in text
 

@@ -1,19 +1,25 @@
 import {
-  Building,
   AppWindow,
   Calendar,
+  Cart,
   GraphUp,
+  Globe,
   NetworkLeft,
   NetworkRight,
   PhonePlus,
   Phone,
   PhoneIncome,
+  RedoCircle,
   Codepen,
   MultiBubble,
   BadgeCheck,
   Book,
   BookStack,
   Brain,
+  PlugTypeA,
+  ChatBubbleEmpty,
+  ChatPlusIn,
+  Flash,
   Code,
   Copy,
   ChatBubble,
@@ -21,6 +27,7 @@ import {
   ChatLines,
   ClockRotateRight,
   CloudSync,
+  Coins,
   CodeBrackets,
   CodeBracketsSquare,
   Compass,
@@ -41,10 +48,14 @@ import {
   Headset,
   HeadsetHelp,
   HelpCircle,
+  Journal,
   Key,
   Language,
   LightBulb,
   Link,
+  ShareAndroid,
+  WebWindow,
+  Page,
   List,
   Lock,
   Megaphone,
@@ -66,6 +77,7 @@ import {
   AntennaSignal,
   CableTag,
   MagicWand,
+  Podcast,
   SineWave,
   SoundHigh,
   Sparks,
@@ -79,6 +91,7 @@ import {
   VoiceXmark,
   Voice,
   VoiceScan,
+  VoiceSquare,
   WarningTriangle,
   Wrench,
 } from "iconoir-react";
@@ -93,14 +106,16 @@ import {
 // This map only imports the ~44 icons actually used, so bundlers tree-shake
 // the other ~1600 iconoir-react exports instead of shipping the whole set.
 const ICONS = {
-  Building,
   Calendar,
+  Cart,
   GraphUp,
+  Globe,
   NetworkLeft,
   NetworkRight,
   PhonePlus,
   Phone,
   PhoneIncome,
+  RedoCircle,
   Codepen,
   MultiBubble,
   // fumadocs-core's loader builds an invisible top-level "folder" node
@@ -116,6 +131,7 @@ const ICONS = {
 
   // --- section separators (content/docs/meta.json) ---
   Rocket,
+  ClockRotateRight,
   GraduationCap,
   Compass,
   AppWindow,
@@ -130,18 +146,28 @@ const ICONS = {
   TerminalTag,
   Download,
   Brain,
+  PlugTypeA,
+  ChatBubbleEmpty,
+  ChatPlusIn,
+  Flash,
   Code,
   Copy,
   Sparks,
   Key,
   CreditCard,
-  ClockRotateRight,
+  Coins,
+
+  // --- Release log ---
+  Journal,
 
   // --- Tutorials ---
   PlaySolid,
 
   // --- Guides ---
   Link,
+  ShareAndroid,
+  WebWindow,
+  Page,
   PhoneOutcome,
   Dialpad,
   Timer,
@@ -199,7 +225,9 @@ const ICONS = {
   Language,
 
   // --- Agent surface ---
+  Podcast,
   SoundHigh,
+  VoiceSquare,
   List,
   BookStack,
 };

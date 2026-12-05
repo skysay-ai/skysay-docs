@@ -14,6 +14,8 @@ This page covers the second, and the one safety rule that watches for a
 conversation that has gone quiet. The complete set of reasons a call can end
 with is in [Post-call results](/docs/post-call-results#why-a-call-ended).
 
+<Diagram name="end-call.svg" alt="The agent calls end_call when the caller is done and its goodbye plays (Skysay speaks it on Standard, the model's own on live engines). If the caller does not speak again, the call ends with agent_completed, and after about 15 seconds it ends anyway; if the caller speaks, the hang-up is cancelled and a later ending needs a new end_call." />
+
 One ending comes from a provider rather than a person or a rule: when the
 call's transcriber refuses the request it is opened with (most often because it
 does not take the call's language), Skysay ends the call with `ended_reason`
@@ -29,6 +31,16 @@ before Skysay reports an answered call and starts the conversation model.
 
 ## The agent ends the call with `end_call`
 
+**New agents have `end_call`.** A hosted AI agent you create with
+**New AI Agent** in **Agents**, or through `POST /v1/agents` without a `tools`
+field, gets the built-in `end_call` tool, so it can hang up when the
+conversation is over. A `tools` list you send is taken as written: to create
+an agent that never ends a call itself, send a list without `end_call` (an
+empty list is allowed). On an existing agent, switch **End call** on or off
+under **Tools** in the agent editor. Without the tool an agent can say goodbye,
+but the line stays open until the other side hangs up or a safety rule ends
+the call.
+
 When the conversation is over, the agent calls the built-in `end_call` tool.
 Skysay then plays its goodbye and hangs up if the caller does not resume
 speaking before the close is committed. When that agent-requested ending
@@ -40,14 +52,101 @@ Where the goodbye comes from depends on the conversation engine:
 - **Standard** (speech-to-text, model, text-to-speech): the agent passes its
   goodbye as the tool's `message`, and Skysay speaks it in the agent's voice.
   The agent does not say a separate goodbye first.
-- **GPT-Live 1 and Gemini Live**: these engines speak for themselves, so there
+- **GPT-Live 1.1 and Gemini Live**: these engines speak for themselves, so there
   is no separate voice for Skysay to speak a text line with. The agent says its
   own short goodbye and then calls `end_call` in the same turn. Skysay lets that
   goodbye finish playing, then hangs up. The tool's `message` is not spoken on
-  these engines, and it is not recorded as something the caller heard.
+  these engines, and it is not recorded as something the caller heard. On these
+  engines `end_call` only ends the call after the agent's goodbye; see
+  [On live engines, `end_call` needs the agent's goodbye](#on-live-engines-end_call-needs-the-agents-goodbye).
 
 Either way, the wait for the goodbye is bounded. If it does not finish within
 about 15 seconds, the call is ended anyway.
+
+### On live engines, the spoken goodbye ends the call
+
+A live voice model (GPT-Live 1.1, Gemini Live, or Eleven Realtime when enabled)
+says its goodbye in its own voice, and GPT-Live 1.1 often does not follow it
+with `end_call`. So on these engines Skysay does not wait for the tool: when an agent that has `end_call` enabled says its goodbye, Skysay hangs
+up for it.
+
+- **After a goodbye, Skysay waits until the line has been quiet for about
+  2 seconds**, then ends the call with `ended_reason` `agent_completed`. A
+  "bye" said back only restarts that wait. If the other side says something
+  that needs an answer, the agent answers and the call stays open.
+- **If the agent says goodbye again after the other side has spoken, the call
+  ends then**, whatever the other side is playing. This is what stops an agent
+  repeating "goodbye" to a voicemail box or a recording that never pauses.
+- Any other line from the agent starts the count again.
+
+Skysay judges what the line does, not particular words, so this works in any
+language, and a word that can greet or take leave, such as "ciao", is judged
+by its place in the call: a greeting at the start is not a goodbye. It applies to incoming, outgoing and
+browser test calls. It is paused while the agent is working through a phone
+menu or waiting on hold, and it is off for an agent without `end_call`.
+
+You do not need to instruct the agent to call `end_call` after its goodbye on
+these engines. On GPT-Live 1.1, instructions that forbid speaking, or repeat
+"call end_call", do not make the ending more reliable. Tell the agent *when* the
+conversation is over; the goodbye does the rest.
+
+This is a judgement about one spoken line, so it can be wrong. An agent that
+says goodbye while it still expects an answer is disconnected if the other
+side takes more than about 2 seconds to start replying, so do not have an
+agent end a line with a goodbye unless the conversation is over.
+
+### On live engines, `end_call` needs the agent's goodbye
+
+A live voice model decides for itself when to call `end_call`, and it can call
+it at the wrong moment: in testing, a Gemini Live agent answered a caller's
+first sentence with "How can I help you today?" and called `end_call` in the
+same breath. So on GPT-Live 1.1, Gemini Live and Eleven Realtime, Skysay checks
+the call before it hangs up.
+
+<Diagram name="end-call-goodbye-check.svg" alt="On live engines, when the agent calls end_call Skysay lets the line it is speaking finish and judges whether the agent's latest line was its goodbye. Yes: the hang-up goes ahead and the call ends with agent_completed unless the caller speaks first. No: the call stays open and the agent is told it has not ended. Could not be judged: the hang-up goes ahead as before." />
+
+- **The agent's latest line was its goodbye:** the hang-up goes ahead as
+  described above. A goodbye said one turn earlier counts too, so an agent
+  that says "goodbye", hears "bye" and then calls `end_call` without another
+  word still ends the call.
+- **It was anything else, or the agent has not said anything yet:** the call
+  stays open. (A first line still being spoken is waited for and judged.) The agent is told the call has not ended and carries
+  on. It does not say anything about this to the caller.
+- **The caller had just spoken and the agent answered with `end_call` and no
+  words:** the call stays open, and the agent is asked to say one short goodbye
+  if the caller is finished, or to answer them if they are not. That goodbye
+  then ends the call, as in the section above. This happens once for each
+  thing the caller says.
+- **Skysay could not judge the line** (the judgement was unavailable or took
+  longer than 2.5 seconds, the caller cut the line off, or a later stretch of
+  the agent's speech produced no transcript): the hang-up goes ahead, as it did
+  before this check existed.
+
+What this means for you:
+
+- **An agent on a live engine cannot end a call without saying goodbye.** If
+  your prompt tells the agent to end a call silently (for example on reaching a
+  voicemail box), have it say a short goodbye first. A refused `end_call` does
+  not end the call later on its own.
+- **A hang-up can come a moment later than before.** Skysay waits for the
+  line the agent is speaking to finish, then for the judgement, which usually
+  takes under a second and is never waited for longer than 2.5 seconds.
+- **An apology is not a goodbye.** "I apologise for the interruption." does
+  not end a call; "I apologise for the interruption. Goodbye." does. On these
+  engines the [standing instruction](#the-standing-call-ending-instruction)
+  therefore tells an agent that reached the wrong person to apologise, give
+  its one short goodbye and then end the call. Standard agents are not
+  affected: their goodbye travels with the tool.
+- **After a refused `end_call`, the silence recovery described under
+  [Speaking again during a goodbye](#speaking-again-during-a-goodbye) applies:**
+  if nobody speaks, the agent checks in and the call then ends in the usual way.
+
+Like the spoken-goodbye rule, this is a judgement about one spoken line, in any
+language, and it can be wrong in both directions: a goodbye judged as something
+else keeps the call open until the agent says goodbye again, and a line that
+only sounds like a goodbye lets the hang-up through. It applies to incoming,
+outgoing and browser test calls. Standard agents are not affected: there the
+goodbye is the tool's `message`, which Skysay speaks itself.
 
 ### Speaking again during a goodbye
 
@@ -55,7 +154,7 @@ An agent's pending hang-up can be canceled when Skysay detects the caller
 speaking again. On Standard agents, this stops the pending goodbye and keeps
 caller input open so the agent can answer the new request. A later legitimate
 ending needs a fresh `end_call` request; the canceled one cannot disconnect
-the continued conversation. GPT-Live 1 and Gemini Live also protect the
+the continued conversation. GPT-Live 1.1 and Gemini Live also protect the
 caller's turn during a pending close.
 
 What counts as speaking again depends on the speech-to-text the call uses.
@@ -72,7 +171,7 @@ just before it hangs up after the goodbye, so a caller who starts saying
 "mm-hm" are not words. Intelligible background speech, such as a television or
 someone nearby talking, can still be heard as words and keep the call open.
 
-On every other speech-to-text, and on GPT-Live 1 and Gemini Live, this
+On every other speech-to-text, and on GPT-Live 1.1 and Gemini Live, this
 protection depends on speech detection, not on recognizing a particular
 word such as "no"; recognized words can also cancel a Standard agent's close
 when the acoustic detector misses them. Missed speech may not cancel a
@@ -121,6 +220,12 @@ Skysay, added after your own prompt on every call:
 > you cannot help with their request, and never while they are still telling
 > you something.
 
+On GPT-Live 1.1, Gemini Live and Eleven Realtime the wrong-person sentence asks
+for the goodbye in so many words: "... apologise once, share nothing about the
+matter, then give your one short goodbye and invoke end_call." On these engines
+the tool only ends the call after the agent's goodbye, and an apology alone is
+not one. Standard agents receive the sentence as quoted above.
+
 It is written in English for every language. The agent follows it in whatever
 language the conversation is in, and it never becomes part of what the caller
 hears.
@@ -145,7 +250,9 @@ So the agent is instructed to end a call only when one of these happens:
 It is also instructed, when it cannot help with a request, to say so and stay
 on the line. This is an instruction to the model, not a guarantee: the model
 decides when to invoke `end_call`, and it can still request an ending earlier
-than these rules allow. Speech detection protects a pending close, but does
+than these rules allow. On live engines such a request is carried out only
+after the agent's goodbye (see
+[above](#on-live-engines-end_call-needs-the-agents-goodbye)). Speech detection protects a pending close, but does
 not prove the caller intended to finish. Whatever the
 agent does, the call also ends when the caller hangs up or when it reaches its
 maximum length.
@@ -156,7 +263,38 @@ conversation.
 
 The instruction also reaches every language profile a
 [language-following](/docs/language-following) agent can switch to. On
-GPT-Live 1 it also reaches the backend model that decides when to call tools.
+GPT-Live 1.1 it also reaches the backend model that decides when to call tools.
+
+## The tool honesty instruction
+
+Every agent with a prompt of its own also gets a short instruction from Skysay,
+added after your prompt on every call and in the builder's **Chat** test. It
+names the tools the agent actually has on that call, says that these are the
+only actions it can take, and tells it never to say it will check, try or do
+something unless it calls the tool for it, nor that an action happened unless
+the tool's result says so. The list is the tools the agent was really given on
+the call, so a tool that could not be set up for that call is left out. On
+GPT-Live 1.1 the backend model reads the same list, and the list stays the same
+when a language-following agent switches language. It cannot be switched off.
+On Eleven Realtime, which limits the size of an agent's instructions, it is
+left out when adding it would take the instructions over that limit.
+It **reduces**, but does not prevent, an agent promising to look something up,
+book or transfer when it has no tool to do so: the model can still get it
+wrong, and it can still follow a line your prompt scripts, such as "I've
+marked this as urgent", when no tool did that. Agents that run a conversation
+flow, and SMS conversations, do not get this instruction.
+
+On GPT-Live 1.1 the agent's voice model gets one more instruction after it.
+The voice model does not run tools itself: it hands each request to the backend
+model, which runs the tool. The instruction says so. For an agent with
+`end_call`, it also says to end the call with one short farewell and hand the
+end of the call to the backend. It does that once the caller has said goodbye
+or that they need nothing else, or when the agent's instructions tell it to
+end the call (a wrong person, a voicemail, a finished errand). A thank-you, an
+acknowledgement or a pause on its own is not a goodbye: the agent answers it
+and asks whether the caller needs anything else. So a caller who says goodbye
+has the call ended by the agent, and a caller who only says thanks stays on the
+line.
 
 ## When both sides go quiet
 
@@ -170,12 +308,13 @@ GPT-Live 1 it also reaches the backend model that decides when to call tools.
 Sometimes the agent speaks, and then nothing more comes from either side. The
 caller may have put the phone down, walked away, or lost the connection in a
 way the network never reported. Without this rule, such a line stayed open
-until the call reached its maximum length.
+until the call reached its maximum length. Where recovery is active (see the
+note above), it works like this:
 
 - **After 30 seconds of mutual silence, the agent checks in once.** It asks one
   short question, in the language of the conversation, whether the caller is
   still there. On a Standard agent in English it is *"Are you still there?"*.
-  On GPT-Live 1 and Gemini Live the agent's own model says it.
+  On GPT-Live 1.1 and Gemini Live the agent's own model says it.
 - **If the caller answers, the conversation simply continues.** One word is
   enough, and "yes" counts. A later silence gets a new check-in.
 - **If nobody answers within 15 seconds after the check-in has played, the
@@ -238,8 +377,9 @@ These values are the same for every agent and cannot be changed per agent.
 - in the terminal `call.completed` webhook;
 - in the campaign contact export, as the call's ending.
 
-The workspace Calls page does not show a call's ending reason yet, for any
-reason. Until it does, read it from the API or the webhook.
+In the workspace, the call's transcript in **Calls** ends with a **Call ended**
+row, and its **Closing details** name this reason as **Caller stopped
+responding**.
 
 A campaign contact whose call ended this way is treated like any other
 completed call. It is not retried automatically.

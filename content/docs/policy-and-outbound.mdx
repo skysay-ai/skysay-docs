@@ -6,7 +6,7 @@ icon: ShieldCheck
 
 A workspace that holds a phone number, bought or imported, can place outbound
 calls and send SMS straight away, for any purpose. There is no approval step
-and no list of blocked words: you call your own customers.
+and no list of blocked words.
 
 Every call is still checked before it dials. A call is refused for a
 suspension, a sanctioned destination, a destination outside your workspace's
@@ -15,12 +15,20 @@ or a caller ID that is not one of your workspace's numbers. Scopes fail
 closed, and an agent should still check the decision and cost before it
 places a live call.
 
+<Diagram name="outbound-checks.svg" alt="An outbound call request passes, in order, Number rules (caller ID, countries, agents), workspace capabilities (country list, channels, caps), the per-call policy (suspension, number registration) and a funds hold before it dials. A Number rules refusal is a 403 with no call record; a capabilities refusal is needs_review or policy_blocked; a per-call policy refusal is policy_blocked. The simultaneous-call limit and do-not-call list are also checked, and a refused call is never dialled or retried for you." />
+
 ## Your workspace capabilities
 
 Every workspace has one **capabilities** record from the moment it is created.
-It says what the workspace may do outbound: the use-case profiles, the channels
+It holds the workspace's outbound settings: the use-case profiles, the channels
 (voice, SMS), the destinations, the caps, and — for a customer application —
 the calling rules. `authorize_outbound` checks it on every attempt.
+
+A profile sets channels and default caps. It never limits who you call or why:
+the purpose and recipient type you send are recorded, never judged. Only the
+custom implementation-services profile sends campaign launches and batches to
+an operator for review; a profile never sends a one-to-one call to review. An SMS
+campaign goes to review under any profile for its carrier registration.
 
 Read and manage it on the **Capabilities** page in the workspace, or
 programmatically: `GET /v1/organizations/{organization_id}/capabilities`
@@ -41,7 +49,7 @@ below.
 
 | Status | Meaning |
 | --- | --- |
-| Active | Outbound calls and SMS are authorized within the profiles, channels, destinations and caps on the record. Every workspace starts here. |
+| Active | Outbound calls and SMS are authorized within the channels, destinations and caps on the record. Every workspace starts here. |
 | Pending review | A request needs an Skysay operator (the custom implementation-services profile). Nothing new is authorized yet; what was active stays active. |
 | Suspended | An operator paused outbound for this workspace. |
 | Not activated | The workspace's record is missing. Outbound is refused; contact support. |
@@ -162,7 +170,14 @@ The route in the message carries that number's own id, so you can copy it.
 
 ### Why a call was refused before dialling
 
-A call is checked twice before it dials, in this order:
+Some checks refuse the request before a call exists: the caller number's own
+[Number rules](#the-caller-numbers-own-limits), a suspension, your workspace's
+do-not-call list and the simultaneous-call limit. These answer with an error
+(`423` for a suspension, `403` for the others), and no call is created. A
+wallet that cannot cover the call's hold answers `402` and creates no call
+either; see [Errors](/docs/errors#what-each-status-means).
+
+A call that passes them is checked twice more before it dials, in this order:
 
 1. **Workspace capabilities** (`outbound_authorization`): destination,
    channel, use-case profile, review signals and caps.
@@ -205,6 +220,14 @@ with `stage: "outbound_number_rules"`, `reason_code`
 the same sentence `POST /v1/calls` would refuse with in `customer_reason`.
 The number's `allowed_agents` are not checked, because the preflight does not
 name an AI agent.
+
+The route and the tool read the same fields. Every top-level field you send
+is passed to the check, unless you send a `metadata` object, which is then
+passed as you sent it. So a workspace with calling rules gets its answer for
+the `project_id` and `external_reference` of the request, and an SMS check
+(`channel: "sms"`) that carries your own `campaign_id` label answers
+`needs_review` when the send itself would be held for its carrier
+registration check.
 
 It is a preflight, not a full admission: concurrency (the plan's and the
 number's `max_concurrent_calls`), maintenance windows and the wallet
@@ -257,10 +280,11 @@ machine. This is a read — it changes nothing.
 
 <Step>
 
-### Get explicit human approval
+### Confirm with a person (your application's check)
 
-Show the decision and cost to a human and wait for a clear yes. Never place a
-live call or send a live SMS on an implied approval.
+Skysay has no approval step. When an AI client places calls for someone, it
+should still show that person the decision and cost and wait for a clear yes.
+Never let it place a live call or send a live SMS on an implied yes.
 
 </Step>
 
@@ -294,6 +318,6 @@ a deployment chooses its originator.
 
 There is no blocked-category list. Skysay does not refuse a call or SMS for its
 purpose, its categories, or for leaving out `user_authorization`: a workspace
-calls its own customers, for sales, telemarketing, lead generation, debt
-collection or anything else. Your workspace and your numbers stay bound by the
+may call for sales, telemarketing, lead generation, debt collection or
+anything else. Your workspace and your numbers stay bound by the
 acceptable-use policy, and an operator can suspend a workspace that abuses it.

@@ -17,15 +17,19 @@ by your workspace and project. The caller cannot change its destination,
 credentials or booking rules. Existing [webhook Integrations](/docs/integrations)
 continue to work independently.
 
+<Diagram name="calendar-booking.svg" alt="Six steps: the agent checks times (up to five offers, each held for three minutes), the caller picks one, the agent reads it back with nothing booked yet, the caller says a later, explicit yes, Skysay checks the offer is still valid and records the booking intent, and the calendar answers. It is reported booked only when the calendar confirms it; a no or silence never books, an expired or taken time is unavailable, and an uncertain result is unconfirmed and never re-sent." />
+
 ## Connect and select a destination
 
-Open **Integrations → Calendar booking** and choose the provider. A signed-in
-workspace user completes consent in that provider's account. Application setup
+Open **Integrations → Calendars & scheduling** and choose **Connect** or
+**Manage** next to the provider. The provider panel contains the account
+connection and booking settings. A signed-in workspace user completes consent
+in that provider's account. Application setup
 must be provisioned securely by the platform operator first; never paste an
 application secret into a chat or an issue.
 
 Only configured providers offer a Connect action. If no provider is configured
-and your workspace has no calendar connections, the Calendar booking section
+and your workspace has no calendar connections, the Calendars & scheduling group
 is absent. A still-linked account whose provider is unavailable stays visible
 with an explanation and **Disconnect**; configuration and attachment are
 unavailable until the provider returns. Disconnected accounts are omitted from the current connections list; their booking and audit history is retained. A saved reference to a disconnected account remains visible as unavailable in that AI agent’s Tools editor so you can explicitly replace or remove it. Setup availability does not certify that a particular account can complete a booking.
@@ -147,7 +151,7 @@ language. An existing custom listener or BYOK selection is preserved. **Voice �
 Booking confirmation** shows the selected model, language coverage and additional
 usage price; **Custom confirmation setup** exposes manual controls. Unsupported
 language/source selections need correction before write-enabled calls start.
-Cascade and workflow speech setup keeps its existing ownership. Read-only
+Standard and workflow speech setup keeps its existing ownership. Read-only
 calendar access alone needs no confirmation listener; other write tools still do.
 
 Native tools are available only on workers that support them. Workflow calendar
@@ -272,6 +276,8 @@ the workflow's own steps: a **Read tool** step that checks availability and
 one that books, as in the **Appointment booking** starter template. They use
 the calendar the AI agent has, so select **Check availability and book** first;
 nothing is attached for you. Without it, those steps take their error routes.
+The availability step offers the caller at most three times: the first three
+the calendar returns.
 How to build them is in
 [Tools on a workflow call](/docs/agent-workflows#tools-on-a-workflow-call).
 
@@ -287,7 +293,8 @@ details. All offer-expiry, calendar-revision, provider-policy and conflicting-sl
 checks still apply. Chat and scripted simulations use synthetic receipts and
 book nothing. The spoken workflow reuses its qualified listener.
 
-A call that holds a protected value runs no calendar step. The **Talk** test in
+On a call that holds a protected value, a calendar step runs only after the
+caller is confirmed; a booking still needs its own read-back and yes. The **Talk** test in
 the workflow builder is a browser test and books only under the test rules
 below. The builder's **Chat** test books nothing.
 
@@ -298,7 +305,9 @@ declines, provider failure, uncertain outcomes and confirmed bookings separately
 The server reports terminal booking outcomes directly after a confirmed answer,
 including a decline when the model does not make another tool call. This live
 result is a separate action event, not an extra tool invocation. A tool finishing
-successfully is not itself a booking. **Technical details** expands the bounded
+successfully is not itself a booking. A booking request the caller spoke over
+before it was prepared shows as **Calendar request refused**: nothing was booked, and the agent
+can ask again with a fresh read-back. **Technical details** expands the bounded
 diagnostics on actual tool calls. Older stored tool rows without typed outcome
 proof say the result was not recorded; the durable appointment state below is
 the source for whether the appointment exists.

@@ -1,0 +1,414 @@
+---
+title: Test your phone system
+description: Add your own phone system (PBX) as a phone server and prove the connection with a test call that speaks a six-digit code to enter in the workspace.
+icon: Server
+---
+
+A phone server is your own phone system, such as a 3CX, FreePBX, FusionPBX,
+Asterisk or hosted PBX, that Skysay calls over SIP. You add it once, then prove the
+connection with a test call: Skysay calls an extension you name, speaks a
+six-digit code twice once answered, and hangs up. You enter that code in the
+workspace within 5 minutes, and a match makes the server **Verified**.
+
+This is the direction where **the AI agent calls your phone system**. For the
+other direction, where your phone system calls the AI agent, see
+[Connect your PBX](/docs/wire-an-agent#connect-your-pbx).
+
+Verified means the call reached a phone on that phone system and the person
+who answered passed the code on. A verified phone server keeps a list of its
+**tested extensions**, and an AI agent can
+[hand over a live call](/docs/transfer-to-a-human#hand-over-to-a-phone-server)
+to any of them. Skysay still does not send a number's calls directly to a phone
+server yet, so the rule **Send the call to my phone server** cannot be saved,
+verified or not.
+
+<Diagram name="phone-server-test-call.svg" alt="A phone server test call: you enter an extension in Settings and select Test call; Skysay calls that extension on your phone system showing your Skysay number and says nothing before answer; when answered within 40 seconds, Skysay speaks a six-digit code twice in the workspace's language and hangs up; you enter that code in Settings within 5 minutes with at most three wrong tries. A match makes the server verified; unanswered, ended early, three wrong codes or 5 minutes passed leave it not verified." />
+
+## Add your phone system
+
+1. Open **Settings**, select **Show infrastructure settings**, and go to
+   **Phone servers**.
+2. Select **Add phone server** and fill in:
+   - **IP address**: the public IPv4 address of your phone system, such as
+     `198.51.100.7`. A domain name is not accepted, and a private, reserved
+     or carrier address is refused.
+   - **Port**: `5060`, or a port from 1024 to 65535.
+   - **Transport**: UDP or TCP. TLS is not supported.
+   - **SIP login** and **Password**, only if your phone system asks Skysay to
+     log in. The password is stored sealed and never shown again; leave it
+     empty on an edit to keep it.
+   - **Number your phone system sees**: one of your active Skysay numbers.
+     Every call Skysay makes to this phone system shows it.
+3. Select **Add phone server**.
+
+### Remove a phone server
+
+Select **Remove** on a phone server in Settings and confirm. It leaves your
+phone servers and no longer counts toward the 20 a workspace can have. There
+is no restore: to use the same phone system again, add it again and test it.
+
+Removing it ends its verification and empties its tested extensions, deletes
+its stored SIP password and the connection Skysay keeps for it, and closes a
+test call still running or waiting for its code (the test reads
+`failed` · `server_changed`). Skysay's voice host stops accepting traffic from
+its address for this phone server; another phone server or SIP connection with
+the same address keeps its own admission.
+
+An AI agent whose **Transfer to a human** goes to the removed phone server is
+not changed and is not blocked: a hand-over to it is refused and the AI agent
+carries on with the caller, as for a phone server that is no longer verified.
+Its settings show "Saved phone server is unavailable" until you choose another
+one.
+
+> Lena added her office phone system with a mistyped IP address, then added
+> it again correctly. She selects **Remove** on the wrong one and confirms. It
+> is gone from her phone servers, and her AI agents can no longer ring it.
+> Later a caller asks her front-desk AI agent for reception, which still
+> pointed at the removed server: the AI agent says it cannot put the call
+> through right now and keeps helping the caller.
+
+## Allow Skysay's calls
+
+Each phone server shows the addresses Skysay's calls come from, under
+**Allow our calls**. Allow them on your phone system, and route the number
+Skysay shows (or every caller from those addresses) to the extension you want
+to test.
+
+### Set up FreePBX
+
+Tested with FreePBX 17 on Asterisk 22: a test call with Skysay recognised by
+its address, a test call with a SIP login, and a hand-over from an AI agent
+to an extension. Your phone system needs three things:
+
+1. **A PJSIP trunk for Skysay.** No registration in either direction. Skysay
+   is recognised by the address under **Allow our calls**, its calls enter
+   the context FreePBX uses for trunks, `from-pstn`, and the audio is G.711
+   (`ulaw` or `alaw`). Skysay only calls your phone system, so the trunk
+   needs no outbound route.
+2. **One inbound route per extension Skysay may ring.** Skysay dials the
+   extension number itself, and FreePBX treats a number that arrives on a
+   trunk as an incoming number. Add an inbound route whose number is the
+   extension (`204`) and whose destination is that extension. Without it the
+   test reads "Nobody answered the call".
+3. **Your firewall.** Allow SIP on the port you entered and your phone
+   system's audio ports (RTP; `10000`–`20000` UDP unless you changed them)
+   from the address under **Allow our calls**.
+
+The trunk comes down to this PJSIP configuration, with `203.0.113.10`
+standing for the address under **Allow our calls**:
+
+```ini
+[skysay]
+type=endpoint
+transport=0.0.0.0-udp
+context=from-pstn
+aors=skysay
+disallow=all
+allow=ulaw,alaw
+dtmf_mode=rfc4733
+direct_media=no
+rtp_symmetric=yes
+force_rport=yes
+rewrite_contact=yes
+
+[skysay]
+type=aor
+contact=sip:203.0.113.10:5060
+
+[skysay]
+type=identify
+endpoint=skysay
+match=203.0.113.10/32
+```
+
+To have your phone system ask Skysay to log in, add a login and password to
+the trunk and enter the same two under **SIP login** and **Password** on the
+phone server:
+
+```ini
+[skysay-auth]
+type=auth
+auth_type=userpass
+username=acme-in
+password=<your password>
+
+; and on the endpoint above
+auth=skysay-auth
+```
+
+> Lena adds the trunk and an inbound route for `204` to her reception desk,
+> then selects **Test call** with extension `204`. Her desk phone rings and
+> she enters the code. For the accounts desk she adds an inbound route for
+> `210` and selects **Test another extension**.
+
+### Set up FusionPBX
+
+Tested with FusionPBX 5.6 on FreeSWITCH 1.11: a test call with Skysay
+recognised by its address, a test call with a SIP login, each over UDP and
+TCP, a hand-over from an AI agent to an extension, and two tenants on one
+FusionPBX. Enter port `5060` on the phone server. Your phone system needs
+three things:
+
+1. **Skysay's address in the access list `providers`.** Open **Advanced** >
+   **Access Controls** > **providers** and add one node with type `allow`
+   for each address under **Allow our calls**, with the address as its CIDR,
+   such as `203.0.113.10/32`. FusionPBX then accepts Skysay's calls without a login,
+   the way it accepts a provider's.
+2. **One inbound destination per number Skysay may dial.** Skysay's calls
+   arrive like calls from a provider, so an extension number alone is not
+   found. Open **Dialplan** > **Destinations**, add a destination of type
+   **Inbound** whose number is what you will enter in Skysay (`3210`), and
+   choose the extension as its action (`210`). Wherever Skysay asks for an
+   extension, in the test call and in an AI agent's hand-over, enter that
+   destination number (`3210`), not the extension it rings. The destination
+   may also carry the extension's own number: we tested a destination `201`
+   for extension `201`. Without a destination the test reads "Nobody
+   answered the call".
+3. **Your firewall.** Allow SIP on port `5060` and your phone system's audio
+   ports (RTP; `16384`–`32768` UDP unless you changed them) from every
+   address under **Allow our calls**.
+
+Do step 1 before the first test call. FusionPBX's **Event Guard** blocks an
+address whose call was asked for a login and did not give one: in our test,
+one test call before the access-list entry was enough. If tests keep reading
+"Nobody answered the call" after you added the entry, open **Status** >
+**Event Guard**, find the addresses under **Allow our calls** and unblock
+them.
+
+Skysay offers G.722 and G.711 audio and FusionPBX picks one; there is nothing
+to set. Your phones see the call coming from the number you chose under
+**Number your phone system sees**.
+
+#### Several tenants on one FusionPBX
+
+Skysay dials digits at your phone system's IP address and sends no tenant
+(domain) name. The inbound destination decides the tenant: a destination
+belongs to the domain you created it in, so give every extension Skysay may
+ring its own number across all tenants.
+
+<Diagram name="phone-server-fusionpbx-tenants.svg" alt="One FusionPBX with two tenants, each with its own extension 210. Skysay dials digits only. The inbound destination 3210 belongs to tenant acme and rings its extension 210; the destination 4210 belongs to tenant bravo and rings its extension 210; digits with no destination, such as 5210, reach nobody and the test reads Nobody answered the call." />
+
+> A hosting partner runs one FusionPBX for two customers, Acme and Bravo, and
+> both have an extension `210`. In Acme's domain the partner adds the inbound
+> destination `3210` for Acme's `210`; in Bravo's domain, `4210` for Bravo's
+> `210`. A test call to `3210` rings only Acme's phone, a test call to `4210`
+> only Bravo's, and `5210`, which has no destination, rings nobody. Acme's AI
+> agent hands its callers over to `3210`:
+>
+> Caller: "Can I speak to someone at the accounts desk?"
+>
+> AI agent: "One moment, I'll try them now."
+>
+> Acme's phone on `210` rings and Dana answers: "Accounts desk, this is
+> Dana." Bravo's `210` stays silent.
+
+#### With a SIP login instead
+
+To have FusionPBX ask Skysay to log in, leave Skysay out of the access list.
+Skysay dials your phone system's IP address, and FusionPBX asked for a login
+of the domain with that name. We tested a login that is an extension in the
+domain named exactly after the IP address (a new FusionPBX install creates
+that domain); a login in a domain with another name was not tested. Create
+an extension there for Skysay and enter its number and password under **SIP
+login** and **Password** on the phone server.
+
+A call that logged in arrives inside that domain, as if that extension had
+dialled: enter the number of an extension of that domain (`220`) in Skysay.
+We tested this for extensions of the same domain. For several tenants, use
+the access list and inbound destinations above.
+
+> Jonas runs FusionPBX at `198.51.100.7` for his own office. He creates the
+> extension `900` in the domain `198.51.100.7`, enters `900` and its password
+> on the phone server, and selects **Test call** with extension `220`. The
+> phone on `220` rings and he answers:
+>
+> Skysay: "This is Skysay. Someone is connecting this phone system to a
+> Skysay workspace. If that is you, enter this code in Skysay: 4 1 8 2 7 3.
+> Again: 4 1 8 2 7 3. If it is not you, hang up."
+>
+> Jonas enters `418273` and the phone server reads **Verified**.
+
+## Run the test call
+
+1. Under **Ring a phone**, enter the extension of a phone (3 to 20 digits),
+   not a menu or voicemail.
+2. Select **Test call**. The workspace never shows the code.
+3. Skysay calls that extension through the server's own connection, showing
+   the server's Skysay number, and rings for up to 40 seconds. Nothing is
+   said before the call is answered.
+4. Answer the phone and stay on the line: Skysay says a short message with a
+   six-digit code twice in the workspace's language (`en`, `et`, `de`, `es`,
+   `fr`, `ru`, `it`, or `ar`), then hangs up.
+5. Under step 3, **Answer the call and enter the code you hear**, enter the
+   six digits within 5 minutes (at most 3 wrong tries) and select
+   **Verify code**. When the code matches, the server reads **Verified**.
+
+If three wrong codes are entered, or 5 minutes pass without a match, the test
+ends and you start a new test call.
+
+> Lena adds `198.51.100.7`, port `5060`, UDP, login `acme-in` and its
+> password, and picks `+1 555 0100`. She allows calls from Skysay's addresses
+> on her phone system, enters extension `204` and selects **Test call**. The
+> workspace reads "Ringing the extension…" and shows no code. Her desk phone
+> rings, showing `+1 555 0100`. She answers and hears Skysay's message say
+> `481592` twice, then the call hangs up. Under **Answer the call and enter
+> the code you hear**, she enters `481592` and selects **Verify code**. The
+> workspace reads "Acme office PBX: verified."
+
+Right after you add a phone server, or when it was added more than a day ago
+and is not verified, the first test call can answer "We are preparing the
+connection to your phone system. Try again in a minute." Skysay's network
+then admits your phone system's address; try again a minute later.
+
+One test call runs at a time per phone server, and at most three test calls
+run an hour per phone server and per phone system IP address.
+
+## Tested extensions
+
+Once a test call passes, the verified phone server lists its **tested
+extensions** in Settings (for example, `Tested extensions: 204`). Each
+extension on the list has passed a test call on that server at its current
+address and settings, and only tested extensions can be chosen as a
+[Transfer to a human](/docs/transfer-to-a-human#hand-over-to-a-phone-server)
+destination on an AI agent.
+
+To add another extension, select **Test another extension** on the verified
+server in Settings. It opens the same test — enter the extension (3 to 20
+digits; leading zeroes are kept), answer the phone that rings, and enter the
+six-digit code within 5 minutes.
+
+> Lena's verified server reads `Tested extensions: 204`. She selects **Test
+> another extension**, enters `300`, answers the phone at extension `300` and
+> enters the spoken code. The list now reads `Tested extensions: 204, 300`, and
+> in her AI agent's **Transfer to a human** settings she can choose either.
+
+A phone server can hold at most **20 tested extensions** at its current address
+and settings. Starting a test call for a 21st distinct extension is refused
+(`phone_server_extensions_full`); re-testing an extension already on the list
+is allowed. The three-test-calls-an-hour limit per phone server and per IP
+address still applies — when reached, Settings says "Too many test calls for
+now. Try again in N minutes."
+
+## When a test fails
+
+| The workspace says | API status and reason | What happened | What to do |
+| --- | --- | --- | --- |
+| Nobody answered the call | `failed` · `not_answered` | The phone system refused the call, the extension does not exist, it was busy, or nobody answered within 40 seconds | Allow Skysay's addresses, check the extension, and try again |
+| The call ended before the code was said | `failed` · `not_played` | The call was answered, but hung up before the code finished playing | Start a new test call, answer a phone, and stay on the line until the call hangs up |
+| Skysay could not place the test call | `failed` · `call_not_placed` | Skysay's side failed before it dialled | Try again in a minute |
+| The test call ended without a result | `failed` · `call_not_completed` | The test ran out of time without a final result from Skysay's side | Try again |
+| The phone server changed during the test | `failed` · `server_changed` | You saved a change, or removed the phone server, while the test was running or waiting for the code | Test it again |
+| Three wrong codes were entered | `failed` · `wrong_code` | Three wrong six-digit codes were entered while the test was waiting for the code | Start a new test call |
+| A newer test call replaced this one | `failed` · `superseded` | A newer test call started for this phone server while this one was waiting for its code | Use the code from the newer test call instead |
+| The 5 minutes passed | `expired` · `code_not_entered` | Five minutes passed after the code was spoken without a matching code being entered | Start a new test call |
+
+> Hung up early: Lena answers extension `204`, hears the start of the
+> message, and hangs up before Skysay finishes speaking the code twice. The
+> workspace reads "The call ended before the code was said. Try again and
+> stay on the line."
+
+> Someone else's phone system: Max adds `198.51.100.7` in his own workspace
+> and starts a test call. The workspace shows him nothing and he hears
+> nothing. If Acme's phone system lets the call ring a desk phone, Skysay's
+> message says what the code is for and to hang up if they did not start the
+> test. Nobody passes the code on to Max, so his phone server stays
+> **Not verified**.
+
+## What verified does and does not prove
+
+Verified means Skysay's test call reached a phone on that phone system, and
+the person who answered passed the code on to whoever entered it.
+
+It does not prove you administer the whole phone system: an extension that
+forwards outside, or a voicemail box someone else can open, can pass the
+code on too. Someone who adds another company's phone system and starts a
+test is shown nothing and hears nothing, and sending keypad tones or audio to
+Skysay's media ports changes nothing.
+
+What a verified phone server does today:
+
+- An AI agent can
+  [hand over a live call](/docs/transfer-to-a-human#hand-over-to-a-phone-server)
+  to any of the server's tested extensions — on inbound calls, outbound calls
+  and in workflow transfer steps.
+- Skysay still does not send a number's calls directly to a phone server yet.
+  The rule **Send the call to my phone server** is refused in the workspace,
+  the API and MCP, verified or not (on Numbers, a verified server is offered
+  for that rule, and saving the rule still fails).
+- Skysay's voice host keeps accepting calls from the server's address while
+  the server is verified, not only in the window after you save it.
+
+## When a server stops being verified
+
+A verified phone server holds for the address its test call reached and for
+its settings at the time. It reads **Not verified** again, **empties its
+tested extensions list**, and needs a new test call per extension when:
+
+- you change its IP address, port, transport, SIP login, password or number;
+- its Skysay number is released: the server then reads **Pick a number** until
+  you choose another one and test again.
+
+Changing only its name keeps it verified and keeps its tested extensions.
+
+## Limits
+
+- A phone server is reached at an IP address only. A phone system that needs
+  its domain name in the request (some hosted systems that serve many
+  customers on one address) is not supported yet.
+- A phone server saved before IP addresses were required keeps its old text
+  and asks for the IP address; it cannot be tested until you enter one.
+- A workspace can have up to 20 phone servers; a removed one does not count.
+- A phone server can have at most **20 tested extensions** at its current
+  address and settings (testing a 21st distinct extension is refused with
+  `phone_server_extensions_full`; re-testing an already tested one is allowed).
+- Extensions must be 3 to 20 digits (leading zeroes kept); shorter extensions
+  or extensions with letters are not supported.
+- At most three test calls an hour to the same phone system IP address,
+  whichever workspace or phone server record starts them, alongside one
+  running test call at a time and three an hour per phone server.
+- Each test call rings for up to 40 seconds; once the code is spoken, you
+  have 5 minutes and at most 3 wrong tries to enter it.
+- Hand-overs to phone servers are capped at 120 an hour and 1,000 a day per
+  workspace, and 120 an hour to the same phone server IP address; see
+  [Hand over to a phone server](/docs/transfer-to-a-human#hand-over-to-a-phone-server).
+
+## Over the API and MCP
+
+| Step | REST | MCP tool |
+| --- | --- | --- |
+| Add | `POST /v1/phone-servers` | `create_phone_server` |
+| List | `GET /v1/phone-servers` | `list_phone_servers` |
+| Read | `GET /v1/phone-servers/{phone_server_id}` | — |
+| Change | `PATCH /v1/phone-servers/{phone_server_id}` | — |
+| Remove | `DELETE /v1/phone-servers/{phone_server_id}` | `delete_phone_server` |
+| Start a test call | `POST /v1/phone-servers/{phone_server_id}/test-calls` with `{"extension": "204"}` and optional `language` (`en`, `et`, `de`, `es`, `fr`, `ru`, `it`, or `ar`) | `start_phone_server_test_call` |
+| Read the test | `GET /v1/phone-servers/{phone_server_id}/test-calls/{test_call_id}` | `get_phone_server_test_call` |
+| Enter the code | `POST /v1/phone-servers/{phone_server_id}/test-calls/{test_call_id}/code` with `{"code": "123456"}` | `enter_phone_server_test_call_code` |
+
+Create and change take only the server's own fields: `name`,
+`server_address`, `port`, `transport`, `username`, `password` and
+`phone_number_id`. Anything else, such as a status, is refused with `400`.
+The record shows `password_set`, never the password, `allow_calls_from` (the
+addresses to allow), `tested_extensions` (sorted list of tested extension
+strings, empty unless the server is verified now), and
+`tested_extensions_limit` (`20`).
+
+Starting or reading a test call never returns the code. Test status moves
+from `calling` to `awaiting_code` (with `tries_left` and `code_expires_at`),
+then `verified`, `failed` (with its `reason`), or `expired`
+(`code_not_entered`). Starting a test call for a 21st distinct extension on
+the server's current settings is refused with `phone_server_extensions_full`;
+re-testing an already tested extension is allowed. Entering the code answers
+with the test and the server's verification state (and adds the extension to
+`tested_extensions` on a match); a wrong code answers `400`
+`phone_server_code_wrong` with `tries_left`, entering too early answers `409`
+`phone_server_test_not_ready`, and entering after 5 minutes answers `409`
+`phone_server_code_expired`.
+
+Removing answers `200` with `{"id": "psrv_…", "deleted": true}`. A removed
+phone server then answers `404` to every read, change, test call and repeated
+removal, as an unknown one does, and is in no list.
+
+Reading needs `numbers:read`; adding, changing, removing, testing and entering
+the code need `numbers:write`. See the [API reference](/docs/api-reference) for the
+exact shapes.

@@ -8,6 +8,116 @@ Skysay exposes SMS as two scoped capabilities: reading conversation history
 and sending messages. Sending is gated separately from reading so a read-only
 agent can follow a thread without ever being able to send.
 
+<Diagram name="sms-paths.svg" alt="Sending: your app or AI client confirms the recipient, sender and text with a person, then Skysay checks the send like a call (the number, suspensions, destination countries) and passes it to the carrier, then reports its status and delivery events. A voice-only number, or one on a carrier Skysay doesn't send SMS through, is refused with a 400 before anything is stored or charged; while SMS sending is not switched on a message is kept as live_blocked, never queued. Receiving: a text to your number lands in your SMS inbox and goes to your sms.received webhook; AI agents do not answer texts on their own." />
+
+## Give an AI agent a message to send
+
+Open the AI agent, choose **Tools → Send SMS**, open **AI agent messages**, and select **Add message**. Give the message a name the team will recognize, such as **Office directions**, and write the text the caller should receive. One AI agent can have several saved messages.
+
+Under **Offer this SMS when**, select one or more triggers. Any one can qualify the message. If two match, the agent offers the saved message once on that call. A decline ends that offer. Choose **Timing** to set when the text goes out once the caller has agreed. For example, a receptionist can send directions while the caller is still on the line, or a support agent can send a case reference when the call ends. You can also delay delivery after the call. To use a message in Flow, choose **Flow reaches this action** as one of its triggers. In the Flow editor, add an **Action**, choose **Send SMS**, and select that message by name. Publish the Flow when you want live calls to use it.
+
+| Start with | Example use |
+| --- | --- |
+| Blank message | Write a follow-up in your own words. |
+| Directions | Send the visitor your address and the entrance to use. |
+| Support reference | Share the caller’s case number from a trusted call field. |
+| Quote follow-up | Send a link to the caller’s issued quote when that link is available to the AI agent. |
+| Appointment confirmation | Send the date and time from a successful calendar booking. |
+
+Open the **?** beside a field to see its source and an example. The examples illustrate the format. Live messages use the value for the caller.
+
+| Message field | Where the value comes from | Example |
+| --- | --- | --- |
+| Business name | The organization name saved for this workspace. | Harbour Workshop |
+| Callback number | The business number the caller dialed inbound, or the number the agent called from outbound. | +1 202 555 0148 |
+| Appointment date, time and time zone | A confirmed calendar booking on this call. The date and time are shown in the appointment’s time zone and the message language. | 10:30 AM, Europe/Brussels |
+| A custom field such as quote link, directions or support reference | Declare the field under the agent’s **Variables**, or the published **Flow → Variables** for a workflow agent. Supply the value when starting an API call in `call_context`, in a campaign contact’s variables, or through the contact matched by inbound caller lookup. | A declared `support_reference` with the value `SUP-1048` |
+
+For example, a CRM starting an outbound call can pass `{"call_context":{"quote_link":"https://example.com/quotes/42"}}` after the agent declares `quote_link`. If the same directions apply to every customer, type the address directly in the message. A missing referenced value skips the message. Protected and keypad-only fields are unavailable for these messages. See [Call variables](/docs/call-variables#supply-the-values).
+
+### What the caller experiences
+
+The AI agent offers to text the caller and asks for agreement to the specific message and number. For example, the AI agent might say, “Would you like me to text the office address to the number you’re calling from?” Agreeing to a booking or asking for a quote does not by itself authorize a text. A caller can decline and continue the conversation.
+
+The AI agent offers a saved message only on a call where the workspace has an eligible sender for the caller’s country; on any other call it does not offer the text, and a Flow’s **Send SMS** action follows its error path.
+
+### Set your sender name
+
+Your sender name identifies your business on outbound AI agent texts. What appears on the phone depends on the recipient’s network. [SMS coverage by country](/docs/sms-coverage)
+
+1. Open **SMS → AI agent messages** and enter your business name under **Sender name**.
+2. Use 3–11 characters with at least one letter (A–Z or a–z). Digits and spaces between words are allowed, as in `Mia Dental`.
+3. Select **Save sender name**. The field shows what to change if the name is invalid.
+
+- Agents in the same project share a sender name. Each project can have its own name.
+- Until you save a name, agents cannot offer a text on a route that requires one.
+- Use a business name you have the right to use. Carriers can block generic or unauthorised names.
+- Recipients cannot reply to a sender name.
+- The workspace audit log records who changed the name.
+
+**What recipients see** lists the countries your AI agents can text under your name, grouped by what appears on the phone:
+
+| Status | Recipient sees | What to do |
+| --- | --- | --- |
+| Name shown | Your sender name | Nothing beyond the name. |
+| Depends on the network | Your name or a sender chosen by the mobile network | Nothing beyond the name. |
+| Name not shown | A sender set by the network | Write your business name in the message text. |
+| All other countries | No texts yet | Choose **Request SMS activation** to ask support. |
+
+Skysay keeps the countries and their price per SMS part up to date from the carrier's published price list once a day, so the table can change without anything for you to do. **Preview sender** shows the estimated charge for a number before you rely on it.
+
+You can change the name at any time. Texts agreed to after the change use the new name. A text a caller agreed to under the old name that has not been sent yet is not sent.
+
+In the AI agent's **Add message** and **Edit message**, the sender name is shown read-only with a link to the SMS page, or a note that none is set.
+
+### Check the sender and delivery
+
+Open **SMS → AI agent messages** to find the messages and their owning AI agents. Use **Preview sender** with the recipient’s international mobile number and your text to check the available sender, SMS segments and estimated charge. The voice number and SMS sender can differ. Some networks change the sender displayed on the phone.
+
+US delivery requires an approved numeric route, such as a registered local number, verified toll-free number or approved short code. Skysay skips a text when the workspace has no eligible sender or when the recipient has opted out. Activity shows submission and carrier-reported delivery separately.
+
+For a country in **What recipients see**, **Preview sender** shows your sender name. For a country without a sender, it answers “No eligible sender is available for this destination.” and the AI agent does not offer the message; choose **Request SMS activation** in the **All other countries** row to ask support. Registering a name in a country that requires it, and US or Canadian numbers, remain a support request.
+
+For a message used in a live Flow, keep the text short enough to read aloud with the recipient’s number and the consent question. If the complete read-back is too long for one spoken turn, the Flow follows its error path and skips the send.
+
+### When a text is charged
+
+When the text is sent, Skysay reserves its price, the amount **Preview sender** shows, from your funds. What happens next depends on what the carrier reports:
+
+| The carrier reports | You pay |
+| --- | --- |
+| Delivered | The reserved price. |
+| It could not send the text at all, for example because it refuses to send to that number | Nothing. The reserved amount returns to your funds. |
+| It passed the text to the recipient's network and delivery failed there | Usually the reserved price, because carriers charge for texts that leave their network. Nothing when the carrier reports no cost. |
+| No confirmation yet | Nothing yet. The amount stays reserved while Skysay checks with the carrier. |
+
+For example, a caller asks for your address by text and agrees to it, but the carrier refuses to send to the caller's number. Nothing arrives, the text is shown as failed, and you are not charged.
+
+### With the API or MCP
+
+Everything on this page so far also works with an API key and through MCP, with the same rules as in the workspace. An AI assistant connected to Skysay can set it up for you:
+
+> You, to your assistant: “Set our SMS sender name to MiaDental and give the reception AI agent a message with our address, for callers who ask.”
+> The assistant calls `set_sms_sender_name` and `save_agent_sms_message`.
+> On the next call, a caller asks for the address by text, agrees, and receives it from MiaDental.
+
+| What | REST | MCP tool | Scopes |
+| --- | --- | --- | --- |
+| Read or set the sender name | `GET` / `PUT /v1/sms/sender-name` | `get_sms_sender_name`, `set_sms_sender_name` | `sms:read`; setting also `sms:send` |
+| Read or set the workspace default send time | `GET` / `PUT /v1/sms/agent-message-defaults` | `get_agent_sms_message_defaults`, `set_agent_sms_message_defaults` | `sms:read`; setting also `agents:write` and `sms:send` |
+| List an AI agent's messages | `GET /v1/agents/{agent_id}/sms-messages` | `list_agent_sms_messages` | `agents:read` |
+| Add, change, switch on or off a message | `PUT /v1/agents/{agent_id}/sms-messages/{message_id}` | `save_agent_sms_message` | `agents:read`, `agents:write` and `sms:send` |
+| Preview sender | `POST /v1/sms/sender-preview` | `preview_sms_sender` | `sms:read` |
+| Preview a message with sample values | `POST /v1/agents/{agent_id}/sms-messages/preview` | `preview_agent_sms_message` | `agents:read` and `sms:read` |
+
+- The sender name and the default send time belong to a project: pass `project_id` to choose one of your workspace's projects; without it, your first project is used. An AI agent's messages belong to the agent's own project.
+- Saving a message sends every field, as the editor does. For a new message, choose a new UUID as `message_id` and send `expected_revision: 0`; to change one, send the `revision` you last read. If someone changed it in the meantime, the answer is 409 and you read it again. An id that is already in use answers 409 too.
+- There is no delete: send `enabled: false` to switch a message off.
+- A key without `sms:send` can read these settings but cannot change the sender name, a message or the default send time.
+- The previews send, store and charge nothing.
+
+See the [API reference](/docs/api-reference) for the exact request and response fields, and [MCP](/docs/mcp) to connect an assistant.
+
 ## Send your first approved SMS
 
 Start with an active number whose carrier connection actually supports outgoing
@@ -16,8 +126,9 @@ being listed is not evidence that SMS sending is enabled. The refusal cases
 below explain platform-wide and number-specific blocks.
 
 Use `sms:send` to send and `sms:read` if you need the returned body or message
-history. Your application should obtain explicit approval of the **exact
-recipient, sender and text** before sending. `purpose` and
+history. Skysay does not ask for approval; when an AI client sends for
+someone, your application should confirm the **exact recipient, sender and
+text** with that person before sending. `purpose` and
 `user_authorization` are optional: when you send them they record the purpose
 and the real approver and reason, and no message is ever refused for leaving
 them out. They do not obtain consent on their own; do not let a model fill
@@ -118,8 +229,9 @@ an existing idempotency key.
 <Callout type="warn" title="Sending is checked like a call">
   `send_sms` requires the `sms:send` scope and is checked like a call:
   suspensions, sanctioned destinations, your workspace's country list and the
-  sending number's carrier registration. No purpose or wording is refused. Get
-  explicit human approval before sending live. See [Policy & outbound](/docs/policy-and-outbound).
+  sending number's carrier registration. No purpose or wording is refused.
+  There is no approval step; an AI client should still confirm a live send
+  with a person first. See [Policy & outbound](/docs/policy-and-outbound).
 </Callout>
 
 ## Check SMS sending setup
