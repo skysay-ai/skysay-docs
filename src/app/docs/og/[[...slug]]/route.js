@@ -19,14 +19,15 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request, context) {
   const params = await context.params;
-  const slug = normalizeDocsSlug(params?.slug);
-  const page = source.getPage(slug.length > 0 ? slug : undefined);
+  const rawSlug = params?.slug;
+  const page = source.getPage(rawSlug);
   if (!page) {
     return new Response("Not found", {
       status: 404,
       headers: { "Cache-Control": "no-store" },
     });
   }
+  const slug = normalizeDocsSlug(rawSlug);
 
   const expectedVersion = docsOgImageVersion({
     slug,
