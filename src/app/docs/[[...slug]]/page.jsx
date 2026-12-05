@@ -3,6 +3,7 @@ import { findNeighbour } from "fumadocs-core/page-tree";
 import { notFound } from "next/navigation";
 
 import { getMDXComponents } from "@/mdx-components";
+import { docsPageMetadata } from "@/lib/docs-social-card";
 import { source } from "@/lib/source";
 
 export default async function DocsPageRoute(props) {
@@ -38,9 +39,5 @@ export async function generateMetadata(props) {
   if (!page) {
     notFound();
   }
-  return {
-    title: page.data.title,
-    description: page.data.description,
-    alternates: { canonical: `/docs${params.slug?.length ? `/${params.slug.join("/")}` : ""}` },
-  };
+  return docsPageMetadata(params.slug, page.data);
 }
