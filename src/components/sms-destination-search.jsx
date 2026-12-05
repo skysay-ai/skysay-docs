@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 function normalize(text) {
   return text.trim().toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
@@ -10,6 +10,9 @@ export function SmsDestinationSearch({ children }) {
   const inputId = useId();
   const table = useRef(null);
   const [matches, setMatches] = useState(null);
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => setReady(true), []);
 
   // The MDX table is also the full no-JavaScript and Markdown version.
   function filterDestinations(event) {
@@ -35,6 +38,7 @@ export function SmsDestinationSearch({ children }) {
         <input
           id={inputId}
           type="search"
+          disabled={!ready}
           aria-controls={inputId + "-results"}
           placeholder="Country name or code, e.g. Belgium or BE"
           className="mt-2 w-full rounded-lg border border-fd-border bg-fd-card px-3 py-2 text-sm text-fd-foreground focus-visible:outline-2 focus-visible:outline-fd-ring"
