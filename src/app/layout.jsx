@@ -1,14 +1,12 @@
 import "./globals.css";
 
+import { FALLBACK_SITE_SOCIAL_CARD } from "@/lib/docs-social-card";
+
 // Dimensions are declared because several scrapers (LinkedIn among them) skip
 // an image they would otherwise have to fetch and measure first. The card is
-// served by the main skysay.ai app behind the same hostname.
-const SOCIAL_CARD = {
-  url: "/brand/social/skysay-og.png",
-  width: 1200,
-  height: 630,
-  alt: "Skysay — the voice platform where AI agents handle real calls.",
-};
+// served by the main skysay.ai app behind the same hostname with a content
+// hash ?v= from social-card-manifest.json so social caches bust on updates.
+const SOCIAL_CARD = FALLBACK_SITE_SOCIAL_CARD;
 
 // Root layout for the standalone docs app. On skysay.ai this app serves
 // only /docs, /blog, /llms.txt, /llms-full.txt, /raw and /api/search; the rest

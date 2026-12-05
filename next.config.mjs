@@ -41,7 +41,7 @@ const nextConfig = {
   async headers() {
     return [
       {
-        source: "/((?!docs-assets|_next).*)",
+        source: "/((?!docs-assets|_next|docs/og).*)",
         headers: [
           ...(/^[0-9a-f]{40}$/.test(process.env.SKYSAY_DOCS_REVISION || "")
             ? [{ key: "X-Skysay-Docs-Revision", value: process.env.SKYSAY_DOCS_REVISION }]
