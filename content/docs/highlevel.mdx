@@ -1,37 +1,39 @@
 ---
 title: HighLevel
-description: Connect a HighLevel sub-account to Skysay for one approved contact call and record its result on that contact.
+description: What has been tested in the private HighLevel integration, how its permissions work, and what remains to verify.
 icon: Building
 ---
 
-Use the private **Skysay approved call** workflow action to request one call to a contact you've approved in Skysay, then look up that same call. It does not replace HighLevel's dialer, send SMS, or import recordings into HighLevel.
+The private **Skysay approved call** workflow action is designed to request one call to a contact you've approved in Skysay, then look up that same call. It does not replace HighLevel's dialer, send SMS, or import recordings into HighLevel.
 
 <Callout title="Private testing only">
   Skysay is not listed in the HighLevel Marketplace. In a private test, the
   action appeared in the workflow builder and HighLevel accepted a Skysay
-  API key. That did not finish connecting the sub-account to Skysay. The
-  installed workflow has not yet been verified end to end.
+  temporary API key. The authorization flow never returned to Skysay. We
+  have not approved a contact, started a call or saved a result through
+  the installed workflow. The temporary key has been revoked.
 </Callout>
 
 ## Connect the same sub-account on both sides
 
 1. As a Skysay workspace owner or administrator, open **Integrations → HighLevel**. Enter the **HighLevel sub-account ID** from the business you intend to connect. Choose an AI agent and an active caller number from the same Skysay project.
-2. Select **Connect HighLevel**. Authorize that same sub-account on HighLevel. The private app requests `contacts.readonly` and `workflows.readonly`; it does not request CRM write access.
-3. Return to Skysay and check that the HighLevel section says **Connected**. If the chooser says “No integration found,” only offers **Uninstall**, or doesn't return you to Skysay, stop and [contact Skysay support](https://skysay.ai/contact). Don't uninstall an existing connection or share the authorization URL.
-4. If the private app asks for a Skysay API key, use a dedicated key with only `calls:read` and `calls:write` in its protected external connection form. Don't put the key in workflow fields. An **Active** external connection in HighLevel is not a substitute for **Connected** in Skysay.
+2. Select **Connect HighLevel**. The private app requests permission to read contacts and workflows (`contacts.readonly` and `workflows.readonly`) for that sub-account. It does not request CRM write access.
+3. **Known blocker:** In our sandbox the chooser said “No integration found”; the installed app's menu offered only **Uninstall**. If this happens, stop and [contact Skysay support](https://skysay.ai/contact). Don't uninstall the app or share the authorization URL. Continue testing only after HighLevel returns you to Skysay and the same sub-account says **Connected**.
 
-## Approve one contact
+HighLevel's **External Connection** is separate from that authorization. For an invited sandbox test, use a dedicated key from an isolated Skysay workspace, with `calls:read` and `calls:write`, in the protected external connection form. These are **workspace calling permissions**: someone with the key can use other Skysay APIs to read calls, place outbound calls or launch campaigns under the workspace's normal rules. The one-call approval applies to the **HighLevel action**, not to the key. Never use a customer workspace key or put a key in workflow fields. **Active** in HighLevel does not mean **Connected** in Skysay.
+
+## After connection: approve one contact
 
 In Skysay, enter the **HighLevel contact ID** and **Exact international phone number**. Check the authorization and choose **Approve one call**. Nothing has dialed yet. Copy the approval reference for the workflow; an unused approval expires after 24 hours.
 
-The approval is for this installation, contact, number, agent and caller ID. Skysay checks the contact's current number and call opt-outs before starting a new call. A changed number or an opt-out cannot be overridden by editing the workflow.
+The approval is for the specified contact and phone number in the connected workspace and project. Skysay checks the contact's current number and call opt-outs before starting a new call. A changed number or an opt-out cannot be overridden by editing the workflow.
 
 ## Use the action in a contact workflow
 
 1. On the original contact's workflow, choose **Add action → Apps → Skysay approved call**. Enter the **Skysay approval reference**. Do not enter a phone number or API key in that field.
-2. To place the call, change **Action** from its default, **Read original call result**, to **Start the approved call**. Starting uses normal Skysay calling credit; HighLevel may charge separately for running its premium action. Repeating the same approval returns the original call instead of placing another.
+2. To request a call, change **Action** from its default, **Read original call result**, to **Start the approved call**. Check both Skysay calling rates and the execution price shown in the HighLevel builder before running it. Repeating the same approval requests the original call instead of placing another.
 3. To check a pending call, use **Read original call result** with the same approval. Limit retries. An unknown result is not permission to redial.
-4. Use HighLevel's native **Update Contact** step to save the **Skysay call ID**, **Call result state** and **Call status** into fields on the original contact. Check the status as well as the state: a finished call may have failed or gone unanswered.
+4. In the sandbox, verify that HighLevel passes the call ID, result state and call status to a following **Update Contact** step before relying on it to update any records. This handoff hasn't been verified on an installed workflow. A finished call may have failed or gone unanswered.
 
 ## Use the API or MCP
 
@@ -46,4 +48,4 @@ See the [API reference](/docs/api-reference) for the request and response schema
 
 ## Disconnect
 
-Choose **Disconnect** in Skysay to disable this installation and its approvals. This does not cancel a call already placed. To remove the HighLevel grant, remove the app from the sub-account; revoke any dedicated Skysay API key separately when testing is finished.
+**Revoke the dedicated key in Skysay** when testing ends or if you need to stop access. Disconnecting or uninstalling the app does **not** revoke the key: anyone who still has it retains its workspace calling permissions until you revoke it. To end the installation as well, choose **Disconnect** in Skysay and remove the app from the HighLevel sub-account.
