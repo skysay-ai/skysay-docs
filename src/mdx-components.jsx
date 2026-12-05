@@ -4,6 +4,7 @@ import { Tab, Tabs } from "fumadocs-ui/components/tabs";
 import { Callout as FumadocsCallout, CalloutContainer as FumadocsCalloutContainer } from "fumadocs-ui/components/callout";
 import { Card, Cards } from "fumadocs-ui/components/card";
 
+import { SmsDestinationSearch } from "@/components/sms-destination-search.jsx";
 import { Walkthrough } from "@/components/walkthrough.jsx";
 import { Diagram } from "@/lib/diagram";
 
@@ -35,6 +36,7 @@ export function getMDXComponents(components) {
     Cards,
     Diagram,
     Walkthrough,
+    SmsDestinationSearch,
     ...components,
   };
 }

@@ -279,9 +279,13 @@ pages all help.
 4. On merge to `main`, the change is ready for the receipt-based release above.
    Confirm the public revision and content before describing it as live.
 
-Please keep prose in the existing voice: second person, present tense, concrete
-over abstract, no marketing adjectives. Code samples should be runnable as
-written.
+### Writing customer guides
+
+- Lead with a short answer in plain language. Address the reader as “you” and use the present tense.
+- When a paragraph makes several points, split it into bullets. Give each bullet one idea, condition or example.
+- Number steps the reader must complete in order. Use a table when the reader needs to compare options or look up a value.
+- Keep a single thought in a short paragraph. Extend these conventions to guides you edit.
+- Give concrete examples, skip marketing language and make code samples runnable as written.
 
 **Never commit a real phone number, API key, or IP address.** The secret scan
 fails the build on any dialable E.164 number outside the ranges reserved for
