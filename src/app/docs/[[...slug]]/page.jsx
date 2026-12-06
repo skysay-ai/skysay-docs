@@ -2,6 +2,7 @@ import { DocsBody, DocsDescription, DocsPage, DocsTitle } from "fumadocs-ui/page
 import { findNeighbour } from "fumadocs-core/page-tree";
 import { notFound } from "next/navigation";
 
+import { DocsCookieSettingsButton } from "@/components/docs-cookie-settings-button";
 import { getMDXComponents } from "@/mdx-components";
 import { docsPageMetadata } from "@/lib/docs-social-card";
 import { source } from "@/lib/source";
@@ -25,6 +26,12 @@ export default async function DocsPageRoute(props) {
       <DocsBody>
         <MDXContent components={getMDXComponents()} />
       </DocsBody>
+      <div className="mt-6 flex items-center justify-between border-t border-fd-border pt-4 text-xs text-fd-muted-foreground">
+        <a className="transition-colors hover:text-fd-foreground" href="/privacy#cookies">
+          Privacy &amp; Cookies
+        </a>
+        <DocsCookieSettingsButton />
+      </div>
     </DocsPage>
   );
 }
