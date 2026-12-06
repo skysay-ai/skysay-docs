@@ -1081,6 +1081,10 @@ export function createDocsAnalyticsController({
         disable_beacon: true,
         __preview_disable_beacon: true,
         fetch_options: { referrerPolicy: "no-referrer" },
+        prepare_external_dependency_script: (script) => {
+          if (script) script.referrerPolicy = "no-referrer";
+          return script;
+        },
         person_profiles: "identified_only",
         capture_pageview: false,
         capture_pageleave: true,
@@ -1218,6 +1222,11 @@ export function createDocsAnalyticsController({
             win.posthog.stopSessionRecording();
             replayStopped = true;
           }
+        } catch {
+          // ignore
+        }
+        try {
+          if (typeof win.posthog.reset === "function") win.posthog.reset(true);
         } catch {
           // ignore
         }

@@ -324,6 +324,7 @@ test("docs analytics runs cookieless with credential-free fetch, upgrades with f
     },
     opt_in_capturing: () => phLifecycle.push("opt_in_capturing"),
     opt_out_capturing: () => phLifecycle.push("opt_out_capturing"),
+    reset: (resetDevice) => phLifecycle.push(`reset:${String(resetDevice)}`),
     capture: (event, props) => {
       const filtered = initOpts.before_send({ event, properties: props });
       if (filtered) phCaptures.push({ event: filtered.event, props: filtered.properties });
@@ -340,6 +341,8 @@ test("docs analytics runs cookieless with credential-free fetch, upgrades with f
   assert.equal(initOpts.disable_beacon, true);
   assert.equal(initOpts.__preview_disable_beacon, true);
   assert.equal(initOpts.fetch_options.referrerPolicy, "no-referrer");
+  const depScript = initOpts.prepare_external_dependency_script({ src: "https://t.skysay.ai/static/recorder.js" });
+  assert.equal(depScript.referrerPolicy, "no-referrer");
   assert.equal(initOpts.session_recording.compress_events, false);
   assert.equal(initOpts.session_recording.maskAllInputs, true);
   assert.match(initOpts.session_recording.blockSelector, /data-replay-credential/);
@@ -463,6 +466,7 @@ test("docs analytics runs cookieless with credential-free fetch, upgrades with f
   assert.equal(browser.sessionStorage.getItem("_ga_session"), null);
   assert.deepEqual([...browser.jar.keys()], ["SKYSAY_LOCALE"]);
   assert.ok(phLifecycle.includes("stopSessionRecording"));
+  assert.ok(phLifecycle.includes("reset:true"));
   assert.ok(phLifecycle.includes("opt_out_capturing"));
 
   // 4. Regrant restarts replay, re-enables GA, and captures a fresh consented pageview on the same route,
