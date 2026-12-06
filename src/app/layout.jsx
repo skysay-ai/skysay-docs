@@ -1,5 +1,6 @@
 import "./globals.css";
 
+import { DocsAnalytics } from "@/components/docs-analytics";
 import { FALLBACK_SITE_SOCIAL_CARD } from "@/lib/docs-social-card";
 
 // Dimensions are declared because several scrapers (LinkedIn among them) skip
@@ -54,7 +55,10 @@ export const viewport = {
 export default function RootLayout({ children }) {
   return (
     <html className="dark" data-scroll-behavior="smooth" lang="en">
-      <body>{children}</body>
+      <body>
+        {children}
+        <DocsAnalytics />
+      </body>
     </html>
   );
 }
