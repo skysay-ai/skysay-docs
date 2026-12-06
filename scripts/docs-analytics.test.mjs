@@ -336,6 +336,7 @@ test("docs analytics runs cookieless with credential-free fetch, upgrades with f
   assert.equal(initOpts.opt_out_persistence_by_default, true);
   assert.equal(initOpts.save_campaign_params, false);
   assert.equal(initOpts.save_referrer, false);
+  assert.equal(initOpts.disable_compression, true);
   assert.equal(initOpts.disable_beacon, true);
   assert.equal(initOpts.__preview_disable_beacon, true);
   assert.equal(initOpts.fetch_options.referrerPolicy, "no-referrer");
@@ -369,22 +370,36 @@ test("docs analytics runs cookieless with credential-free fetch, upgrades with f
 
   const redacted = initOpts.before_send({
     event: "$autocapture",
+    $set_once: {
+      $initial_utm_source: "alice@example.test",
+      $initial_utm_medium: "referral",
+      $initial_gclid: "Cj0KCQiA-raw-click-id",
+      $initial_url: "https://skysay.ai/docs/alice@example.test?token=canary",
+    },
     properties: {
       $el_text: "sky_canary_secret_1234",
       $elements: [{ attr__href: "/docs/sky_path_secret_1234?token=canary" }],
       utm_source: "Ab9kLm2pQr7sTu4vWx8yZ0",
       $session_entry_utm_source: "deadbeef1234567890abcdef",
+      $session_entry_url: "https://skysay.ai/docs/alice@example.test?utm_source=x",
+      $session_entry_pathname: "/docs/alice@example.test",
       utm_medium: "referral",
       gclid: "Cj0KCQiA-raw-click-id",
       $session_entry_gclid: "Cj0KCQiA-raw-click-id",
       $set_once: { $initial_utm_source: "Ab9kLm2pQr7sTu4vWx8yZ0", $initial_utm_medium: "referral" },
     },
   });
+  assert.equal(redacted.$set_once.$initial_utm_source, undefined, "top-level $set_once email UTM stripped");
+  assert.equal(redacted.$set_once.$initial_utm_medium, "referral");
+  assert.equal(redacted.$set_once.$initial_gclid, undefined);
+  assert.equal(redacted.$set_once.$initial_url, "https://skysay.ai/docs");
   assert.equal(redacted.properties.$el_text, "[redacted]");
   assert.equal(redacted.properties.$elements[0].attr__href, "/docs/[redacted]");
   assert.equal(redacted.properties.$referrer, "https://github.com");
   assert.equal(redacted.properties.utm_source, undefined, "opaque credential in SDK utm_source stripped");
   assert.equal(redacted.properties.$session_entry_utm_source, undefined, "opaque credential in $session_entry_utm_source stripped");
+  assert.equal(redacted.properties.$session_entry_url, "https://skysay.ai/docs", "unknown PII-bearing entry URL collapsed to allowlist");
+  assert.equal(redacted.properties.$session_entry_pathname, "/docs", "unknown PII-bearing entry pathname collapsed to allowlist");
   assert.equal(redacted.properties.utm_medium, "referral", "valid utm_medium preserved");
   assert.equal(redacted.properties.gclid, undefined, "raw click ID stripped");
   assert.equal(redacted.properties.$session_entry_gclid, undefined);

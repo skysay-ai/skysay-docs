@@ -47,6 +47,7 @@ const CHANNEL_ATTR_KEY_RE = /^(?:\$(?:initial|session_entry)_)?(?:utm_source|utm
 const DROP_CAMPAIGN_KEY_RE =
   /^(?:\$(?:initial|session_entry)_)?(?:utm_(?:campaign|content|term)|gad_source|mc_cid|gclid|gclsrc|dclid|gbraid|wbraid|fbclid|msclkid|twclid|li_fat_id|igshid|ttclid|rdt_cid|epik|qclid|sccid|oppref|bfcid|irclid|_kx)$/i;
 const ENTRY_URL_KEY_RE = /^\$(?:initial|session_entry)_url$/i;
+const ENTRY_PATH_KEY_RE = /^\$(?:initial|session_entry)_pathname$/i;
 const ENTRY_REFERRER_KEY_RE = /^\$(?:initial|session_entry)_referrer$/i;
 const ABSOLUTE_URL_RE = /^https?:\/\/\S*$/i;
 const RELATIVE_URL_RE = /^\/\S*$/;
@@ -372,7 +373,7 @@ export function cleanChannelTag(raw) {
   return label;
 }
 
-function scrubSdkAttribution(record) {
+function scrubSdkAttribution(record, sectionMap, fallbackOrigin = "https://skysay.ai") {
   if (!record || typeof record !== "object" || Array.isArray(record)) return record;
   const out = { ...record };
   for (const [key, val] of Object.entries(out)) {
@@ -383,13 +384,27 @@ function scrubSdkAttribution(record) {
     } else if (DROP_CAMPAIGN_KEY_RE.test(key)) {
       delete out[key];
     } else if (ENTRY_URL_KEY_RE.test(key)) {
-      if (typeof val === "string") out[key] = sanitizeUrl(val);
+      if (typeof val === "string") {
+        let origin = fallbackOrigin;
+        try {
+          const parsed = new URL(val, fallbackOrigin);
+          if (parsed.protocol === "https:" || parsed.protocol === "http:") origin = parsed.origin;
+        } catch {
+          // keep fallbackOrigin
+        }
+        const safeMeta = docsSurfaceMetadata(val, sectionMap);
+        out[key] = `${origin}${safeMeta.pathname}`;
+      } else {
+        delete out[key];
+      }
+    } else if (ENTRY_PATH_KEY_RE.test(key)) {
+      if (typeof val === "string") out[key] = docsSurfaceMetadata(val, sectionMap).pathname;
       else delete out[key];
     } else if (ENTRY_REFERRER_KEY_RE.test(key)) {
       if (typeof val === "string") out[key] = cookielessReferrer(val);
       else delete out[key];
     } else if ((key === "$set" || key === "$set_once") && val && typeof val === "object" && !Array.isArray(val)) {
-      out[key] = scrubSdkAttribution(val);
+      out[key] = scrubSdkAttribution(val, sectionMap, fallbackOrigin);
     }
   }
   return out;
@@ -659,22 +674,35 @@ export function createDocsAnalyticsController({
     if (!event || !hasConsent()) return null;
     if (event.event === "$snapshot") return sanitizeReplayEvent(event, config.posthogKey);
     const redacted = redactCredentials(event, true, 0, config.posthogKey);
-    if (!redacted?.properties || typeof redacted.properties !== "object") return redacted;
+    if (!redacted || typeof redacted !== "object") return redacted;
+    const origin = win?.location?.origin || "https://skysay.ai";
+    const nextEvent = { ...redacted };
+    if (nextEvent.$set && typeof nextEvent.$set === "object" && !Array.isArray(nextEvent.$set)) {
+      nextEvent.$set = scrubSdkAttribution(nextEvent.$set, sectionMap, origin);
+    }
+    if (nextEvent.$set_once && typeof nextEvent.$set_once === "object" && !Array.isArray(nextEvent.$set_once)) {
+      nextEvent.$set_once = scrubSdkAttribution(nextEvent.$set_once, sectionMap, origin);
+    }
+    if (!nextEvent.properties || typeof nextEvent.properties !== "object") return nextEvent;
     const explicitPath =
-      event.event === "$pageview" && typeof redacted.properties.$pathname === "string"
-        ? redacted.properties.$pathname
-        : event.event === "docs_page_viewed" && typeof redacted.properties.path === "string"
-          ? redacted.properties.path
+      event.event === "$pageview" && typeof nextEvent.properties.$pathname === "string"
+        ? nextEvent.properties.$pathname
+        : event.event === "docs_page_viewed" && typeof nextEvent.properties.path === "string"
+          ? nextEvent.properties.path
           : null;
     const eventMeta =
       explicitPath !== null ? docsSurfaceMetadata(explicitPath, sectionMap) : currentMeta;
-    const props = scrubSdkAttribution({
-      ...redacted.properties,
-      site_surface: eventMeta.site_surface,
-      $current_url: `${win.location.origin}${eventMeta.pathname}`,
-      $pathname: eventMeta.pathname,
-      $referrer: cookielessReferrer(doc.referrer),
-    });
+    const props = scrubSdkAttribution(
+      {
+        ...nextEvent.properties,
+        site_surface: eventMeta.site_surface,
+        $current_url: `${origin}${eventMeta.pathname}`,
+        $pathname: eventMeta.pathname,
+        $referrer: cookielessReferrer(doc.referrer),
+      },
+      sectionMap,
+      origin,
+    );
     if (event.event === "docs_page_viewed") {
       props.path = eventMeta.pathname;
     }
@@ -683,7 +711,8 @@ export function createDocsAnalyticsController({
     } else {
       delete props.docs_section;
     }
-    return { ...redacted, properties: props };
+    nextEvent.properties = props;
+    return nextEvent;
   }
 
   function installPostHogWithdrawalGuard(ph) {
@@ -1048,6 +1077,7 @@ export function createDocsAnalyticsController({
         opt_out_persistence_by_default: true,
         save_campaign_params: false,
         save_referrer: false,
+        disable_compression: true,
         disable_beacon: true,
         __preview_disable_beacon: true,
         fetch_options: { referrerPolicy: "no-referrer" },
