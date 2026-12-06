@@ -182,6 +182,7 @@ test("cleanChannelTag normalizes Unicode and rejects emails, phones, URLs, and c
     "alice@example.test",
     "alice＠example.test",
     "alice%40example.test",
+    "alice%2540example.test",
     "०५०१२३४५६७",
     "202-555-0123",
     "token=private-value",
@@ -201,23 +202,26 @@ test("cleanChannelTag normalizes Unicode and rejects emails, phones, URLs, and c
 
 test("docs analytics runs cookieless with credential-free fetch, upgrades with full GA/replay controls, and cleans up completely", () => {
   const browser = createFakeBrowser({
-    cookies: ["SKYSAY_LOCALE", "_ga", "_ga_STALE", `ph_${PRODUCTION_POSTHOG_KEY}_posthog`],
-    local: { _ga_saved: "1", [`ph_${PRODUCTION_POSTHOG_KEY}_posthog`]: '{"distinct_id":"stale"}' },
+    cookies: ["SKYSAY_LOCALE", "_ga", "_ga_STALE", "_gat", "_gac_gb_1", `ph_${PRODUCTION_POSTHOG_KEY}_posthog`],
+    local: { _ga_saved: "1", _gat_gtag_1: "1", _gac_gb_1: "1", [`ph_${PRODUCTION_POSTHOG_KEY}_posthog`]: '{"distinct_id":"stale"}' },
     session: { _ga_session: "1" },
   });
   const config = resolveAnalyticsConfig("skysay.ai", {});
   const controller = createDocsAnalyticsController({ win: browser.win, config });
 
-  // 1. Pre-consent cookieless load sweeps both PostHog and GA stale artifacts and never uses sendBeacon.
+  // 1. Pre-consent cookieless load sweeps both PostHog and GA (_ga*, _gat, _gac_*) artifacts and suppresses Referer.
   controller.syncConsent(null);
   assert.equal(browser.appendedScripts.length, 0);
   assert.equal(browser.localStorage.writes.length, 0);
   assert.deepEqual([...browser.jar.keys()], ["SKYSAY_LOCALE"]);
   assert.equal(browser.localStorage.getItem("_ga_saved"), null);
+  assert.equal(browser.localStorage.getItem("_gat_gtag_1"), null);
+  assert.equal(browser.localStorage.getItem("_gac_gb_1"), null);
   assert.equal(browser.sessionStorage.getItem("_ga_session"), null);
   assert.equal(browser.win[`ga-disable-${PRODUCTION_GA_ID}`], true);
   assert.equal(browser.fetches.length, 2, "$pageview and docs_page_viewed");
   assert.equal(browser.fetches[0].init.credentials, "omit");
+  assert.equal(browser.fetches[0].init.referrerPolicy, "no-referrer");
 
   const pv = JSON.parse(browser.fetches[0].init.body);
   assert.equal(pv.event, "$pageview");
@@ -253,12 +257,20 @@ test("docs analytics runs cookieless with credential-free fetch, upgrades with f
   assert.equal(gaPv[2].site_surface, "docs");
   assert.equal(gaPv[2].docs_section, "release-log");
   assert.equal(gaPv[2].page_location, "https://skysay.ai/docs/changelog");
+  assert.equal(gaPv[2].page_referrer, "https://github.com");
 
-  // Simulate PostHog array.js loading: verify durable opt-out config, masked inputs, credential & snapshot redaction.
+  // Navigate while PostHog array.js is still loading -> both routes flush in order once SDK loads.
+  browser.win.location = new URL("https://skysay.ai/docs/quickstart");
+  controller.trackRoute("/docs/quickstart");
+
+  // Simulate PostHog array.js loading: verify durable opt-out config, uncompressed scrubbable replay, and queued route flush.
   const phCaptures = [];
   const phLifecycle = [];
   let initOpts = null;
+  const queuedBatches = [{ url: "/e/" }];
   browser.win.posthog = {
+    _requestQueue: { _queue: queuedBatches, _isPaused: false, _clearFlushTimeout: () => phLifecycle.push("clearFlush") },
+    _retryQueue: { _queue: [{ requestOptions: { url: "/e/" } }], _isPolling: true },
     init: (_key, opts) => {
       initOpts = opts;
       phLifecycle.push("init");
@@ -270,53 +282,70 @@ test("docs analytics runs cookieless with credential-free fetch, upgrades with f
     startSessionRecording: () => phLifecycle.push("startSessionRecording"),
   };
   browser.appendedScripts.find((n) => n.src.endsWith("/static/array.js")).onload();
-  assert.equal(initOpts.cookieless_mode, "on_reject");
   assert.equal(initOpts.opt_out_capturing_by_default, true);
+  assert.equal(initOpts.opt_out_persistence_by_default, true);
+  assert.equal(initOpts.session_recording.compress_events, false);
   assert.equal(initOpts.session_recording.maskAllInputs, true);
   assert.match(initOpts.session_recording.blockSelector, /data-replay-credential/);
 
+  // Both routes navigated before/during array.js load were captured in order.
+  const pvPaths = phCaptures.filter((c) => c.event === "$pageview").map((c) => c.props.$pathname);
+  assert.deepEqual(pvPaths, ["/docs/changelog", "/docs/quickstart"]);
+
   const redacted = initOpts.before_send({
     event: "$autocapture",
-    properties: { $el_text: "sky_canary_secret_1234", $elements: [{ attr__href: "/docs?token=canary" }] },
+    properties: {
+      $el_text: "sky_canary_secret_1234",
+      $elements: [{ attr__href: "/docs/sky_path_secret_1234?token=canary" }],
+    },
   });
   assert.equal(redacted.properties.$el_text, "[redacted]");
-  assert.equal(redacted.properties.$elements[0].attr__href, "/docs");
+  assert.equal(redacted.properties.$elements[0].attr__href, "/docs/[redacted]");
+  assert.equal(redacted.properties.$referrer, "https://github.com");
+  const scrubbedSnap = initOpts.before_send({
+    event: "$snapshot",
+    properties: { $snapshot_data: [{ type: 4, data: { href: "https://skysay.ai/keys/sky_snap_1234?x=1" } }] },
+  });
+  assert.equal(scrubbedSnap.properties.$snapshot_data[0].data.href, "https://skysay.ai/keys/[redacted]");
   assert.equal(
     initOpts.before_send({ event: "$snapshot", properties: { $snapshot_data: [{ cv: "2024-10", type: 2, data: "packed" }] } }),
     null,
   );
 
-  // SPA navigation
-  browser.win.location = new URL("https://skysay.ai/docs/quickstart");
-  controller.trackRoute("/docs/quickstart");
-  assert.equal(phCaptures.length, 2);
-  assert.equal(phCaptures[0].props.docs_section, "get-started");
-
-  // 3. Withdraw -> disables GA, wipes cookies + localStorage + sessionStorage, stops replay.
+  // 3. Withdraw -> disables GA, discards queued PostHog batches, wipes cookies + localStorage + sessionStorage (_ga*, _gat, _gac_*).
   browser.localStorage.setItem(`ph_${PRODUCTION_POSTHOG_KEY}_posthog`, '{"distinct_id":"abc"}');
   browser.localStorage.setItem("_ga_saved", "1");
+  browser.localStorage.setItem("_gat_gtag_1", "1");
+  browser.localStorage.setItem("_gac_gb_1", "1");
   browser.sessionStorage.setItem("_ga_session", "1");
   browser.jar.set(`ph_${PRODUCTION_POSTHOG_KEY}_posthog`, "1");
   browser.jar.set("_ga", "1");
+  browser.jar.set("_gat", "1");
   persistAnalyticsConsent(browser.localStorage, ANALYTICS_DENIED);
   controller.syncConsent(ANALYTICS_DENIED, { withdrawn: true });
 
   assert.equal(browser.win[`ga-disable-${PRODUCTION_GA_ID}`], true);
+  assert.equal(queuedBatches.length, 0);
+  assert.equal(browser.win.posthog._retryQueue._queue.length, 0);
   assert.equal(browser.localStorage.getItem(ANALYTICS_CONSENT_STORAGE_KEY), ANALYTICS_DENIED);
   assert.equal(browser.localStorage.getItem(`ph_${PRODUCTION_POSTHOG_KEY}_posthog`), null);
   assert.equal(browser.localStorage.getItem("_ga_saved"), null);
+  assert.equal(browser.localStorage.getItem("_gat_gtag_1"), null);
+  assert.equal(browser.localStorage.getItem("_gac_gb_1"), null);
   assert.equal(browser.sessionStorage.getItem("_ga_session"), null);
   assert.deepEqual([...browser.jar.keys()], ["SKYSAY_LOCALE"]);
   assert.ok(phLifecycle.includes("stopSessionRecording"));
   assert.ok(phLifecycle.includes("opt_out_capturing"));
 
-  // 4. Regrant restarts replay & re-enables GA.
+  // 4. Regrant restarts replay, re-enables GA, and captures a fresh consented pageview on the same route.
   phLifecycle.length = 0;
+  phCaptures.length = 0;
   persistAnalyticsConsent(browser.localStorage, ANALYTICS_GRANTED);
   controller.syncConsent(ANALYTICS_GRANTED);
   assert.equal(browser.win[`ga-disable-${PRODUCTION_GA_ID}`], false);
   assert.ok(phLifecycle.includes("opt_in_capturing"));
   assert.ok(phLifecycle.includes("startSessionRecording"));
+  assert.ok(phCaptures.some((c) => c.event === "$pageview" && c.props.$pathname === "/docs/quickstart"));
 });
 
 test("docs analytics cancels pending GA script and queued grant commands if withdrawn before gtag/js loads", () => {
