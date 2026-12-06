@@ -1,10 +1,10 @@
 // Unified consent-aware PostHog + GA4 client for skysay-docs.
 //
 // Shares the exact same consent key (`skysay_cookie_consent`), accepted state
-// (`granted-visible-replay`), PostHog project, and GA4 property as the main
-// skysay.ai app so cross-surface visitor journeys stay continuous while every
-// docs page is segmented under `site_surface: "docs"` / GA4 `content_group: "docs"`
-// and `docs_section`.
+// (`granted-visible-replay`), credential/URL redaction contract, PostHog
+// project, and GA4 property as the main skysay.ai app so cross-surface visitor
+// journeys stay continuous while every docs page is segmented under
+// `site_surface: "docs"` / GA4 `content_group: "docs"` and `docs_section`.
 //
 // Plain JS (no JSX) so Node's built-in test runner can import and verify it
 // directly without a bundler.
@@ -26,12 +26,43 @@ export const ANALYTICS_DENIED = "denied";
 export const POSTHOG_COOKIELESS_DISTINCT_ID = "$posthog_cookieless";
 export const POSTHOG_STORAGE_PREFIXES = ["ph_", "__ph_opt_in_out_"];
 
+const REDACTED = "[redacted]";
 const POSTHOG_KEY_RE = /^[A-Za-z0-9_-]{8,128}$/;
 const GA_ID_RE = /^G-[A-Z0-9]{4,32}$/;
 const CHANNEL_TAGS = ["utm_source", "utm_medium"];
-const SECRET_RE = /(?:^|[^A-Za-z0-9_-])(?:sky|skygw|tai|tapi|tgw|whsec)_[A-Za-z0-9_-]{8,}/i;
 const BOT_RE =
   /bot|crawl|spider|slurp|facebookexternalhit|embedly|skypeuripreview|bingpreview|twitterbot|slackbot|linkedinbot|telegrambot|whatsapp|discordbot/i;
+
+// Mirrors skysay/frontend error-tracking.js + analytics-replay.js + acquisition-source.js.
+const SKYSAY_KEY_RE = /(^|[^A-Za-z0-9])(?:sky|tai|tapi|skygw|tgw|gw|whsec|opsess)_[A-Za-z0-9_-]{4,}/gi;
+const ASSIGNED_SECRET_RE =
+  /\b([a-z0-9_]*(?:api[_-]?key|apikey|token|secret|password|passwd|signature|credential|authorization|nonce))\b\s*[=:]\s*["']?[^\s"',;&)]+/gi;
+const AUTHORIZATION_RE = /\b(?:bearer|basic)\s+[A-Za-z0-9._~+/=-]{4,}/gi;
+const ABSOLUTE_URL_RE = /^https?:\/\/\S*$/i;
+const RELATIVE_URL_RE = /^\/\S*$/;
+const ATTR_URL_RE = /((?:attr__)?(?:href|src|action|formaction)=)(["'])(.*?)\2/gi;
+const CONTROL_OR_EMAIL_RE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029@]/u;
+const UNICODE_PHONE_RE = /(?:\p{Nd}[^\p{L}\p{Nd}]*){7,}/u;
+const URL_SYNTAX_RE = /[:/?#\\]/;
+
+const CREDENTIAL_FIELD_WORDS = ["token", "secret", "password", "api_key", "api-key", "api key", "apikey"];
+const SESSION_REPLAY_BLOCK_SELECTOR = [
+  'input[type="hidden"]',
+  "[data-replay-password]",
+  'input[autocomplete="one-time-code"]',
+  "[data-replay-credential]",
+  'input[type="password"]',
+  ...CREDENTIAL_FIELD_WORDS.flatMap((word) =>
+    ["name", "id", "aria-label"].flatMap((attr) => ["input", "textarea"].map((tag) => `${tag}[${attr}*="${word}" i]`)),
+  ),
+].join(", ");
+
+const KNOWN_LEGACY_BLOG_PATHS = new Set([
+  "/blog",
+  "/blog/launch",
+  "/blog/works-with-any-ai",
+  "/blog/gpt-live-seven-languages",
+]);
 
 // NEXT_PUBLIC_* vars are inlined statically at build time by Next.js.
 const ENV_POSTHOG_KEY = process.env.NEXT_PUBLIC_POSTHOG_KEY || "";
@@ -59,6 +90,14 @@ export function buildDocsSectionMap(pages = metaJson.pages) {
 
 const DEFAULT_DOCS_SECTION_MAP = buildDocsSectionMap();
 
+export function safeStorage(win, name) {
+  try {
+    return win?.[name] || null;
+  } catch {
+    return null;
+  }
+}
+
 export function normalizePathname(input) {
   if (typeof input !== "string") return "/";
   const trimmed = input.trim();
@@ -78,21 +117,28 @@ export function normalizePathname(input) {
   return collapsed.length > 1 && collapsed.endsWith("/") ? collapsed.slice(0, -1) : collapsed;
 }
 
+// Restricts reported paths strictly to known public docs/blog routes so an
+// arbitrary 404 URL (e.g. /docs/alice@example.test) can never leak PII into
+// cookieless or consented payloads.
 export function docsSurfaceMetadata(pathname, sectionMap = DEFAULT_DOCS_SECTION_MAP) {
-  const path = normalizePathname(pathname);
-  const lower = path.toLowerCase();
+  const rawPath = normalizePathname(pathname);
+  const lower = rawPath.toLowerCase();
   if (lower === "/blog" || lower.startsWith("/blog/")) {
-    return { site_surface: "blog", pathname: path };
+    const safeBlogPath = KNOWN_LEGACY_BLOG_PATHS.has(lower) ? lower : "/blog";
+    return { site_surface: "blog", pathname: safeBlogPath };
   }
-  const docs_section = sectionMap.get(path) || "docs";
-  return { site_surface: "docs", docs_section, pathname: path };
+  const knownSection = sectionMap.get(rawPath) || sectionMap.get(lower);
+  if (knownSection) {
+    return { site_surface: "docs", docs_section: knownSection, pathname: sectionMap.has(rawPath) ? rawPath : lower };
+  }
+  return { site_surface: "docs", docs_section: "docs", pathname: "/docs" };
 }
 
 function normalizeOrigin(raw) {
   if (typeof raw !== "string" || !raw.trim()) return "";
   try {
     const parsed = new URL(raw.trim());
-    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+    if ((parsed.protocol === "https:" || parsed.protocol === "http:") && !parsed.username && !parsed.password) {
       return parsed.origin;
     }
   } catch {
@@ -101,9 +147,10 @@ function normalizeOrigin(raw) {
   return "";
 }
 
-// Explicit NEXT_PUBLIC_* env vars always win (used by local E2E and custom
-// builds). When unset, production hostnames (`skysay.ai`, `www.skysay.ai`)
-// use Skysay's public browser analytics IDs while localhost stays silent.
+// Resolves hostname-gated production defaults first, then applies explicit
+// NEXT_PUBLIC_* overrides per field (so setting only NEXT_PUBLIC_POSTHOG_HOST
+// on production still works as expected). Localhost stays silent unless an
+// explicit PostHog key or GA ID is provided.
 export function resolveAnalyticsConfig(
   hostname = "",
   env = {
@@ -112,32 +159,31 @@ export function resolveAnalyticsConfig(
     gaId: ENV_GA_ID,
   },
 ) {
+  const normalizedHost = String(hostname || "").trim().toLowerCase();
+  const isProdHost = PRODUCTION_ANALYTICS_HOSTS.has(normalizedHost);
+
   const envKey = POSTHOG_KEY_RE.test(String(env?.posthogKey || "").trim())
     ? String(env.posthogKey).trim()
     : "";
   const envHost = normalizeOrigin(env?.posthogHost || "");
   const envGaId = GA_ID_RE.test(String(env?.gaId || "").trim()) ? String(env.gaId).trim() : "";
 
-  if (envKey || envGaId) {
-    return {
-      enabled: true,
-      posthogKey: envKey,
-      posthogHost: envKey ? envHost || "https://eu.i.posthog.com" : "",
-      gaId: envGaId,
-    };
+  const posthogKey = envKey || (isProdHost ? PRODUCTION_POSTHOG_KEY : "");
+  const gaId = envGaId || (isProdHost ? PRODUCTION_GA_ID : "");
+  if (!posthogKey && !gaId) {
+    return { enabled: false, posthogKey: "", posthogHost: "", gaId: "" };
   }
 
-  const normalizedHost = String(hostname || "").trim().toLowerCase();
-  if (PRODUCTION_ANALYTICS_HOSTS.has(normalizedHost)) {
-    return {
-      enabled: true,
-      posthogKey: PRODUCTION_POSTHOG_KEY,
-      posthogHost: PRODUCTION_POSTHOG_HOST,
-      gaId: PRODUCTION_GA_ID,
-    };
-  }
+  const posthogHost = posthogKey
+    ? envHost || (isProdHost ? PRODUCTION_POSTHOG_HOST : "https://eu.i.posthog.com")
+    : "";
 
-  return { enabled: false, posthogKey: "", posthogHost: "", gaId: "" };
+  return {
+    enabled: true,
+    posthogKey,
+    posthogHost,
+    gaId,
+  };
 }
 
 export function storedAnalyticsConsent(storage) {
@@ -159,25 +205,31 @@ export function persistAnalyticsConsent(storage, value) {
   }
 }
 
-export function cleanChannelTag(raw) {
-  if (typeof raw !== "string") return null;
-  const value = raw.trim().replace(/\s+/g, " ");
-  if (!value || value.length > 120) return null;
-  if (value.includes("@") || SECRET_RE.test(value)) return null;
-  const normalized = value.normalize("NFKC");
-  let digits = 0;
-  for (let i = 0; i < normalized.length; i += 1) {
-    const code = normalized.charCodeAt(i);
-    if ((code >= 48 && code <= 57) || (code >= 0x0660 && code <= 0x0669) || (code >= 0x06f0 && code <= 0x06f9)) {
-      digits += 1;
-    }
-  }
-  if (digits >= 7) return null;
-  return value;
+export function redactCredentialText(text) {
+  if (typeof text !== "string" || !text) return text;
+  return text
+    .replace(SKYSAY_KEY_RE, (_m, prefix) => `${prefix || ""}${REDACTED}`)
+    .replace(ASSIGNED_SECRET_RE, (_m, name) => `${name}=${REDACTED}`)
+    .replace(AUTHORIZATION_RE, REDACTED);
+}
+
+function isUrlText(text) {
+  return ABSOLUTE_URL_RE.test(text) || RELATIVE_URL_RE.test(text);
 }
 
 export function pathOnlyUrl(raw, fallbackOrigin = "https://skysay.ai") {
   if (typeof raw !== "string" || !raw) return raw;
+  if (ABSOLUTE_URL_RE.test(raw)) {
+    try {
+      const parsed = new URL(raw);
+      return `${parsed.origin}${parsed.pathname}`;
+    } catch {
+      return raw.split(/[?#]/, 1)[0];
+    }
+  }
+  if (RELATIVE_URL_RE.test(raw)) {
+    return raw.split(/[?#]/, 1)[0];
+  }
   try {
     const parsed = new URL(raw, fallbackOrigin);
     if (parsed.protocol === "https:" || parsed.protocol === "http:") {
@@ -189,7 +241,78 @@ export function pathOnlyUrl(raw, fallbackOrigin = "https://skysay.ai") {
   return raw.split(/[?#]/, 1)[0];
 }
 
-export function cookielessUrlAndTags(href) {
+function redactText(text, stripUrls) {
+  if (typeof text !== "string" || !text) return text;
+  if (stripUrls && isUrlText(text)) return pathOnlyUrl(text);
+  const cleaned = stripUrls
+    ? text.replace(ATTR_URL_RE, (_m, name, quote, value) => `${name}${quote}${pathOnlyUrl(value)}${quote}`)
+    : text;
+  return redactCredentialText(cleaned);
+}
+
+export function redactCredentials(value, stripUrls, depth = 0) {
+  if (depth > 64) return REDACTED;
+  if (typeof value === "string") return redactText(value, stripUrls);
+  if (!value || typeof value !== "object") return value;
+  const proto = Object.getPrototypeOf(value);
+  if (!Array.isArray(value) && proto !== Object.prototype && proto !== null) return value;
+  if (Array.isArray(value)) {
+    let changed = false;
+    const out = value.map((item) => {
+      const next = redactCredentials(item, stripUrls, depth + 1);
+      if (next !== item) changed = true;
+      return next;
+    });
+    return changed ? out : value;
+  }
+  let changed = false;
+  const entries = Object.entries(value).map(([key, item]) => {
+    const nextKey = redactText(key, stripUrls);
+    const nextVal = redactCredentials(item, stripUrls, depth + 1);
+    if (nextKey !== key || nextVal !== item) changed = true;
+    return [nextKey, nextVal];
+  });
+  return changed ? Object.fromEntries(entries) : value;
+}
+
+function sanitizeReplayEvent(event) {
+  try {
+    const snapshots = event?.properties?.$snapshot_data;
+    if (!Array.isArray(snapshots)) return null;
+    const cleaned = [];
+    for (const snap of snapshots) {
+      if (snap && snap.cv) return null;
+      cleaned.push(redactCredentials(snap, true, 0));
+    }
+    return { ...event, properties: { ...event.properties, $snapshot_data: cleaned } };
+  } catch {
+    return null;
+  }
+}
+
+export function cleanChannelTag(raw) {
+  if (typeof raw !== "string") return null;
+  const label = raw.trim();
+  if (!label || label.length > 120) return null;
+  const candidates = [label];
+  try {
+    const decoded = decodeURIComponent(label);
+    if (decoded !== label) candidates.push(decoded);
+  } catch {
+    // keep raw only
+  }
+  for (const item of candidates) {
+    const normalized = item.normalize("NFKC");
+    if (!normalized || normalized.length > 120) return null;
+    if (CONTROL_OR_EMAIL_RE.test(normalized)) return null;
+    if (UNICODE_PHONE_RE.test(normalized)) return null;
+    if (redactCredentialText(normalized) !== normalized) return null;
+    if (URL_SYNTAX_RE.test(normalized)) return null;
+  }
+  return label;
+}
+
+export function cookielessUrlAndTags(href, safePathname = "/docs") {
   try {
     const parsed = new URL(href);
     const kept = new URLSearchParams();
@@ -203,13 +326,13 @@ export function cookielessUrlAndTags(href) {
     }
     const query = kept.toString();
     return {
-      url: `${parsed.origin}${parsed.pathname}${query ? `?${query}` : ""}`,
-      pathname: parsed.pathname,
+      url: `${parsed.origin}${safePathname}${query ? `?${query}` : ""}`,
+      pathname: safePathname,
       host: parsed.host,
       tags,
     };
   } catch {
-    return { url: "", pathname: "/", host: "", tags: {} };
+    return { url: safePathname, pathname: safePathname, host: "", tags: {} };
   }
 }
 
@@ -230,6 +353,25 @@ function parentDomains(hostname) {
   return domains;
 }
 
+function clearStorageByPredicate(win, predicate) {
+  for (const name of ["localStorage", "sessionStorage"]) {
+    try {
+      const storage = safeStorage(win, name);
+      if (!storage) continue;
+      const keys = [];
+      for (let i = 0; i < storage.length; i += 1) {
+        const key = storage.key(i);
+        if (key) keys.push(key);
+      }
+      for (const key of keys) {
+        if (predicate(key)) storage.removeItem(key);
+      }
+    } catch {
+      // ignore blocked storage
+    }
+  }
+}
+
 function clearCookiesByPredicate(doc, predicate) {
   try {
     if (!doc?.cookie) return;
@@ -247,32 +389,21 @@ function clearCookiesByPredicate(doc, predicate) {
   }
 }
 
+const isPostHogArtifact = (name) => POSTHOG_STORAGE_PREFIXES.some((prefix) => name.startsWith(prefix));
+const isGoogleArtifact = (name) => name === "_ga" || name.startsWith("_ga_");
+
 export function clearPostHogStorage(win = globalThis.window) {
-  for (const name of ["localStorage", "sessionStorage"]) {
-    try {
-      const storage = win?.[name];
-      if (!storage) continue;
-      const keys = [];
-      for (let i = 0; i < storage.length; i += 1) {
-        const key = storage.key(i);
-        if (key) keys.push(key);
-      }
-      for (const key of keys) {
-        if (POSTHOG_STORAGE_PREFIXES.some((prefix) => key.startsWith(prefix))) {
-          storage.removeItem(key);
-        }
-      }
-    } catch {
-      // ignore blocked storage
-    }
-  }
-  clearCookiesByPredicate(win?.document, (name) =>
-    POSTHOG_STORAGE_PREFIXES.some((prefix) => name.startsWith(prefix)),
-  );
+  clearStorageByPredicate(win, isPostHogArtifact);
+  clearCookiesByPredicate(win?.document, isPostHogArtifact);
+}
+
+export function clearGoogleAnalyticsStorage(win = globalThis.window) {
+  clearStorageByPredicate(win, isGoogleArtifact);
+  clearCookiesByPredicate(win?.document, isGoogleArtifact);
 }
 
 export function clearGoogleAnalyticsCookies(doc = globalThis.document) {
-  clearCookiesByPredicate(doc, (name) => name === "_ga" || name.startsWith("_ga_"));
+  clearCookiesByPredicate(doc, isGoogleArtifact);
 }
 
 export function isCrawler(nav) {
@@ -312,13 +443,21 @@ export function applyGoogleConsent(value, win = globalThis.window) {
 }
 
 // Stateful browser controller so the React component stays thin and every
-// transition (cookieless -> consented -> SPA route -> withdrawal) is unit-tested.
-export function createDocsAnalyticsController({ win = globalThis.window, config, sectionMap = DEFAULT_DOCS_SECTION_MAP } = {}) {
+// transition (cookieless -> consented -> SPA route -> withdrawal -> regrant) is
+// unit-tested.
+export function createDocsAnalyticsController({
+  win = globalThis.window,
+  config,
+  sectionMap = DEFAULT_DOCS_SECTION_MAP,
+} = {}) {
   const doc = win?.document;
   let mode = "idle";
   let posthogLoaded = false;
   let posthogLoading = false;
+  let replayStopped = false;
   let gaLoaded = false;
+  let gaScriptLoaded = false;
+  let gaScriptEl = null;
   let lastPosthogPath = "";
   let lastGaPath = "";
   let currentMeta = docsSurfaceMetadata(win?.location?.pathname || "/docs", sectionMap);
@@ -326,11 +465,43 @@ export function createDocsAnalyticsController({ win = globalThis.window, config,
   const isEnabled = Boolean(config?.enabled && win && doc && !isCrawler(win.navigator));
 
   function hasConsent() {
-    return storedAnalyticsConsent(win?.localStorage) === ANALYTICS_GRANTED;
+    return storedAnalyticsConsent(safeStorage(win, "localStorage")) === ANALYTICS_GRANTED;
+  }
+
+  function setGaDisabled(disabled) {
+    if (!config?.gaId) return;
+    try {
+      win[`ga-disable-${config.gaId}`] = Boolean(disabled);
+    } catch {
+      // ignore
+    }
+  }
+
+  function cancelPendingGaCommands() {
+    if (!Array.isArray(win?.dataLayer)) return;
+    const kept = [];
+    for (const entry of win.dataLayer) {
+      const cmd = entry?.[0];
+      if (cmd === "config" || cmd === "event") continue;
+      if (cmd === "consent" && entry[1] === "update" && entry[2]?.analytics_storage === "granted") {
+        continue;
+      }
+      kept.push(entry);
+    }
+    win.dataLayer.length = 0;
+    win.dataLayer.push(...kept);
+  }
+
+  function gaSurfaceParams(meta) {
+    return {
+      content_group: meta.site_surface,
+      site_surface: meta.site_surface,
+      ...(meta.docs_section ? { docs_section: meta.docs_section } : {}),
+    };
   }
 
   function buildCookielessPayload(eventName, extraProps = {}) {
-    const info = cookielessUrlAndTags(win.location.href);
+    const info = cookielessUrlAndTags(win.location.href, currentMeta.pathname);
     const properties = {
       token: config.posthogKey,
       distinct_id: POSTHOG_COOKIELESS_DISTINCT_ID,
@@ -353,25 +524,21 @@ export function createDocsAnalyticsController({ win = globalThis.window, config,
     };
   }
 
-  function sendCookieless(eventName, extraProps = {}, useBeacon = false) {
-    if (!isEnabled || !config.posthogKey || !config.posthogHost) return;
+  // Always uses credential-free keepalive fetch (never sendBeacon, whose
+  // credentials mode includes parent-domain cookies).
+  function sendCookieless(eventName, extraProps = {}) {
+    if (!isEnabled || !config.posthogKey || !config.posthogHost || typeof win.fetch !== "function") return;
     const endpoint = `${config.posthogHost}/e/`;
     const body = JSON.stringify(buildCookielessPayload(eventName, extraProps));
     try {
-      if (useBeacon && typeof win.navigator?.sendBeacon === "function") {
-        const payload = typeof Blob === "function" ? new Blob([body], { type: "text/plain" }) : body;
-        if (win.navigator.sendBeacon(endpoint, payload)) return;
-      }
-      if (typeof win.fetch === "function") {
-        const req = win.fetch(endpoint, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body,
-          keepalive: true,
-          credentials: "omit",
-        });
-        if (req && typeof req.catch === "function") req.catch(() => {});
-      }
+      const req = win.fetch(endpoint, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body,
+        keepalive: true,
+        credentials: "omit",
+      });
+      if (req && typeof req.catch === "function") req.catch(() => {});
     } catch {
       // Analytics must never interrupt docs navigation.
     }
@@ -382,13 +549,14 @@ export function createDocsAnalyticsController({ win = globalThis.window, config,
     if (lastGaPath === meta.pathname) return;
     const gtag = ensureGtag(win);
     lastGaPath = meta.pathname;
+    const surfaceParams = gaSurfaceParams(meta);
     try {
-      gtag("set", { content_group: meta.site_surface });
+      gtag("set", surfaceParams);
       gtag("event", "page_view", {
         send_to: config.gaId,
-        page_location: pathOnlyUrl(win.location.href, win.location.origin),
+        page_location: `${win.location.origin}${meta.pathname}`,
         page_path: meta.pathname,
-        content_group: meta.site_surface,
+        ...surfaceParams,
       });
     } catch {
       // ignore
@@ -397,9 +565,12 @@ export function createDocsAnalyticsController({ win = globalThis.window, config,
 
   function ensureConsentedGa() {
     if (!isEnabled || !config.gaId) return;
+    setGaDisabled(false);
     const gtag = ensureGtag(win);
+    const surfaceParams = gaSurfaceParams(currentMeta);
     if (!gaLoaded) {
       gaLoaded = true;
+      gaScriptLoaded = false;
       gtag("consent", "default", {
         ad_storage: "denied",
         analytics_storage: "denied",
@@ -410,19 +581,28 @@ export function createDocsAnalyticsController({ win = globalThis.window, config,
         security_storage: "granted",
       });
       applyGoogleConsent(ANALYTICS_GRANTED, win);
-      gtag("set", { content_group: currentMeta.site_surface });
+      gtag("set", surfaceParams);
       gtag("js", new Date());
       gtag("config", config.gaId, {
-        content_group: currentMeta.site_surface,
+        ...surfaceParams,
         send_page_view: false,
       });
       const script = doc.createElement("script");
       script.async = true;
       script.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(config.gaId)}`;
+      script.onload = () => {
+        gaScriptLoaded = true;
+        if (!hasConsent()) {
+          setGaDisabled(true);
+          applyGoogleConsent(ANALYTICS_DENIED, win);
+          clearGoogleAnalyticsStorage(win);
+        }
+      };
+      gaScriptEl = script;
       (doc.head || doc.documentElement || doc.body).appendChild(script);
     } else {
       applyGoogleConsent(ANALYTICS_GRANTED, win);
-      gtag("set", { content_group: currentMeta.site_surface });
+      gtag("set", surfaceParams);
     }
     sendGaPageView(currentMeta);
   }
@@ -434,7 +614,7 @@ export function createDocsAnalyticsController({ win = globalThis.window, config,
     const props = {
       site_surface: meta.site_surface,
       ...(meta.docs_section ? { docs_section: meta.docs_section } : {}),
-      $current_url: pathOnlyUrl(win.location.href, win.location.origin),
+      $current_url: `${win.location.origin}${meta.pathname}`,
       $pathname: meta.pathname,
     };
     try {
@@ -459,35 +639,54 @@ export function createDocsAnalyticsController({ win = globalThis.window, config,
         api_host: config.posthogHost,
         ui_host: "https://eu.posthog.com",
         persistence: "localStorage+cookie",
+        cookieless_mode: "on_reject",
+        opt_out_capturing_by_default: true,
         person_profiles: "identified_only",
         capture_pageview: false,
         capture_pageleave: true,
         autocapture: true,
+        disable_session_recording: false,
+        enable_recording_console_log: false,
+        capture_performance: { network_timing: false, web_vitals_attribution: false },
         session_recording: {
-          maskAllInputs: false,
+          maskAllInputs: true,
           maskInputOptions: { password: true },
+          blockClass: "ph-no-capture",
+          blockSelector: SESSION_REPLAY_BLOCK_SELECTOR,
+          recordHeaders: false,
+          recordBody: false,
+          recordCrossOriginIframes: false,
+          captureCanvas: { recordCanvas: false },
+          maskCapturedNetworkRequestFn: (request) =>
+            typeof request?.name === "string" ? { ...request, name: pathOnlyUrl(request.name) } : request,
         },
         before_send: (event) => {
           if (!event || !hasConsent()) return null;
-          if (event.event === "$snapshot") return event;
-          if (!event.properties) return event;
+          if (event.event === "$snapshot") return sanitizeReplayEvent(event);
+          const redacted = redactCredentials(event, true, 0);
+          if (!redacted?.properties || typeof redacted.properties !== "object") return redacted;
           const props = {
-            ...event.properties,
+            ...redacted.properties,
             site_surface: currentMeta.site_surface,
             ...(currentMeta.docs_section ? { docs_section: currentMeta.docs_section } : {}),
+            $current_url: `${win.location.origin}${currentMeta.pathname}`,
+            $pathname: currentMeta.pathname,
           };
-          if (typeof props.$current_url === "string") {
-            props.$current_url = pathOnlyUrl(props.$current_url, win.location.origin);
-          }
-          if (typeof props.$referrer === "string") {
-            props.$referrer = pathOnlyUrl(props.$referrer, win.location.origin);
-          }
-          return { ...event, properties: props };
+          return { ...redacted, properties: props };
         },
       });
-    } else if (typeof win.posthog.opt_in_capturing === "function") {
+    }
+    if (typeof win.posthog.opt_in_capturing === "function") {
       try {
         win.posthog.opt_in_capturing({ captureEventName: null });
+      } catch {
+        // ignore
+      }
+    }
+    if (replayStopped && typeof win.posthog.startSessionRecording === "function") {
+      try {
+        win.posthog.startSessionRecording();
+        replayStopped = false;
       } catch {
         // ignore
       }
@@ -541,11 +740,27 @@ export function createDocsAnalyticsController({ win = globalThis.window, config,
     const wasConsented = mode === "consented" || withdrawn;
     mode = "cookieless";
     lastGaPath = "";
+    setGaDisabled(true);
     if (wasConsented) {
+      if (!gaScriptLoaded) {
+        if (gaScriptEl && typeof gaScriptEl.remove === "function") {
+          try {
+            gaScriptEl.remove();
+          } catch {
+            // ignore
+          }
+        }
+        gaScriptEl = null;
+        gaLoaded = false;
+        cancelPendingGaCommands();
+      }
       applyGoogleConsent(ANALYTICS_DENIED, win);
       if (win.posthog) {
         try {
-          if (typeof win.posthog.stopSessionRecording === "function") win.posthog.stopSessionRecording();
+          if (typeof win.posthog.stopSessionRecording === "function") {
+            win.posthog.stopSessionRecording();
+            replayStopped = true;
+          }
         } catch {
           // ignore
         }
@@ -556,10 +771,11 @@ export function createDocsAnalyticsController({ win = globalThis.window, config,
         }
       }
       clearPostHogStorage(win);
-      clearGoogleAnalyticsCookies(doc);
+      clearGoogleAnalyticsStorage(win);
       return;
     }
     clearPostHogStorage(win);
+    clearGoogleAnalyticsStorage(win);
     trackCookielessPage(currentMeta);
   }
 
@@ -576,7 +792,7 @@ export function createDocsAnalyticsController({ win = globalThis.window, config,
 
   function handlePageHide() {
     if (!isEnabled || mode !== "cookieless") return;
-    sendCookieless("$pageleave", {}, true);
+    sendCookieless("$pageleave");
   }
 
   return {

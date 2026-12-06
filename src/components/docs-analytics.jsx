@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
 
 import {
@@ -12,13 +12,41 @@ import {
   createDocsAnalyticsController,
   persistAnalyticsConsent,
   resolveAnalyticsConfig,
+  safeStorage,
   storedAnalyticsConsent,
 } from "@/lib/site-analytics";
 
+function subscribeConsentStore(callback) {
+  const onStorage = (event) => {
+    if (event.key && event.key !== ANALYTICS_CONSENT_STORAGE_KEY) return;
+    callback();
+  };
+  window.addEventListener("storage", onStorage);
+  window.addEventListener(ANALYTICS_CONSENT_EVENT, callback);
+  return () => {
+    window.removeEventListener("storage", onStorage);
+    window.removeEventListener(ANALYTICS_CONSENT_EVENT, callback);
+  };
+}
+
+function getClientBannerSnapshot() {
+  const config = resolveAnalyticsConfig(window.location.hostname);
+  if (!config.enabled) return "hidden";
+  const stored = storedAnalyticsConsent(safeStorage(window, "localStorage"));
+  return stored === null ? "prompt" : "decided";
+}
+
+function getServerBannerSnapshot() {
+  return "hidden";
+}
+
 export function DocsAnalytics() {
   const pathname = usePathname();
-  const [enabled, setEnabled] = useState(false);
-  const [consent, setConsent] = useState(undefined);
+  const bannerState = useSyncExternalStore(
+    subscribeConsentStore,
+    getClientBannerSnapshot,
+    getServerBannerSnapshot,
+  );
   const [settingsOpen, setSettingsOpen] = useState(false);
   const controllerRef = useRef(null);
 
@@ -29,12 +57,10 @@ export function DocsAnalytics() {
     const controller = createDocsAnalyticsController({ win: window, config });
     if (!controller.isEnabled) return;
     controllerRef.current = controller;
-    setEnabled(true);
 
     const sync = (storageEvent) => {
       if (storageEvent?.key && storageEvent.key !== ANALYTICS_CONSENT_STORAGE_KEY) return;
-      const stored = storedAnalyticsConsent(window.localStorage);
-      setConsent(stored);
+      const stored = storedAnalyticsConsent(safeStorage(window, "localStorage"));
       controller.syncConsent(stored, { withdrawn: Boolean(storageEvent && stored !== ANALYTICS_GRANTED) });
     };
 
@@ -57,14 +83,13 @@ export function DocsAnalytics() {
   }, [pathname]);
 
   const choose = (value) => {
-    persistAnalyticsConsent(window.localStorage, value);
+    persistAnalyticsConsent(safeStorage(window, "localStorage"), value);
     controllerRef.current?.syncConsent(value, { withdrawn: value !== ANALYTICS_GRANTED });
-    setConsent(value);
     setSettingsOpen(false);
     window.dispatchEvent(new CustomEvent(ANALYTICS_CONSENT_EVENT, { detail: value }));
   };
 
-  if (!enabled || (consent !== null && !settingsOpen)) {
+  if (bannerState === "hidden" || (bannerState === "decided" && !settingsOpen)) {
     return null;
   }
 

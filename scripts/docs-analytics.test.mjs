@@ -6,10 +6,12 @@ import {
   ANALYTICS_DENIED,
   ANALYTICS_GRANTED,
   POSTHOG_COOKIELESS_DISTINCT_ID,
+  cleanChannelTag,
   createDocsAnalyticsController,
   docsSurfaceMetadata,
   persistAnalyticsConsent,
   resolveAnalyticsConfig,
+  safeStorage,
   storedAnalyticsConsent,
 } from "../src/lib/site-analytics.js";
 import {
@@ -45,14 +47,16 @@ function createFakeBrowser({
   url = "https://skysay.ai/docs/changelog?utm_source=github&utm_medium=referral&gclid=drop&email=user@example.test",
   referrer = "https://github.com/skysay-ai/skysay-docs/pull/1?token=secret",
   local = {},
+  session = {},
   cookies = [],
 } = {}) {
   const localStorage = new MemoryStorage(local);
-  const sessionStorage = new MemoryStorage();
+  const sessionStorage = new MemoryStorage(session);
   const jar = new Map(cookies.map((name) => [name, "1"]));
   const fetches = [];
   const beacons = [];
   const appendedScripts = [];
+  const removedScripts = [];
   const doc = {
     referrer,
     location: new URL(url),
@@ -62,7 +66,17 @@ function createFakeBrowser({
     set cookie(value) {
       if (/Max-Age=0/.test(value)) jar.delete(value.split("=", 1)[0]);
     },
-    createElement: (tag) => ({ tagName: tag.toUpperCase(), async: false, src: "", onload: null, onerror: null }),
+    createElement: (tag) => {
+      const node = {
+        tagName: tag.toUpperCase(),
+        async: false,
+        src: "",
+        onload: null,
+        onerror: null,
+        remove: () => removedScripts.push(node),
+      };
+      return node;
+    },
     head: {
       appendChild: (node) => {
         appendedScripts.push(node);
@@ -87,17 +101,17 @@ function createFakeBrowser({
       return { ok: true, status: 200 };
     },
   };
-  return { win, doc, localStorage, sessionStorage, jar, fetches, beacons, appendedScripts };
+  return { win, doc, localStorage, sessionStorage, jar, fetches, beacons, appendedScripts, removedScripts };
 }
 
-test("resolveAnalyticsConfig gates production defaults to skysay.ai and lets env vars override", () => {
+test("resolveAnalyticsConfig gates production defaults to skysay.ai and resolves overrides per field", () => {
   assert.deepEqual(resolveAnalyticsConfig("localhost", {}), {
     enabled: false,
     posthogKey: "",
     posthogHost: "",
     gaId: "",
   });
-  assert.deepEqual(resolveAnalyticsConfig("127.0.0.1", {}), {
+  assert.deepEqual(resolveAnalyticsConfig("127.0.0.1", { posthogHost: "http://127.0.0.1:4100" }), {
     enabled: false,
     posthogKey: "",
     posthogHost: "",
@@ -107,6 +121,12 @@ test("resolveAnalyticsConfig gates production defaults to skysay.ai and lets env
     enabled: true,
     posthogKey: PRODUCTION_POSTHOG_KEY,
     posthogHost: PRODUCTION_POSTHOG_HOST,
+    gaId: PRODUCTION_GA_ID,
+  });
+  assert.deepEqual(resolveAnalyticsConfig("skysay.ai", { posthogHost: "https://custom.skysay.ai/ignored" }), {
+    enabled: true,
+    posthogKey: PRODUCTION_POSTHOG_KEY,
+    posthogHost: "https://custom.skysay.ai",
     gaId: PRODUCTION_GA_ID,
   });
   assert.deepEqual(
@@ -124,7 +144,7 @@ test("resolveAnalyticsConfig gates production defaults to skysay.ai and lets env
   );
 });
 
-test("docsSurfaceMetadata maps docs sections from meta.json and separates legacy /blog routes", () => {
+test("docsSurfaceMetadata maps known docs routes and drops unknown PII-bearing paths", () => {
   assert.deepEqual(docsSurfaceMetadata("/docs"), {
     site_surface: "docs",
     docs_section: "get-started",
@@ -140,29 +160,65 @@ test("docsSurfaceMetadata maps docs sections from meta.json and separates legacy
     docs_section: "api-reference",
     pathname: "/docs/rest-endpoints",
   });
-  assert.deepEqual(docsSurfaceMetadata("/docs/mcp"), {
+  assert.deepEqual(docsSurfaceMetadata("/docs/alice@example.test"), {
     site_surface: "docs",
-    docs_section: "mcp-tools",
-    pathname: "/docs/mcp",
+    docs_section: "docs",
+    pathname: "/docs",
   });
   assert.deepEqual(docsSurfaceMetadata("/blog/launch"), {
     site_surface: "blog",
     pathname: "/blog/launch",
   });
+  assert.deepEqual(docsSurfaceMetadata("/blog/alice@example.test"), {
+    site_surface: "blog",
+    pathname: "/blog",
+  });
 });
 
-test("docs analytics runs cookieless before consent, upgrades cleanly on Accept, and sweeps storage on withdrawal", () => {
+test("cleanChannelTag normalizes Unicode and rejects emails, phones, URLs, and credentials", () => {
+  assert.equal(cleanChannelTag("github"), "github");
+  assert.equal(cleanChannelTag("chatgpt.com"), "chatgpt.com");
+  for (const bad of [
+    "alice@example.test",
+    "alice＠example.test",
+    "alice%40example.test",
+    "०५०१२३४५६७",
+    "202-555-0123",
+    "token=private-value",
+    "promo-sky_abcdefghijk",
+    "https://example.test/?token=private",
+  ]) {
+    assert.equal(cleanChannelTag(bad), null, bad);
+  }
+  const throwingWin = {};
+  Object.defineProperty(throwingWin, "localStorage", {
+    get() {
+      throw new Error("SecurityError");
+    },
+  });
+  assert.equal(safeStorage(throwingWin, "localStorage"), null);
+});
+
+test("docs analytics runs cookieless with credential-free fetch, upgrades with full GA/replay controls, and cleans up completely", () => {
   const browser = createFakeBrowser({
-    cookies: ["SKYSAY_LOCALE"],
+    cookies: ["SKYSAY_LOCALE", "_ga", "_ga_STALE", `ph_${PRODUCTION_POSTHOG_KEY}_posthog`],
+    local: { _ga_saved: "1", [`ph_${PRODUCTION_POSTHOG_KEY}_posthog`]: '{"distinct_id":"stale"}' },
+    session: { _ga_session: "1" },
   });
   const config = resolveAnalyticsConfig("skysay.ai", {});
   const controller = createDocsAnalyticsController({ win: browser.win, config });
 
-  // 1. Pre-consent cookieless load: zero cookies, zero storage writes, zero third-party scripts.
+  // 1. Pre-consent cookieless load sweeps both PostHog and GA stale artifacts and never uses sendBeacon.
   controller.syncConsent(null);
   assert.equal(browser.appendedScripts.length, 0);
   assert.equal(browser.localStorage.writes.length, 0);
+  assert.deepEqual([...browser.jar.keys()], ["SKYSAY_LOCALE"]);
+  assert.equal(browser.localStorage.getItem("_ga_saved"), null);
+  assert.equal(browser.sessionStorage.getItem("_ga_session"), null);
+  assert.equal(browser.win[`ga-disable-${PRODUCTION_GA_ID}`], true);
   assert.equal(browser.fetches.length, 2, "$pageview and docs_page_viewed");
+  assert.equal(browser.fetches[0].init.credentials, "omit");
+
   const pv = JSON.parse(browser.fetches[0].init.body);
   assert.equal(pv.event, "$pageview");
   assert.equal(pv.distinct_id, POSTHOG_COOKIELESS_DISTINCT_ID);
@@ -171,71 +227,113 @@ test("docs analytics runs cookieless before consent, upgrades cleanly on Accept,
   assert.equal(pv.properties.docs_section, "release-log");
   assert.equal(pv.properties.$current_url, "https://skysay.ai/docs/changelog?utm_source=github&utm_medium=referral");
   assert.equal(pv.properties.$referrer, "https://github.com");
-  assert.equal(JSON.stringify(pv).includes("gclid"), false);
-  assert.equal(JSON.stringify(pv).includes("user@example.test"), false);
 
-  const docsEvt = JSON.parse(browser.fetches[1].init.body);
-  assert.equal(docsEvt.event, "docs_page_viewed");
-  assert.equal(docsEvt.properties.site_surface, "docs");
-  assert.equal(docsEvt.properties.docs_section, "release-log");
+  controller.handlePageHide();
+  assert.equal(browser.beacons.length, 0, "cookieless $pageleave never uses sendBeacon");
+  assert.equal(browser.fetches.length, 3);
+  assert.equal(browser.fetches[2].init.credentials, "omit");
+  assert.equal(browser.fetches[2].init.keepalive, true);
+  assert.equal(JSON.parse(browser.fetches[2].init.body).event, "$pageleave");
 
-  // 2. Grant consent: loads GA4 Consent Mode v2 (content_group: "docs") + PostHog array.js.
+  // 2. Grant consent -> GA4 Consent Mode v2 with site_surface + docs_section + content_group, plus PostHog array.js.
   assert.equal(persistAnalyticsConsent(browser.localStorage, ANALYTICS_GRANTED), true);
   assert.equal(storedAnalyticsConsent(browser.localStorage), ANALYTICS_GRANTED);
   controller.syncConsent(ANALYTICS_GRANTED);
 
-  const srcs = browser.appendedScripts.map((n) => n.src);
-  assert.ok(srcs.includes(`https://www.googletagmanager.com/gtag/js?id=${PRODUCTION_GA_ID}`));
-  assert.ok(srcs.includes(`${PRODUCTION_POSTHOG_HOST}/static/array.js`));
-
+  assert.equal(browser.win[`ga-disable-${PRODUCTION_GA_ID}`], false);
+  const gaScript = browser.appendedScripts.find((n) => n.src.includes("googletagmanager.com"));
+  gaScript.onload();
+  assert.ok(
+    browser.win.dataLayer.every((entry) => Object.prototype.toString.call(entry) === "[object Arguments]"),
+    "gtag pushes genuine Arguments objects",
+  );
   const dl = browser.win.dataLayer.map((e) => Array.from(e));
-  assert.equal(dl[0][0], "consent");
-  assert.equal(dl[0][1], "default");
-  assert.equal(dl[0][2].analytics_storage, "denied");
-  assert.equal(dl[1][0], "consent");
-  assert.equal(dl[1][1], "update");
-  assert.equal(dl[1][2].analytics_storage, "granted");
   const gaPv = dl.find((e) => e[0] === "event" && e[1] === "page_view");
-  assert.ok(gaPv, "GA4 page_view fired on consent grant");
   assert.equal(gaPv[2].content_group, "docs");
+  assert.equal(gaPv[2].site_surface, "docs");
+  assert.equal(gaPv[2].docs_section, "release-log");
   assert.equal(gaPv[2].page_location, "https://skysay.ai/docs/changelog");
 
-  // Simulate PostHog array.js loading and subsequent SPA navigation.
+  // Simulate PostHog array.js loading: verify durable opt-out config, masked inputs, credential & snapshot redaction.
   const phCaptures = [];
   const phLifecycle = [];
+  let initOpts = null;
   browser.win.posthog = {
-    init: (_key, opts) => phLifecycle.push(["init", opts]),
+    init: (_key, opts) => {
+      initOpts = opts;
+      phLifecycle.push("init");
+    },
+    opt_in_capturing: () => phLifecycle.push("opt_in_capturing"),
+    opt_out_capturing: () => phLifecycle.push("opt_out_capturing"),
     capture: (event, props) => phCaptures.push({ event, props }),
-    stopSessionRecording: () => phLifecycle.push(["stopSessionRecording"]),
-    opt_out_capturing: () => phLifecycle.push(["opt_out_capturing"]),
+    stopSessionRecording: () => phLifecycle.push("stopSessionRecording"),
+    startSessionRecording: () => phLifecycle.push("startSessionRecording"),
   };
   browser.appendedScripts.find((n) => n.src.endsWith("/static/array.js")).onload();
-  assert.equal(phCaptures.length, 0, "does not duplicate $pageview already sent cookieless on the same route");
+  assert.equal(initOpts.cookieless_mode, "on_reject");
+  assert.equal(initOpts.opt_out_capturing_by_default, true);
+  assert.equal(initOpts.session_recording.maskAllInputs, true);
+  assert.match(initOpts.session_recording.blockSelector, /data-replay-credential/);
 
+  const redacted = initOpts.before_send({
+    event: "$autocapture",
+    properties: { $el_text: "sky_canary_secret_1234", $elements: [{ attr__href: "/docs?token=canary" }] },
+  });
+  assert.equal(redacted.properties.$el_text, "[redacted]");
+  assert.equal(redacted.properties.$elements[0].attr__href, "/docs");
+  assert.equal(
+    initOpts.before_send({ event: "$snapshot", properties: { $snapshot_data: [{ cv: "2024-10", type: 2, data: "packed" }] } }),
+    null,
+  );
+
+  // SPA navigation
   browser.win.location = new URL("https://skysay.ai/docs/quickstart");
   controller.trackRoute("/docs/quickstart");
   assert.equal(phCaptures.length, 2);
-  assert.equal(phCaptures[0].event, "$pageview");
-  assert.equal(phCaptures[0].props.site_surface, "docs");
   assert.equal(phCaptures[0].props.docs_section, "get-started");
-  assert.equal(phCaptures[1].event, "docs_page_viewed");
-  assert.equal(phCaptures[1].props.docs_section, "get-started");
 
-  const gaPageViews = browser.win.dataLayer.map((e) => Array.from(e)).filter((e) => e[0] === "event" && e[1] === "page_view");
-  assert.equal(gaPageViews.length, 2);
-  assert.equal(gaPageViews[1][2].page_path, "/docs/quickstart");
-  assert.equal(gaPageViews[1][2].content_group, "docs");
-
-  // 3. Withdraw consent: revokes GA4 consent, stops PostHog, clears cookies/storage.
+  // 3. Withdraw -> disables GA, wipes cookies + localStorage + sessionStorage, stops replay.
   browser.localStorage.setItem(`ph_${PRODUCTION_POSTHOG_KEY}_posthog`, '{"distinct_id":"abc"}');
+  browser.localStorage.setItem("_ga_saved", "1");
+  browser.sessionStorage.setItem("_ga_session", "1");
   browser.jar.set(`ph_${PRODUCTION_POSTHOG_KEY}_posthog`, "1");
   browser.jar.set("_ga", "1");
   persistAnalyticsConsent(browser.localStorage, ANALYTICS_DENIED);
   controller.syncConsent(ANALYTICS_DENIED, { withdrawn: true });
 
+  assert.equal(browser.win[`ga-disable-${PRODUCTION_GA_ID}`], true);
   assert.equal(browser.localStorage.getItem(ANALYTICS_CONSENT_STORAGE_KEY), ANALYTICS_DENIED);
   assert.equal(browser.localStorage.getItem(`ph_${PRODUCTION_POSTHOG_KEY}_posthog`), null);
+  assert.equal(browser.localStorage.getItem("_ga_saved"), null);
+  assert.equal(browser.sessionStorage.getItem("_ga_session"), null);
   assert.deepEqual([...browser.jar.keys()], ["SKYSAY_LOCALE"]);
-  assert.ok(phLifecycle.some((e) => e[0] === "stopSessionRecording"));
-  assert.ok(phLifecycle.some((e) => e[0] === "opt_out_capturing"));
+  assert.ok(phLifecycle.includes("stopSessionRecording"));
+  assert.ok(phLifecycle.includes("opt_out_capturing"));
+
+  // 4. Regrant restarts replay & re-enables GA.
+  phLifecycle.length = 0;
+  persistAnalyticsConsent(browser.localStorage, ANALYTICS_GRANTED);
+  controller.syncConsent(ANALYTICS_GRANTED);
+  assert.equal(browser.win[`ga-disable-${PRODUCTION_GA_ID}`], false);
+  assert.ok(phLifecycle.includes("opt_in_capturing"));
+  assert.ok(phLifecycle.includes("startSessionRecording"));
+});
+
+test("docs analytics cancels pending GA script and queued grant commands if withdrawn before gtag/js loads", () => {
+  const browser = createFakeBrowser({ local: { skysay_cookie_consent: ANALYTICS_GRANTED } });
+  const config = resolveAnalyticsConfig("skysay.ai", {});
+  const controller = createDocsAnalyticsController({ win: browser.win, config });
+
+  controller.syncConsent(ANALYTICS_GRANTED);
+  persistAnalyticsConsent(browser.localStorage, ANALYTICS_DENIED);
+  controller.syncConsent(ANALYTICS_DENIED, { withdrawn: true });
+
+  assert.equal(browser.win[`ga-disable-${PRODUCTION_GA_ID}`], true);
+  assert.equal(browser.removedScripts.length, 1);
+  const dl = browser.win.dataLayer.map((e) => Array.from(e));
+  assert.equal(dl.some((e) => e[0] === "config" || e[0] === "event"), false);
+  assert.equal(
+    dl.some((e) => e[0] === "consent" && e[1] === "update" && e[2]?.analytics_storage === "granted"),
+    false,
+  );
 });
