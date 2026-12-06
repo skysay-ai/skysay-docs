@@ -334,6 +334,8 @@ test("docs analytics runs cookieless with credential-free fetch, upgrades with f
   phScript.onload();
   assert.equal(initOpts.opt_out_capturing_by_default, true);
   assert.equal(initOpts.opt_out_persistence_by_default, true);
+  assert.equal(initOpts.save_campaign_params, false);
+  assert.equal(initOpts.save_referrer, false);
   assert.equal(initOpts.disable_beacon, true);
   assert.equal(initOpts.__preview_disable_beacon, true);
   assert.equal(initOpts.fetch_options.referrerPolicy, "no-referrer");
@@ -370,11 +372,24 @@ test("docs analytics runs cookieless with credential-free fetch, upgrades with f
     properties: {
       $el_text: "sky_canary_secret_1234",
       $elements: [{ attr__href: "/docs/sky_path_secret_1234?token=canary" }],
+      utm_source: "Ab9kLm2pQr7sTu4vWx8yZ0",
+      $session_entry_utm_source: "deadbeef1234567890abcdef",
+      utm_medium: "referral",
+      gclid: "Cj0KCQiA-raw-click-id",
+      $session_entry_gclid: "Cj0KCQiA-raw-click-id",
+      $set_once: { $initial_utm_source: "Ab9kLm2pQr7sTu4vWx8yZ0", $initial_utm_medium: "referral" },
     },
   });
   assert.equal(redacted.properties.$el_text, "[redacted]");
   assert.equal(redacted.properties.$elements[0].attr__href, "/docs/[redacted]");
   assert.equal(redacted.properties.$referrer, "https://github.com");
+  assert.equal(redacted.properties.utm_source, undefined, "opaque credential in SDK utm_source stripped");
+  assert.equal(redacted.properties.$session_entry_utm_source, undefined, "opaque credential in $session_entry_utm_source stripped");
+  assert.equal(redacted.properties.utm_medium, "referral", "valid utm_medium preserved");
+  assert.equal(redacted.properties.gclid, undefined, "raw click ID stripped");
+  assert.equal(redacted.properties.$session_entry_gclid, undefined);
+  assert.equal(redacted.properties.$set_once.$initial_utm_source, undefined);
+  assert.equal(redacted.properties.$set_once.$initial_utm_medium, "referral");
   const syntheticJsonVal = ["opaque", "json", "fixture", "999"].join("-");
   const syntheticFieldVal = ["opaque", "field", "fixture", "888"].join("-");
   const scrubbedSnap = initOpts.before_send({
@@ -553,6 +568,39 @@ test("docs analytics blocks stale retries across withdraw -> regrant -> failure 
   assert.equal(cleanChannelTag("deadbeef1234567890abcdef"), null);
   assert.equal(cleanChannelTag("550e8400-e29b-41d4-a716-446655440000"), null);
   assert.equal(cleanChannelTag("email_newsletter_2026"), "email_newsletter_2026");
+
+  // 4. Remounting a new controller against an already-initialized PostHog singleton (where init() is a no-op) keeps capturing events.
+  const remountBrowser = createFakeBrowser({ local: { [ANALYTICS_CONSENT_STORAGE_KEY]: ANALYTICS_GRANTED } });
+  let registeredBeforeSend = null;
+  let initCalls = 0;
+  const remountCaptured = [];
+  remountBrowser.win.posthog = {
+    init: (_k, opts) => {
+      initCalls += 1;
+      if (initCalls === 1) registeredBeforeSend = opts.before_send;
+    },
+    opt_in_capturing: () => {},
+    capture: (event, props) => {
+      const out = registeredBeforeSend?.({ event, properties: props });
+      if (out) remountCaptured.push(out);
+    },
+  };
+  const c1 = createDocsAnalyticsController({ win: remountBrowser.win, config });
+  c1.syncConsent(ANALYTICS_GRANTED);
+  assert.equal(initCalls, 1);
+  assert.equal(remountCaptured.filter((e) => e.event === "$pageview").length, 1);
+
+  c1.dispose();
+  assert.equal(registeredBeforeSend({ event: "$pageview", properties: {} }), null, "disposed controller suppresses events");
+
+  const c2 = createDocsAnalyticsController({ win: remountBrowser.win, config });
+  c2.syncConsent(ANALYTICS_GRANTED);
+  remountBrowser.win.location = new URL("https://skysay.ai/docs/quickstart");
+  c2.trackRoute("/docs/quickstart");
+  assert.ok(
+    remountCaptured.some((e) => e.event === "$pageview" && e.properties.$pathname === "/docs/quickstart"),
+    "remounted controller captures events through the existing PostHog singleton's before_send",
+  );
 });
 
 test("docs analytics cancels pending GA script and queued grant commands if withdrawn before gtag/js loads", () => {

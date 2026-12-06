@@ -43,6 +43,11 @@ const SENSITIVE_OBJECT_KEY_RE =
   /(?:api[_-]?key|apikey|authorization|bearer|client_secret|credential|one_time|otp|password|passwd|private_key|refresh_token|secret|session_key|session_token|signature|token)/i;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const AUTHORIZATION_RE = /\b(?:bearer|basic)\s+[A-Za-z0-9._~+/=-]{4,}/gi;
+const CHANNEL_ATTR_KEY_RE = /^(?:\$(?:initial|session_entry)_)?(?:utm_source|utm_medium)$/i;
+const DROP_CAMPAIGN_KEY_RE =
+  /^(?:\$(?:initial|session_entry)_)?(?:utm_(?:campaign|content|term)|gad_source|mc_cid|gclid|gclsrc|dclid|gbraid|wbraid|fbclid|msclkid|twclid|li_fat_id|igshid|ttclid|rdt_cid|epik|qclid|sccid|oppref|bfcid|irclid|_kx)$/i;
+const ENTRY_URL_KEY_RE = /^\$(?:initial|session_entry)_url$/i;
+const ENTRY_REFERRER_KEY_RE = /^\$(?:initial|session_entry)_referrer$/i;
 const ABSOLUTE_URL_RE = /^https?:\/\/\S*$/i;
 const RELATIVE_URL_RE = /^\/\S*$/;
 const ATTR_URL_RE = /((?:attr__)?(?:href|src|action|formaction)=)(["'])(.*?)\2/gi;
@@ -367,6 +372,29 @@ export function cleanChannelTag(raw) {
   return label;
 }
 
+function scrubSdkAttribution(record) {
+  if (!record || typeof record !== "object" || Array.isArray(record)) return record;
+  const out = { ...record };
+  for (const [key, val] of Object.entries(out)) {
+    if (CHANNEL_ATTR_KEY_RE.test(key)) {
+      const cleaned = typeof val === "string" ? cleanChannelTag(val) : null;
+      if (cleaned) out[key] = cleaned;
+      else delete out[key];
+    } else if (DROP_CAMPAIGN_KEY_RE.test(key)) {
+      delete out[key];
+    } else if (ENTRY_URL_KEY_RE.test(key)) {
+      if (typeof val === "string") out[key] = sanitizeUrl(val);
+      else delete out[key];
+    } else if (ENTRY_REFERRER_KEY_RE.test(key)) {
+      if (typeof val === "string") out[key] = cookielessReferrer(val);
+      else delete out[key];
+    } else if ((key === "$set" || key === "$set_once") && val && typeof val === "object" && !Array.isArray(val)) {
+      out[key] = scrubSdkAttribution(val);
+    }
+  }
+  return out;
+}
+
 export function cookielessUrlAndTags(href, safePathname = "/docs") {
   try {
     const parsed = new URL(href);
@@ -515,6 +543,7 @@ export function createDocsAnalyticsController({
   let gaScriptEl = null;
   let posthogScriptEl = null;
   let disposed = false;
+  let ownConsentGate = null;
   let lastCookielessPath = "";
   let lastConsentedPosthogPath = "";
   let lastGaPath = "";
@@ -626,11 +655,43 @@ export function createDocsAnalyticsController({
     }
   }
 
+  function filterBeforeSend(event) {
+    if (!event || !hasConsent()) return null;
+    if (event.event === "$snapshot") return sanitizeReplayEvent(event, config.posthogKey);
+    const redacted = redactCredentials(event, true, 0, config.posthogKey);
+    if (!redacted?.properties || typeof redacted.properties !== "object") return redacted;
+    const explicitPath =
+      event.event === "$pageview" && typeof redacted.properties.$pathname === "string"
+        ? redacted.properties.$pathname
+        : event.event === "docs_page_viewed" && typeof redacted.properties.path === "string"
+          ? redacted.properties.path
+          : null;
+    const eventMeta =
+      explicitPath !== null ? docsSurfaceMetadata(explicitPath, sectionMap) : currentMeta;
+    const props = scrubSdkAttribution({
+      ...redacted.properties,
+      site_surface: eventMeta.site_surface,
+      $current_url: `${win.location.origin}${eventMeta.pathname}`,
+      $pathname: eventMeta.pathname,
+      $referrer: cookielessReferrer(doc.referrer),
+    });
+    if (event.event === "docs_page_viewed") {
+      props.path = eventMeta.pathname;
+    }
+    if (eventMeta.docs_section) {
+      props.docs_section = eventMeta.docs_section;
+    } else {
+      delete props.docs_section;
+    }
+    return { ...redacted, properties: props };
+  }
+
   function installPostHogWithdrawalGuard(ph) {
     if (!ph || typeof ph !== "object") return;
     const gate = {
       hasConsent: () => hasConsent(),
       isStale: (reqOpts) => isStaleRetryPayload(reqOpts),
+      beforeSend: (event) => filterBeforeSend(event),
       tagDispatch: (options) => {
         let tagged = options;
         if (options && typeof options === "object") {
@@ -644,6 +705,7 @@ export function createDocsAnalyticsController({
         return tagged;
       },
     };
+    ownConsentGate = gate;
     ph.__skysayConsentGate = gate;
     const activeGate = () => ph.__skysayConsentGate || gate;
 
@@ -975,6 +1037,7 @@ export function createDocsAnalyticsController({
 
   function configureConsentedPostHog() {
     if (!win.posthog || typeof win.posthog.init !== "function") return;
+    installPostHogWithdrawalGuard(win.posthog);
     if (!posthogLoaded) {
       posthogLoaded = true;
       win.posthog.init(config.posthogKey, {
@@ -983,6 +1046,8 @@ export function createDocsAnalyticsController({
         persistence: "localStorage+cookie",
         opt_out_capturing_by_default: true,
         opt_out_persistence_by_default: true,
+        save_campaign_params: false,
+        save_referrer: false,
         disable_beacon: true,
         __preview_disable_beacon: true,
         fetch_options: { referrerPolicy: "no-referrer" },
@@ -1010,34 +1075,8 @@ export function createDocsAnalyticsController({
           installPostHogWithdrawalGuard(ph);
         },
         before_send: (event) => {
-          if (!event || !hasConsent()) return null;
-          if (event.event === "$snapshot") return sanitizeReplayEvent(event, config.posthogKey);
-          const redacted = redactCredentials(event, true, 0, config.posthogKey);
-          if (!redacted?.properties || typeof redacted.properties !== "object") return redacted;
-          const explicitPath =
-            event.event === "$pageview" && typeof redacted.properties.$pathname === "string"
-              ? redacted.properties.$pathname
-              : event.event === "docs_page_viewed" && typeof redacted.properties.path === "string"
-                ? redacted.properties.path
-                : null;
-          const eventMeta =
-            explicitPath !== null ? docsSurfaceMetadata(explicitPath, sectionMap) : currentMeta;
-          const props = {
-            ...redacted.properties,
-            site_surface: eventMeta.site_surface,
-            $current_url: `${win.location.origin}${eventMeta.pathname}`,
-            $pathname: eventMeta.pathname,
-            $referrer: cookielessReferrer(doc.referrer),
-          };
-          if (event.event === "docs_page_viewed") {
-            props.path = eventMeta.pathname;
-          }
-          if (eventMeta.docs_section) {
-            props.docs_section = eventMeta.docs_section;
-          } else {
-            delete props.docs_section;
-          }
-          return { ...redacted, properties: props };
+          const gate = win.posthog?.__skysayConsentGate;
+          return gate && typeof gate.beforeSend === "function" ? gate.beforeSend(event) : null;
         },
       });
     }
@@ -1193,6 +1232,9 @@ export function createDocsAnalyticsController({
     disposed = true;
     posthogLoading = false;
     pendingPosthogRoutes.length = 0;
+    if (ownConsentGate && win.posthog && win.posthog.__skysayConsentGate === ownConsentGate) {
+      win.posthog.__skysayConsentGate = null;
+    }
     if (gaScriptEl) {
       gaScriptEl.onload = null;
       gaScriptEl.onerror = null;
