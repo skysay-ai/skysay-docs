@@ -197,11 +197,18 @@ export function storedAnalyticsConsent(storage) {
 }
 
 export function persistAnalyticsConsent(storage, value) {
-  if (value !== ANALYTICS_GRANTED && value !== ANALYTICS_DENIED) return false;
+  if (!storage || (value !== ANALYTICS_GRANTED && value !== ANALYTICS_DENIED)) return false;
   try {
-    storage?.setItem(ANALYTICS_CONSENT_STORAGE_KEY, value);
+    storage.setItem(ANALYTICS_CONSENT_STORAGE_KEY, value);
     return true;
   } catch {
+    if (value === ANALYTICS_DENIED) {
+      try {
+        storage.removeItem?.(ANALYTICS_CONSENT_STORAGE_KEY);
+      } catch {
+        // ignore
+      }
+    }
     return false;
   }
 }
@@ -471,10 +478,18 @@ export function createDocsAnalyticsController({
   let lastGaPath = "";
   const pendingPosthogRoutes = [];
   let currentMeta = docsSurfaceMetadata(win?.location?.pathname || "/docs", sectionMap);
+  let authoritativeConsent;
+  let consentGeneration = 0;
+  const dispatchGenSym = typeof Symbol === "function" ? Symbol("skysayConsentGen") : null;
+  const payloadDispatchGen = typeof WeakMap === "function" ? new WeakMap() : null;
 
   const isEnabled = Boolean(config?.enabled && win && doc && !isCrawler(win.navigator));
 
   function hasConsent() {
+    if (authoritativeConsent !== undefined) {
+      if (authoritativeConsent !== ANALYTICS_GRANTED) return false;
+      return storedAnalyticsConsent(safeStorage(win, "localStorage")) !== ANALYTICS_DENIED;
+    }
     return storedAnalyticsConsent(safeStorage(win, "localStorage")) === ANALYTICS_GRANTED;
   }
 
@@ -483,24 +498,205 @@ export function createDocsAnalyticsController({
     return ref === "$direct" ? "" : ref;
   }
 
+  function emptyOwnArrays(obj) {
+    if (!obj || typeof obj !== "object") return;
+    for (const key of Object.keys(obj)) {
+      if (Array.isArray(obj[key])) obj[key].length = 0;
+    }
+  }
+
+  function findRetryQueue(ph) {
+    if (!ph || typeof ph !== "object") return null;
+    if (ph._retryQueue && typeof ph._retryQueue === "object") return ph._retryQueue;
+    for (const key of Object.keys(ph)) {
+      const val = ph[key];
+      if (val && typeof val === "object" && typeof val.retriableRequest === "function") return val;
+    }
+    return null;
+  }
+
+  function findRequestQueue(ph) {
+    if (!ph || typeof ph !== "object") return null;
+    if (ph._requestQueue && typeof ph._requestQueue === "object") return ph._requestQueue;
+    for (const key of Object.keys(ph)) {
+      const val = ph[key];
+      if (
+        val &&
+        typeof val === "object" &&
+        typeof val.enqueue === "function" &&
+        typeof val.enable === "function" &&
+        typeof val.unload === "function"
+      ) {
+        return val;
+      }
+    }
+    return null;
+  }
+
+  function clearRetryQueueState(rq) {
+    if (!rq || typeof rq !== "object") return;
+    if (rq._poller && typeof clearTimeout === "function") clearTimeout(rq._poller);
+    rq._poller = undefined;
+    rq._isPolling = false;
+    if (Array.isArray(rq._queue)) rq._queue.length = 0;
+    emptyOwnArrays(rq);
+  }
+
+  function clearRequestQueueState(q) {
+    if (!q || typeof q !== "object") return;
+    if (typeof q._clearFlushTimeout === "function") q._clearFlushTimeout();
+    if (Array.isArray(q._queue)) q._queue.length = 0;
+    emptyOwnArrays(q);
+    q._isPaused = true;
+  }
+
+  function isStaleRetryPayload(reqOpts) {
+    if (!reqOpts || typeof reqOpts !== "object") return false;
+    if (dispatchGenSym && typeof reqOpts[dispatchGenSym] === "number") {
+      if (reqOpts[dispatchGenSym] !== consentGeneration) return true;
+    }
+    if (
+      payloadDispatchGen &&
+      reqOpts.data &&
+      typeof reqOpts.data === "object" &&
+      payloadDispatchGen.has(reqOpts.data) &&
+      payloadDispatchGen.get(reqOpts.data) !== consentGeneration
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  function installPostHogWithdrawalGuard(ph) {
+    if (!ph || typeof ph !== "object") return;
+    if (!ph.__skysayTransportGuarded) {
+      ph.__skysayTransportGuarded = true;
+      if (typeof ph._send_request === "function") {
+        const origSendRequest = ph._send_request;
+        ph._send_request = function (...args) {
+          if (!hasConsent()) return;
+          return origSendRequest.apply(this, args);
+        };
+      }
+      if (typeof ph._send_retriable_request === "function") {
+        const origSendRetriable = ph._send_retriable_request;
+        ph._send_retriable_request = function (...args) {
+          if (!hasConsent()) return;
+          return origSendRetriable.apply(this, args);
+        };
+      }
+    }
+    const rl = ph.rateLimiter;
+    if (rl && typeof rl === "object" && !rl.__skysayConsentGuarded && typeof rl.isServerRateLimited === "function") {
+      rl.__skysayConsentGuarded = true;
+      const origIsServerRateLimited = rl.isServerRateLimited;
+      rl.isServerRateLimited = function (...args) {
+        if (!hasConsent()) return true;
+        return origIsServerRateLimited.apply(this, args);
+      };
+    }
+    const rq = findRetryQueue(ph);
+    if (rq && typeof rq === "object" && !rq.__skysayConsentGuarded) {
+      rq.__skysayConsentGuarded = true;
+      if (typeof rq.retriableRequest === "function") {
+        const origRetriable = rq.retriableRequest;
+        rq.retriableRequest = function (options, transportOverride) {
+          if (!hasConsent() || isStaleRetryPayload(options)) return;
+          let tagged = options;
+          if (options && typeof options === "object") {
+            if (payloadDispatchGen && options.data && typeof options.data === "object") {
+              payloadDispatchGen.set(options.data, consentGeneration);
+            }
+            if (dispatchGenSym) {
+              tagged = { ...options, [dispatchGenSym]: consentGeneration };
+            }
+          }
+          return origRetriable.call(this, tagged, transportOverride);
+        };
+      }
+      if (typeof rq._enqueue === "function") {
+        const origEnqueue = rq._enqueue;
+        rq._enqueue = function (requestOptions, retryAfterMs) {
+          if (!hasConsent()) {
+            clearRetryQueueState(this);
+            return;
+          }
+          if (isStaleRetryPayload(requestOptions)) {
+            return;
+          }
+          return origEnqueue.call(this, requestOptions, retryAfterMs);
+        };
+      }
+      if (typeof rq._flush === "function") {
+        const origRetryFlush = rq._flush;
+        rq._flush = function (...args) {
+          if (!hasConsent()) {
+            clearRetryQueueState(this);
+            return;
+          }
+          return origRetryFlush.apply(this, args);
+        };
+      }
+      if (typeof rq.unload === "function") {
+        const origRetryUnload = rq.unload;
+        rq.unload = function (...args) {
+          if (!hasConsent()) {
+            clearRetryQueueState(this);
+          }
+          return origRetryUnload.apply(this, args);
+        };
+      }
+    }
+    const reqQ = findRequestQueue(ph);
+    if (reqQ && typeof reqQ === "object" && !reqQ.__skysayConsentGuarded) {
+      reqQ.__skysayConsentGuarded = true;
+      if (typeof reqQ.enqueue === "function") {
+        const origReqEnqueue = reqQ.enqueue;
+        reqQ.enqueue = function (...args) {
+          if (!hasConsent()) return;
+          return origReqEnqueue.apply(this, args);
+        };
+      }
+      if (typeof reqQ._flush === "function") {
+        const origReqFlush = reqQ._flush;
+        reqQ._flush = function (...args) {
+          if (!hasConsent()) {
+            clearRequestQueueState(this);
+            return;
+          }
+          return origReqFlush.apply(this, args);
+        };
+      }
+      if (typeof reqQ.unload === "function") {
+        const origReqUnload = reqQ.unload;
+        reqQ.unload = function (...args) {
+          if (!hasConsent()) {
+            clearRequestQueueState(this);
+          }
+          return origReqUnload.apply(this, args);
+        };
+      }
+    }
+  }
+
   function discardPendingPostHogRequests(ph) {
     if (!ph) return;
     try {
-      if (ph._requestQueue) {
-        if (typeof ph._requestQueue._clearFlushTimeout === "function") ph._requestQueue._clearFlushTimeout();
-        if (Array.isArray(ph._requestQueue._queue)) ph._requestQueue._queue.length = 0;
-        ph._requestQueue._isPaused = true;
-      }
+      installPostHogWithdrawalGuard(ph);
     } catch {
       // ignore
     }
     try {
-      if (ph._retryQueue) {
-        if (ph._retryQueue._poller && typeof clearTimeout === "function") clearTimeout(ph._retryQueue._poller);
-        ph._retryQueue._poller = undefined;
-        ph._retryQueue._isPolling = false;
-        if (Array.isArray(ph._retryQueue._queue)) ph._retryQueue._queue.length = 0;
-      }
+      const reqQ = findRequestQueue(ph);
+      clearRequestQueueState(reqQ);
+      if (reqQ && typeof reqQ.unload === "function") reqQ.unload();
+    } catch {
+      // ignore
+    }
+    try {
+      const rq = findRetryQueue(ph);
+      clearRetryQueueState(rq);
+      if (rq && typeof rq.unload === "function") rq.unload();
     } catch {
       // ignore
     }
@@ -634,6 +830,7 @@ export function createDocsAnalyticsController({
       });
       const script = doc.createElement("script");
       script.async = true;
+      script.referrerPolicy = "no-referrer";
       script.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(config.gaId)}`;
       script.onload = () => {
         gaScriptLoaded = true;
@@ -676,7 +873,9 @@ export function createDocsAnalyticsController({
         win.posthog.capture("docs_page_viewed", {
           path: meta.pathname,
           site_surface: meta.site_surface,
-          docs_section: meta.docs_section,
+          ...(meta.docs_section ? { docs_section: meta.docs_section } : {}),
+          $current_url: `${win.location.origin}${meta.pathname}`,
+          $pathname: meta.pathname,
         });
       }
     } catch {
@@ -705,6 +904,7 @@ export function createDocsAnalyticsController({
         persistence: "localStorage+cookie",
         opt_out_capturing_by_default: true,
         opt_out_persistence_by_default: true,
+        fetch_options: { referrerPolicy: "no-referrer" },
         person_profiles: "identified_only",
         capture_pageview: false,
         capture_pageleave: true,
@@ -725,29 +925,56 @@ export function createDocsAnalyticsController({
           maskCapturedNetworkRequestFn: (request) =>
             typeof request?.name === "string" ? { ...request, name: sanitizeUrl(request.name) } : request,
         },
+        loaded: (ph) => {
+          installPostHogWithdrawalGuard(ph);
+        },
         before_send: (event) => {
           if (!event || !hasConsent()) return null;
           if (event.event === "$snapshot") return sanitizeReplayEvent(event);
           const redacted = redactCredentials(event, true, 0);
           if (!redacted?.properties || typeof redacted.properties !== "object") return redacted;
+          const explicitPath =
+            event.event === "$pageview" && typeof redacted.properties.$pathname === "string"
+              ? redacted.properties.$pathname
+              : event.event === "docs_page_viewed" && typeof redacted.properties.path === "string"
+                ? redacted.properties.path
+                : null;
+          const eventMeta =
+            explicitPath !== null ? docsSurfaceMetadata(explicitPath, sectionMap) : currentMeta;
           const props = {
             ...redacted.properties,
-            site_surface: currentMeta.site_surface,
-            ...(currentMeta.docs_section ? { docs_section: currentMeta.docs_section } : {}),
-            $current_url: `${win.location.origin}${currentMeta.pathname}`,
-            $pathname: currentMeta.pathname,
+            site_surface: eventMeta.site_surface,
+            $current_url: `${win.location.origin}${eventMeta.pathname}`,
+            $pathname: eventMeta.pathname,
             $referrer: cookielessReferrer(doc.referrer),
           };
+          if (event.event === "docs_page_viewed") {
+            props.path = eventMeta.pathname;
+          }
+          if (eventMeta.docs_section) {
+            props.docs_section = eventMeta.docs_section;
+          } else {
+            delete props.docs_section;
+          }
           return { ...redacted, properties: props };
         },
       });
     }
+    installPostHogWithdrawalGuard(win.posthog);
     if (typeof win.posthog.opt_in_capturing === "function") {
       try {
         win.posthog.opt_in_capturing({ captureEventName: null });
       } catch {
         // ignore
       }
+    }
+    try {
+      const resumedRq = findRetryQueue(win.posthog);
+      if (resumedRq && typeof resumedRq.resume === "function") resumedRq.resume();
+      const resumedReqQ = findRequestQueue(win.posthog);
+      if (resumedReqQ && typeof resumedReqQ.enable === "function") resumedReqQ.enable();
+    } catch {
+      // ignore
     }
     if (replayStopped && typeof win.posthog.startSessionRecording === "function") {
       try {
@@ -771,6 +998,7 @@ export function createDocsAnalyticsController({
     posthogLoading = true;
     const script = doc.createElement("script");
     script.async = true;
+    script.referrerPolicy = "no-referrer";
     script.src = `${config.posthogHost}/static/array.js`;
     script.onload = () => {
       posthogLoading = false;
@@ -799,6 +1027,12 @@ export function createDocsAnalyticsController({
   function syncConsent(consentValue, { withdrawn = false } = {}) {
     if (!isEnabled) return;
     currentMeta = docsSurfaceMetadata(win.location.pathname, sectionMap);
+    authoritativeConsent =
+      consentValue === ANALYTICS_GRANTED
+        ? ANALYTICS_GRANTED
+        : consentValue === ANALYTICS_DENIED
+          ? ANALYTICS_DENIED
+          : null;
     if (consentValue === ANALYTICS_GRANTED) {
       mode = "consented";
       ensureConsentedGa();
@@ -812,6 +1046,7 @@ export function createDocsAnalyticsController({
     pendingPosthogRoutes.length = 0;
     setGaDisabled(true);
     if (wasConsented) {
+      consentGeneration += 1;
       if (!gaScriptLoaded) {
         if (gaScriptEl && typeof gaScriptEl.remove === "function") {
           try {

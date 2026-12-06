@@ -246,6 +246,9 @@ test("docs analytics runs cookieless with credential-free fetch, upgrades with f
 
   assert.equal(browser.win[`ga-disable-${PRODUCTION_GA_ID}`], false);
   const gaScript = browser.appendedScripts.find((n) => n.src.includes("googletagmanager.com"));
+  const phScript = browser.appendedScripts.find((n) => n.src.endsWith("/static/array.js"));
+  assert.equal(gaScript.referrerPolicy, "no-referrer", "GA script suppresses Referer");
+  assert.equal(phScript.referrerPolicy, "no-referrer", "PostHog script suppresses Referer");
   gaScript.onload();
   assert.ok(
     browser.win.dataLayer.every((entry) => Object.prototype.toString.call(entry) === "[object Arguments]"),
@@ -259,38 +262,106 @@ test("docs analytics runs cookieless with credential-free fetch, upgrades with f
   assert.equal(gaPv[2].page_location, "https://skysay.ai/docs/changelog");
   assert.equal(gaPv[2].page_referrer, "https://github.com");
 
-  // Navigate while PostHog array.js is still loading -> both routes flush in order once SDK loads.
+  // Navigate while PostHog array.js is still loading -> all queued routes flush in order WITH distinct metadata through before_send.
+  browser.win.location = new URL("https://skysay.ai/docs/rest-endpoints");
+  controller.trackRoute("/docs/rest-endpoints");
   browser.win.location = new URL("https://skysay.ai/docs/quickstart");
   controller.trackRoute("/docs/quickstart");
 
-  // Simulate PostHog array.js loading: verify durable opt-out config, uncompressed scrubbable replay, and queued route flush.
+  // Simulate PostHog array.js loading: execute real before_send inside capture AND realistic RetryQueue failure callback.
   const phCaptures = [];
   const phLifecycle = [];
+  const sentWireRequests = [];
+  const inFlightFailures = [];
   let initOpts = null;
   const queuedBatches = [{ url: "/e/" }];
+  const retryQueue = {
+    _queue: [{ requestOptions: { url: "/e/", data: { event: "stale" } } }],
+    _isPolling: true,
+    _poller: undefined,
+    retriableRequest(reqOpts) {
+      const { retriesPerformedSoFar = 0, ...options } = reqOpts;
+      sentWireRequests.push(options);
+      inFlightFailures.push(() => {
+        this._enqueue({ retriesPerformedSoFar, ...options });
+      });
+    },
+    _enqueue(reqOpts) {
+      this._queue.push({ retryAt: 0, requestOptions: { ...reqOpts, retriesPerformedSoFar: (reqOpts.retriesPerformedSoFar || 0) + 1 } });
+      this._isPolling = true;
+    },
+    _flush() {
+      const batch = this._queue.splice(0);
+      for (const item of batch) this.retriableRequest(item.requestOptions);
+    },
+    unload() {
+      const batch = this._queue.splice(0);
+      for (const item of batch) browser.win.posthog._send_request({ ...item.requestOptions, transport: "sendBeacon" });
+    },
+  };
   browser.win.posthog = {
-    _requestQueue: { _queue: queuedBatches, _isPaused: false, _clearFlushTimeout: () => phLifecycle.push("clearFlush") },
-    _retryQueue: { _queue: [{ requestOptions: { url: "/e/" } }], _isPolling: true },
+    _requestQueue: {
+      _queue: queuedBatches,
+      _isPaused: false,
+      _clearFlushTimeout: () => phLifecycle.push("clearFlush"),
+      enqueue: (req) => queuedBatches.push(req),
+      _flush: () => {
+        const items = queuedBatches.splice(0);
+        for (const item of items) browser.win.posthog._send_retriable_request(item);
+      },
+      unload: () => {
+        const items = queuedBatches.splice(0);
+        for (const item of items) browser.win.posthog._send_retriable_request(item, "sendBeacon");
+      },
+    },
+    _retryQueue: retryQueue,
+    _send_request: (opts) => sentWireRequests.push(opts),
+    _send_retriable_request: (opts, transport) => retryQueue.retriableRequest(opts, transport),
     init: (_key, opts) => {
       initOpts = opts;
       phLifecycle.push("init");
+      opts.loaded?.(browser.win.posthog);
     },
     opt_in_capturing: () => phLifecycle.push("opt_in_capturing"),
     opt_out_capturing: () => phLifecycle.push("opt_out_capturing"),
-    capture: (event, props) => phCaptures.push({ event, props }),
+    capture: (event, props) => {
+      const filtered = initOpts.before_send({ event, properties: props });
+      if (filtered) phCaptures.push({ event: filtered.event, props: filtered.properties });
+    },
     stopSessionRecording: () => phLifecycle.push("stopSessionRecording"),
     startSessionRecording: () => phLifecycle.push("startSessionRecording"),
   };
-  browser.appendedScripts.find((n) => n.src.endsWith("/static/array.js")).onload();
+  phScript.onload();
   assert.equal(initOpts.opt_out_capturing_by_default, true);
   assert.equal(initOpts.opt_out_persistence_by_default, true);
+  assert.equal(initOpts.fetch_options.referrerPolicy, "no-referrer");
   assert.equal(initOpts.session_recording.compress_events, false);
   assert.equal(initOpts.session_recording.maskAllInputs, true);
   assert.match(initOpts.session_recording.blockSelector, /data-replay-credential/);
 
-  // Both routes navigated before/during array.js load were captured in order.
-  const pvPaths = phCaptures.filter((c) => c.event === "$pageview").map((c) => c.props.$pathname);
-  assert.deepEqual(pvPaths, ["/docs/changelog", "/docs/quickstart"]);
+  // Queued routes flushed through before_send preserve each route's distinct pathname, URL, and docs_section.
+  const pvEvents = phCaptures.filter((c) => c.event === "$pageview");
+  assert.deepEqual(
+    pvEvents.map((c) => [c.props.$pathname, c.props.$current_url, c.props.docs_section]),
+    [
+      ["/docs/changelog", "https://skysay.ai/docs/changelog", "release-log"],
+      ["/docs/rest-endpoints", "https://skysay.ai/docs/rest-endpoints", "api-reference"],
+      ["/docs/quickstart", "https://skysay.ai/docs/quickstart", "get-started"],
+    ],
+  );
+  const docsEvents = phCaptures.filter((c) => c.event === "docs_page_viewed");
+  assert.deepEqual(
+    docsEvents.map((c) => [c.props.path, c.props.$pathname, c.props.docs_section]),
+    [
+      ["/docs/changelog", "/docs/changelog", "release-log"],
+      ["/docs/rest-endpoints", "/docs/rest-endpoints", "api-reference"],
+      ["/docs/quickstart", "/docs/quickstart", "get-started"],
+    ],
+  );
+
+  // Start an in-flight consented request before withdrawal.
+  browser.win.posthog._send_retriable_request({ url: "/e/", data: { event: "$pageview", distinct_id: "user-1" } });
+  assert.equal(sentWireRequests.length, 1);
 
   const redacted = initOpts.before_send({
     event: "$autocapture",
@@ -327,6 +398,16 @@ test("docs analytics runs cookieless with credential-free fetch, upgrades with f
   assert.equal(browser.win[`ga-disable-${PRODUCTION_GA_ID}`], true);
   assert.equal(queuedBatches.length, 0);
   assert.equal(browser.win.posthog._retryQueue._queue.length, 0);
+
+  // Late failure of an in-flight request after withdrawal must not repopulate retries or resend.
+  sentWireRequests.length = 0;
+  inFlightFailures[0]();
+  retryQueue._flush();
+  retryQueue.unload();
+  assert.equal(retryQueue._queue.length, 0);
+  assert.equal(retryQueue._isPolling, false);
+  assert.equal(sentWireRequests.length, 0);
+
   assert.equal(browser.localStorage.getItem(ANALYTICS_CONSENT_STORAGE_KEY), ANALYTICS_DENIED);
   assert.equal(browser.localStorage.getItem(`ph_${PRODUCTION_POSTHOG_KEY}_posthog`), null);
   assert.equal(browser.localStorage.getItem("_ga_saved"), null);
@@ -337,15 +418,46 @@ test("docs analytics runs cookieless with credential-free fetch, upgrades with f
   assert.ok(phLifecycle.includes("stopSessionRecording"));
   assert.ok(phLifecycle.includes("opt_out_capturing"));
 
-  // 4. Regrant restarts replay, re-enables GA, and captures a fresh consented pageview on the same route.
+  // 4. Regrant restarts replay, re-enables GA, and captures a fresh consented pageview on the same route,
+  // while pre-withdrawal in-flight failures still cannot re-enqueue stale payloads.
   phLifecycle.length = 0;
   phCaptures.length = 0;
   persistAnalyticsConsent(browser.localStorage, ANALYTICS_GRANTED);
   controller.syncConsent(ANALYTICS_GRANTED);
+  inFlightFailures[0]();
+  assert.equal(retryQueue._queue.length, 0);
   assert.equal(browser.win[`ga-disable-${PRODUCTION_GA_ID}`], false);
   assert.ok(phLifecycle.includes("opt_in_capturing"));
   assert.ok(phLifecycle.includes("startSessionRecording"));
   assert.ok(phCaptures.some((c) => c.event === "$pageview" && c.props.$pathname === "/docs/quickstart"));
+});
+
+test("docs analytics stays withdrawn when localStorage write fails before PostHog/GA scripts finish loading", () => {
+  const browser = createFakeBrowser({ local: { [ANALYTICS_CONSENT_STORAGE_KEY]: ANALYTICS_GRANTED } });
+  // Simulate read-only/failing storage where setItem and removeItem throw while getItem retains stale grant.
+  browser.localStorage.setItem = () => {
+    throw new Error("QuotaExceededError");
+  };
+  browser.localStorage.removeItem = () => {
+    throw new Error("SecurityError");
+  };
+  const config = resolveAnalyticsConfig("skysay.ai", {});
+  const controller = createDocsAnalyticsController({ win: browser.win, config });
+
+  controller.syncConsent(ANALYTICS_GRANTED);
+  assert.equal(persistAnalyticsConsent(browser.localStorage, ANALYTICS_DENIED), false);
+  controller.syncConsent(ANALYTICS_DENIED, { withdrawn: true });
+
+  let phInitCalled = false;
+  browser.win.posthog = {
+    init: () => {
+      phInitCalled = true;
+    },
+  };
+  const phScript = browser.appendedScripts.find((n) => n.src.endsWith("/static/array.js"));
+  phScript.onload();
+  assert.equal(phInitCalled, false, "withdrawn state stays authoritative when persistence fails");
+  assert.equal(browser.win[`ga-disable-${PRODUCTION_GA_ID}`], true);
 });
 
 test("docs analytics cancels pending GA script and queued grant commands if withdrawn before gtag/js loads", () => {

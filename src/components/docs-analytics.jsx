@@ -16,9 +16,12 @@ import {
   storedAnalyticsConsent,
 } from "@/lib/site-analytics";
 
+let inMemoryConsentOverride;
+
 function subscribeConsentStore(callback) {
   const onStorage = (event) => {
     if (event.key && event.key !== ANALYTICS_CONSENT_STORAGE_KEY) return;
+    inMemoryConsentOverride = undefined;
     callback();
   };
   window.addEventListener("storage", onStorage);
@@ -32,6 +35,7 @@ function subscribeConsentStore(callback) {
 function getClientBannerSnapshot() {
   const config = resolveAnalyticsConfig(window.location.hostname);
   if (!config.enabled) return "hidden";
+  if (inMemoryConsentOverride !== undefined) return "decided";
   const stored = storedAnalyticsConsent(safeStorage(window, "localStorage"));
   return stored === null ? "prompt" : "decided";
 }
@@ -61,7 +65,8 @@ export function DocsAnalytics() {
     const sync = (storageEvent) => {
       if (storageEvent?.key && storageEvent.key !== ANALYTICS_CONSENT_STORAGE_KEY) return;
       const stored = storedAnalyticsConsent(safeStorage(window, "localStorage"));
-      controller.syncConsent(stored, { withdrawn: Boolean(storageEvent && stored !== ANALYTICS_GRANTED) });
+      const effective = storageEvent ? stored : (inMemoryConsentOverride ?? stored);
+      controller.syncConsent(effective, { withdrawn: Boolean(storageEvent && effective !== ANALYTICS_GRANTED) });
     };
 
     const openSettings = () => setSettingsOpen(true);
@@ -83,6 +88,7 @@ export function DocsAnalytics() {
   }, [pathname]);
 
   const choose = (value) => {
+    inMemoryConsentOverride = value;
     persistAnalyticsConsent(safeStorage(window, "localStorage"), value);
     controllerRef.current?.syncConsent(value, { withdrawn: value !== ANALYTICS_GRANTED });
     setSettingsOpen(false);
