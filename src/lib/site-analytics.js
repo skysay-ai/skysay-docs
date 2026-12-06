@@ -35,8 +35,13 @@ const BOT_RE =
 
 // Mirrors skysay/frontend error-tracking.js + analytics-replay.js + acquisition-source.js.
 const SKYSAY_KEY_RE = /(^|[^A-Za-z0-9])(?:sky|tai|tapi|skygw|tgw|gw|whsec|opsess)_[A-Za-z0-9_-]{4,}/gi;
+const EXTRA_SECRET_TOKEN_RE =
+  /(^|[^A-Za-z0-9])(?:sk-[A-Za-z0-9_-]{12,}|(?:gh[pousr]|github_pat|glpat|xox[baprs]|phx|hf|re|rk|sk_live|sk_test|pk_live|pk_test|tok|sec|key)_[A-Za-z0-9_-]{8,}|AIza[A-Za-z0-9_-]{20,}|A(?:K|S)IA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*)?)/g;
 const ASSIGNED_SECRET_RE =
-  /\b([a-z0-9_]*(?:api[_-]?key|apikey|token|secret|password|passwd|signature|credential|authorization|nonce))\b\s*[=:]\s*["']?[^\s"',;&)]+/gi;
+  /(\\*["']?)([a-z0-9_]*(?:api[_-]?key|apikey|token|secret|password|passwd|signature|credential|authorization|nonce))\1\s*([=:])\s*(?:\\*"[^"\r\n]*\\*"|\\*'[^'\r\n]*\\*'|[^\s"',;&}\])\\]+)/gi;
+const SENSITIVE_OBJECT_KEY_RE =
+  /(?:api[_-]?key|apikey|authorization|bearer|client_secret|credential|one_time|otp|password|passwd|private_key|refresh_token|secret|session_key|session_token|signature|token)/i;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const AUTHORIZATION_RE = /\b(?:bearer|basic)\s+[A-Za-z0-9._~+/=-]{4,}/gi;
 const ABSOLUTE_URL_RE = /^https?:\/\/\S*$/i;
 const RELATIVE_URL_RE = /^\/\S*$/;
@@ -217,7 +222,10 @@ export function redactCredentialText(text) {
   if (typeof text !== "string" || !text) return text;
   return text
     .replace(SKYSAY_KEY_RE, (_m, prefix) => `${prefix || ""}${REDACTED}`)
-    .replace(ASSIGNED_SECRET_RE, (_m, name) => `${name}=${REDACTED}`)
+    .replace(EXTRA_SECRET_TOKEN_RE, (_m, prefix) => `${prefix || ""}${REDACTED}`)
+    .replace(ASSIGNED_SECRET_RE, (_m, quote, name, sep) =>
+      quote ? `${quote}${name}${quote}${sep}${quote}${REDACTED}${quote}` : `${name}${sep}${REDACTED}`,
+    )
     .replace(AUTHORIZATION_RE, REDACTED);
 }
 
@@ -273,7 +281,7 @@ function redactText(text, stripUrls) {
   return redactCredentialText(cleaned);
 }
 
-export function redactCredentials(value, stripUrls, depth = 0) {
+export function redactCredentials(value, stripUrls, depth = 0, allowedPublicToken = "") {
   if (depth > 64) return REDACTED;
   if (typeof value === "string") return redactText(value, stripUrls);
   if (!value || typeof value !== "object") return value;
@@ -282,7 +290,7 @@ export function redactCredentials(value, stripUrls, depth = 0) {
   if (Array.isArray(value)) {
     let changed = false;
     const out = value.map((item) => {
-      const next = redactCredentials(item, stripUrls, depth + 1);
+      const next = redactCredentials(item, stripUrls, depth + 1, allowedPublicToken);
       if (next !== item) changed = true;
       return next;
     });
@@ -291,21 +299,26 @@ export function redactCredentials(value, stripUrls, depth = 0) {
   let changed = false;
   const entries = Object.entries(value).map(([key, item]) => {
     const nextKey = redactText(key, stripUrls);
-    const nextVal = redactCredentials(item, stripUrls, depth + 1);
+    let nextVal;
+    if (SENSITIVE_OBJECT_KEY_RE.test(key) && !(key === "token" && allowedPublicToken && item === allowedPublicToken)) {
+      nextVal = REDACTED;
+    } else {
+      nextVal = redactCredentials(item, stripUrls, depth + 1, allowedPublicToken);
+    }
     if (nextKey !== key || nextVal !== item) changed = true;
     return [nextKey, nextVal];
   });
   return changed ? Object.fromEntries(entries) : value;
 }
 
-function sanitizeReplayEvent(event) {
+function sanitizeReplayEvent(event, allowedPublicToken = "") {
   try {
     const snapshots = event?.properties?.$snapshot_data;
     if (!Array.isArray(snapshots)) return null;
     const cleaned = [];
     for (const snap of snapshots) {
       if (snap && snap.cv) return null;
-      cleaned.push(redactCredentials(snap, true, 0));
+      cleaned.push(redactCredentials(snap, true, 0, allowedPublicToken));
     }
     return { ...event, properties: { ...event.properties, $snapshot_data: cleaned } };
   } catch {
@@ -313,16 +326,43 @@ function sanitizeReplayEvent(event) {
   }
 }
 
+function isOpaqueToken(text) {
+  if (UUID_RE.test(text)) return true;
+  if (text.length >= 16 && /={1,2}$/.test(text) && /^[A-Za-z0-9+/_-]+={1,2}$/.test(text)) return true;
+  const segments = text.split(/[^A-Za-z0-9]+/).filter(Boolean);
+  let mixedAlnumSegments = 0;
+  for (const seg of segments) {
+    const hasLetter = /[A-Za-z]/.test(seg);
+    const hasDigit = /[0-9]/.test(seg);
+    if (hasLetter && hasDigit && seg.length >= 6) mixedAlnumSegments += 1;
+    if (seg.length >= 16 && /^[0-9a-f]+$/i.test(seg) && hasDigit && /[a-f]/i.test(seg)) return true;
+    if (seg.length >= 20) {
+      if (hasLetter && hasDigit) return true;
+      let transitions = 0;
+      let prev = 0;
+      for (let i = 0; i < seg.length; i += 1) {
+        const ch = seg[i];
+        const cur = ch >= "A" && ch <= "Z" ? 1 : ch >= "a" && ch <= "z" ? 2 : 0;
+        if (cur !== 0 && prev !== 0 && cur !== prev) transitions += 1;
+        if (cur !== 0) prev = cur;
+      }
+      if (transitions >= 3) return true;
+    }
+  }
+  return mixedAlnumSegments >= 2;
+}
+
 export function cleanChannelTag(raw) {
   if (typeof raw !== "string") return null;
   const label = raw.trim();
-  if (!label || label.length > 120) return null;
+  if (!label || label.length > 64) return null;
   if (PERCENT_ENCODED_RE.test(label)) return null;
   const normalized = label.normalize("NFKC");
-  if (!normalized || normalized.length > 120) return null;
+  if (!normalized || normalized.length > 64) return null;
   if (CONTROL_OR_EMAIL_RE.test(normalized)) return null;
   if (UNICODE_PHONE_RE.test(normalized)) return null;
   if (redactCredentialText(normalized) !== normalized) return null;
+  if (isOpaqueToken(normalized)) return null;
   if (URL_SYNTAX_RE.test(normalized)) return null;
   return label;
 }
@@ -473,6 +513,8 @@ export function createDocsAnalyticsController({
   let gaLoaded = false;
   let gaScriptLoaded = false;
   let gaScriptEl = null;
+  let posthogScriptEl = null;
+  let disposed = false;
   let lastCookielessPath = "";
   let lastConsentedPosthogPath = "";
   let lastGaPath = "";
@@ -486,6 +528,7 @@ export function createDocsAnalyticsController({
   const isEnabled = Boolean(config?.enabled && win && doc && !isCrawler(win.navigator));
 
   function hasConsent() {
+    if (disposed) return false;
     if (authoritativeConsent !== undefined) {
       if (authoritativeConsent !== ANALYTICS_GRANTED) return false;
       return storedAnalyticsConsent(safeStorage(win, "localStorage")) !== ANALYTICS_DENIED;
@@ -567,22 +610,59 @@ export function createDocsAnalyticsController({
     return false;
   }
 
+  function pruneStaleRetryEntries(rq, gate) {
+    if (!rq || typeof rq !== "object") return;
+    const filterList = (list) => {
+      if (!Array.isArray(list)) return;
+      for (let i = list.length - 1; i >= 0; i -= 1) {
+        const entry = list[i];
+        const reqOpts = entry && typeof entry === "object" && "requestOptions" in entry ? entry.requestOptions : entry;
+        if (gate.isStale(reqOpts)) list.splice(i, 1);
+      }
+    };
+    filterList(rq._queue);
+    for (const key of Object.keys(rq)) {
+      if (Array.isArray(rq[key])) filterList(rq[key]);
+    }
+  }
+
   function installPostHogWithdrawalGuard(ph) {
     if (!ph || typeof ph !== "object") return;
+    const gate = {
+      hasConsent: () => hasConsent(),
+      isStale: (reqOpts) => isStaleRetryPayload(reqOpts),
+      tagDispatch: (options) => {
+        let tagged = options;
+        if (options && typeof options === "object") {
+          if (payloadDispatchGen && options.data && typeof options.data === "object") {
+            payloadDispatchGen.set(options.data, consentGeneration);
+          }
+          if (dispatchGenSym) {
+            tagged = { ...options, [dispatchGenSym]: consentGeneration };
+          }
+        }
+        return tagged;
+      },
+    };
+    ph.__skysayConsentGate = gate;
+    const activeGate = () => ph.__skysayConsentGate || gate;
+
     if (!ph.__skysayTransportGuarded) {
       ph.__skysayTransportGuarded = true;
       if (typeof ph._send_request === "function") {
         const origSendRequest = ph._send_request;
-        ph._send_request = function (...args) {
-          if (!hasConsent()) return;
-          return origSendRequest.apply(this, args);
+        ph._send_request = function (options, ...rest) {
+          const g = activeGate();
+          if (!g.hasConsent() || g.isStale(options)) return;
+          return origSendRequest.call(this, options, ...rest);
         };
       }
       if (typeof ph._send_retriable_request === "function") {
         const origSendRetriable = ph._send_retriable_request;
-        ph._send_retriable_request = function (...args) {
-          if (!hasConsent()) return;
-          return origSendRetriable.apply(this, args);
+        ph._send_retriable_request = function (options, ...rest) {
+          const g = activeGate();
+          if (!g.hasConsent() || g.isStale(options)) return;
+          return origSendRetriable.call(this, options, ...rest);
         };
       }
     }
@@ -591,7 +671,7 @@ export function createDocsAnalyticsController({
       rl.__skysayConsentGuarded = true;
       const origIsServerRateLimited = rl.isServerRateLimited;
       rl.isServerRateLimited = function (...args) {
-        if (!hasConsent()) return true;
+        if (!activeGate().hasConsent()) return true;
         return origIsServerRateLimited.apply(this, args);
       };
     }
@@ -601,27 +681,20 @@ export function createDocsAnalyticsController({
       if (typeof rq.retriableRequest === "function") {
         const origRetriable = rq.retriableRequest;
         rq.retriableRequest = function (options, transportOverride) {
-          if (!hasConsent() || isStaleRetryPayload(options)) return;
-          let tagged = options;
-          if (options && typeof options === "object") {
-            if (payloadDispatchGen && options.data && typeof options.data === "object") {
-              payloadDispatchGen.set(options.data, consentGeneration);
-            }
-            if (dispatchGenSym) {
-              tagged = { ...options, [dispatchGenSym]: consentGeneration };
-            }
-          }
-          return origRetriable.call(this, tagged, transportOverride);
+          const g = activeGate();
+          if (!g.hasConsent() || g.isStale(options)) return;
+          return origRetriable.call(this, g.tagDispatch(options), transportOverride);
         };
       }
       if (typeof rq._enqueue === "function") {
         const origEnqueue = rq._enqueue;
         rq._enqueue = function (requestOptions, retryAfterMs) {
-          if (!hasConsent()) {
+          const g = activeGate();
+          if (!g.hasConsent()) {
             clearRetryQueueState(this);
             return;
           }
-          if (isStaleRetryPayload(requestOptions)) {
+          if (g.isStale(requestOptions)) {
             return;
           }
           return origEnqueue.call(this, requestOptions, retryAfterMs);
@@ -630,18 +703,23 @@ export function createDocsAnalyticsController({
       if (typeof rq._flush === "function") {
         const origRetryFlush = rq._flush;
         rq._flush = function (...args) {
-          if (!hasConsent()) {
+          const g = activeGate();
+          if (!g.hasConsent()) {
             clearRetryQueueState(this);
             return;
           }
+          pruneStaleRetryEntries(this, g);
           return origRetryFlush.apply(this, args);
         };
       }
       if (typeof rq.unload === "function") {
         const origRetryUnload = rq.unload;
         rq.unload = function (...args) {
-          if (!hasConsent()) {
+          const g = activeGate();
+          if (!g.hasConsent()) {
             clearRetryQueueState(this);
+          } else {
+            pruneStaleRetryEntries(this, g);
           }
           return origRetryUnload.apply(this, args);
         };
@@ -653,14 +731,14 @@ export function createDocsAnalyticsController({
       if (typeof reqQ.enqueue === "function") {
         const origReqEnqueue = reqQ.enqueue;
         reqQ.enqueue = function (...args) {
-          if (!hasConsent()) return;
+          if (!activeGate().hasConsent()) return;
           return origReqEnqueue.apply(this, args);
         };
       }
       if (typeof reqQ._flush === "function") {
         const origReqFlush = reqQ._flush;
         reqQ._flush = function (...args) {
-          if (!hasConsent()) {
+          if (!activeGate().hasConsent()) {
             clearRequestQueueState(this);
             return;
           }
@@ -670,7 +748,7 @@ export function createDocsAnalyticsController({
       if (typeof reqQ.unload === "function") {
         const origReqUnload = reqQ.unload;
         reqQ.unload = function (...args) {
-          if (!hasConsent()) {
+          if (!activeGate().hasConsent()) {
             clearRequestQueueState(this);
           }
           return origReqUnload.apply(this, args);
@@ -833,6 +911,7 @@ export function createDocsAnalyticsController({
       script.referrerPolicy = "no-referrer";
       script.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(config.gaId)}`;
       script.onload = () => {
+        if (disposed) return;
         gaScriptLoaded = true;
         if (!hasConsent()) {
           setGaDisabled(true);
@@ -904,6 +983,8 @@ export function createDocsAnalyticsController({
         persistence: "localStorage+cookie",
         opt_out_capturing_by_default: true,
         opt_out_persistence_by_default: true,
+        disable_beacon: true,
+        __preview_disable_beacon: true,
         fetch_options: { referrerPolicy: "no-referrer" },
         person_profiles: "identified_only",
         capture_pageview: false,
@@ -930,8 +1011,8 @@ export function createDocsAnalyticsController({
         },
         before_send: (event) => {
           if (!event || !hasConsent()) return null;
-          if (event.event === "$snapshot") return sanitizeReplayEvent(event);
-          const redacted = redactCredentials(event, true, 0);
+          if (event.event === "$snapshot") return sanitizeReplayEvent(event, config.posthogKey);
+          const redacted = redactCredentials(event, true, 0, config.posthogKey);
           if (!redacted?.properties || typeof redacted.properties !== "object") return redacted;
           const explicitPath =
             event.event === "$pageview" && typeof redacted.properties.$pathname === "string"
@@ -1000,8 +1081,10 @@ export function createDocsAnalyticsController({
     script.async = true;
     script.referrerPolicy = "no-referrer";
     script.src = `${config.posthogHost}/static/array.js`;
+    posthogScriptEl = script;
     script.onload = () => {
       posthogLoading = false;
+      if (disposed) return;
       if (hasConsent()) {
         configureConsentedPostHog();
       } else {
@@ -1025,7 +1108,7 @@ export function createDocsAnalyticsController({
   }
 
   function syncConsent(consentValue, { withdrawn = false } = {}) {
-    if (!isEnabled) return;
+    if (!isEnabled || disposed) return;
     currentMeta = docsSurfaceMetadata(win.location.pathname, sectionMap);
     authoritativeConsent =
       consentValue === ANALYTICS_GRANTED
@@ -1086,7 +1169,7 @@ export function createDocsAnalyticsController({
   }
 
   function trackRoute(pathname) {
-    if (!isEnabled) return;
+    if (!isEnabled || disposed) return;
     currentMeta = docsSurfaceMetadata(pathname || win.location.pathname, sectionMap);
     if (mode === "consented") {
       sendGaPageView(currentMeta);
@@ -1101,8 +1184,25 @@ export function createDocsAnalyticsController({
   }
 
   function handlePageHide() {
-    if (!isEnabled || mode !== "cookieless") return;
+    if (!isEnabled || disposed || mode !== "cookieless") return;
     sendCookieless("$pageleave");
+  }
+
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    posthogLoading = false;
+    pendingPosthogRoutes.length = 0;
+    if (gaScriptEl) {
+      gaScriptEl.onload = null;
+      gaScriptEl.onerror = null;
+      gaScriptEl = null;
+    }
+    if (posthogScriptEl) {
+      posthogScriptEl.onload = null;
+      posthogScriptEl.onerror = null;
+      posthogScriptEl = null;
+    }
   }
 
   return {
@@ -1110,5 +1210,6 @@ export function createDocsAnalyticsController({
     syncConsent,
     trackRoute,
     handlePageHide,
+    dispose,
   };
 }

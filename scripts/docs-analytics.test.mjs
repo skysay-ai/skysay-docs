@@ -334,6 +334,8 @@ test("docs analytics runs cookieless with credential-free fetch, upgrades with f
   phScript.onload();
   assert.equal(initOpts.opt_out_capturing_by_default, true);
   assert.equal(initOpts.opt_out_persistence_by_default, true);
+  assert.equal(initOpts.disable_beacon, true);
+  assert.equal(initOpts.__preview_disable_beacon, true);
   assert.equal(initOpts.fetch_options.referrerPolicy, "no-referrer");
   assert.equal(initOpts.session_recording.compress_events, false);
   assert.equal(initOpts.session_recording.maskAllInputs, true);
@@ -373,11 +375,26 @@ test("docs analytics runs cookieless with credential-free fetch, upgrades with f
   assert.equal(redacted.properties.$el_text, "[redacted]");
   assert.equal(redacted.properties.$elements[0].attr__href, "/docs/[redacted]");
   assert.equal(redacted.properties.$referrer, "https://github.com");
+  const syntheticJsonVal = ["opaque", "json", "fixture", "999"].join("-");
+  const syntheticFieldVal = ["opaque", "field", "fixture", "888"].join("-");
   const scrubbedSnap = initOpts.before_send({
     event: "$snapshot",
-    properties: { $snapshot_data: [{ type: 4, data: { href: "https://skysay.ai/keys/sky_snap_1234?x=1" } }] },
+    properties: {
+      $snapshot_data: [
+        {
+          type: 4,
+          data: {
+            href: "https://skysay.ai/keys/sky_snap_1234?x=1",
+            text: JSON.stringify({ token: syntheticJsonVal }),
+            token: syntheticFieldVal,
+          },
+        },
+      ],
+    },
   });
   assert.equal(scrubbedSnap.properties.$snapshot_data[0].data.href, "https://skysay.ai/keys/[redacted]");
+  assert.equal(scrubbedSnap.properties.$snapshot_data[0].data.text, '{"token":"[redacted]"}');
+  assert.equal(scrubbedSnap.properties.$snapshot_data[0].data.token, "[redacted]");
   assert.equal(
     initOpts.before_send({ event: "$snapshot", properties: { $snapshot_data: [{ cv: "2024-10", type: 2, data: "packed" }] } }),
     null,
@@ -458,6 +475,84 @@ test("docs analytics stays withdrawn when localStorage write fails before PostHo
   phScript.onload();
   assert.equal(phInitCalled, false, "withdrawn state stays authoritative when persistence fails");
   assert.equal(browser.win[`ga-disable-${PRODUCTION_GA_ID}`], true);
+});
+
+test("docs analytics blocks stale retries across withdraw -> regrant -> failure -> unload on minified PostHog bundle shape and disposes obsolete controllers", () => {
+  const browser = createFakeBrowser({ local: { [ANALYTICS_CONSENT_STORAGE_KEY]: ANALYTICS_GRANTED } });
+  const config = resolveAnalyticsConfig("skysay.ai", {});
+
+  // 1. Disposing an obsolete controller invalidates its pending array.js load callback even when storage fails.
+  const staleController = createDocsAnalyticsController({ win: browser.win, config });
+  staleController.syncConsent(ANALYTICS_GRANTED);
+  const firstScript = browser.appendedScripts.find((n) => n.src.endsWith("/static/array.js"));
+  staleController.dispose();
+  let staleInitCount = 0;
+  browser.win.posthog = {
+    init: () => {
+      staleInitCount += 1;
+    },
+  };
+  firstScript.onload?.();
+  assert.equal(staleInitCount, 0, "disposed controller must not initialize PostHog");
+
+  // 2. Active controller guards Terser-mangled PostHog RetryQueue (Dc/js) at unload & final transport boundary.
+  const activeBrowser = createFakeBrowser({ local: { [ANALYTICS_CONSENT_STORAGE_KEY]: ANALYTICS_GRANTED } });
+  const activeController = createDocsAnalyticsController({ win: activeBrowser.win, config });
+  activeController.syncConsent(ANALYTICS_GRANTED);
+  const wireSent = [];
+  const inFlightFailures = [];
+  const mangledRetryQueue = {
+    Dc: [],
+    retriableRequest(reqOpts) {
+      const { retriesPerformedSoFar = 0, ...options } = reqOpts;
+      if (activeBrowser.win.posthog.rateLimiter.isServerRateLimited(options.batchKey)) return;
+      wireSent.push(options);
+      inFlightFailures.push(() => {
+        this.Dc.push({ retryAt: 0, requestOptions: { retriesPerformedSoFar: retriesPerformedSoFar + 1, ...options } });
+      });
+    },
+    resume() {},
+    unload() {
+      for (const item of this.Dc) {
+        activeBrowser.win.posthog._send_request({ ...item.requestOptions, transport: "sendBeacon" });
+      }
+      this.Dc = [];
+    },
+  };
+  activeBrowser.win.posthog = {
+    Sd: mangledRetryQueue,
+    rateLimiter: { isServerRateLimited: () => false },
+    _send_request(opts) {
+      if (this.rateLimiter.isServerRateLimited(opts.batchKey)) return;
+      wireSent.push(opts);
+    },
+    init: (_k, opts) => opts.loaded?.(activeBrowser.win.posthog),
+    opt_in_capturing: () => {},
+    opt_out_capturing: () => {},
+    stopSessionRecording: () => {},
+    startSessionRecording: () => {},
+    capture: () => {},
+  };
+  activeBrowser.appendedScripts.find((n) => n.src.endsWith("/static/array.js")).onload();
+
+  mangledRetryQueue.retriableRequest({ url: "/e/", data: { event: "$pageview", distinct_id: "old-id" } });
+  assert.equal(wireSent.length, 1);
+  persistAnalyticsConsent(activeBrowser.localStorage, ANALYTICS_DENIED);
+  activeController.syncConsent(ANALYTICS_DENIED, { withdrawn: true });
+  persistAnalyticsConsent(activeBrowser.localStorage, ANALYTICS_GRANTED);
+  activeController.syncConsent(ANALYTICS_GRANTED);
+
+  wireSent.length = 0;
+  inFlightFailures[0]();
+  assert.equal(mangledRetryQueue.Dc.length, 1);
+  mangledRetryQueue.unload();
+  assert.equal(wireSent.length, 0, "stale pre-withdrawal payload rejected on unload after regrant");
+
+  // 3. Opaque generated tokens are stripped from cookieless UTMs while normal sources pass.
+  assert.equal(cleanChannelTag("Ab9kLm2pQr7sTu4vWx8yZ0"), null);
+  assert.equal(cleanChannelTag("deadbeef1234567890abcdef"), null);
+  assert.equal(cleanChannelTag("550e8400-e29b-41d4-a716-446655440000"), null);
+  assert.equal(cleanChannelTag("email_newsletter_2026"), "email_newsletter_2026");
 });
 
 test("docs analytics cancels pending GA script and queued grant commands if withdrawn before gtag/js loads", () => {

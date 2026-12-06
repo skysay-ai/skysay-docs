@@ -80,6 +80,8 @@ export function DocsAnalytics() {
       window.removeEventListener("storage", sync);
       window.removeEventListener(OPEN_COOKIE_SETTINGS_EVENT, openSettings);
       window.removeEventListener("pagehide", onPageHide);
+      controller.dispose();
+      if (controllerRef.current === controller) controllerRef.current = null;
     };
   }, []);
 
