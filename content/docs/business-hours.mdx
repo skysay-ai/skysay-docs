@@ -1,0 +1,62 @@
+---
+title: Business hours and after-hours rules
+description: Configure timezone-aware weekly opening windows, split shifts, holiday closures, and after-hours behavior per AI agent or phone number across voice calls and messaging.
+icon: Clock
+---
+
+Every AI agent and every phone number can carry its own timezone-aware business-hours schedule and after-hours rule. Skysay evaluates the schedule at call admission and on every text messaging turn, giving the AI receptionist exact open/closed status, next opening time, and after-hours instructions across inbound calls, outbound calls, website chat, Telegram, SMS, and WhatsApp.
+
+## How schedule resolution works
+
+1. **Phone-number override first**: If the call or SMS/WhatsApp thread uses a workspace phone number with an enabled schedule, Skysay evaluates that phone number's schedule.
+2. **Agent schedule fallback**: Otherwise, Skysay evaluates the assigned AI agent's enabled schedule.
+3. **Always open when unconfigured**: If neither has an enabled schedule, no business-hours variables are injected and existing prompts behave unchanged.
+
+## Supported schedules and holidays
+
+- **Any IANA time zone**: Use any valid IANA zone such as `Asia/Dubai`, `Asia/Riyadh`, `America/New_York`, or `Europe/London`. DST spring-forward gaps and fall-back folds are handled automatically.
+- **Up to 4 non-overlapping windows per weekday (`mon`..`sun`)**: Supports standard Mon-Fri hours, Sun-Thu schedules, split shifts (such as Friday `09:00-12:00` and `14:00-17:00`), and full-day `00:00-24:00` windows. Start times are inclusive and end times are exclusive.
+- **Workspace holidays**: Add up to 200 project-scoped `YYYY-MM-DD` dates. On a holiday, the schedule evaluates as `closed_holiday`, exposes the holiday name, and scans forward past consecutive holidays to compute `next_opening_at`.
+- **After-hours actions**: Choose one of `take_message`, `offer_callback`, `book_next_day`, or `transfer_when_open`, plus an optional custom `after_hours_message` (up to 500 characters).
+
+## Configuring in the workspace
+
+Open any AI agent, select the **Phone** section, and scroll to **Business hours & after-hours rules**:
+
+- Pick a quick preset (such as **Sun-Thu + Fri split (UAE)**, **Mon-Fri**, **Sun-Thu**, or **Mon-Sat**) or edit individual weekday windows directly.
+- Set the IANA time zone, after-hours action, and optional after-hours message, then click **Save business hours**.
+- Add or remove project holiday dates under **Workspace holidays**.
+
+## Voice call variables
+
+When an enabled schedule applies to a voice call, Skysay freezes five built-in `call.*` variables into the call admission snapshot:
+
+| Variable | Type | Description |
+| --- | --- | --- |
+| `call.is_open` | `boolean` | `true` inside an active opening window on a non-holiday; `false` when closed. Use in templates with `{{#call.is_open}}...{{/call.is_open}}` and `{{^call.is_open}}...{{/call.is_open}}`. |
+| `call.next_opening_at` | `string` | Next opening instant as an ISO-8601 timestamp with local offset when closed (omitted while open). |
+| `call.after_hours_action` | `string` | Configured action (`take_message`, `offer_callback`, `book_next_day`, or `transfer_when_open`). |
+| `call.after_hours_message` | `string` | Optional customer-authored after-hours note (omitted if blank). |
+| `call.business_hours_timezone` | `string` | IANA time zone used to evaluate the schedule. |
+
+## Omnichannel messaging turns
+
+On text messaging turns (website chat, Telegram, SMS, and WhatsApp), Skysay injects an escaped, data-only `<business_hours>` block into the AI agent's system context containing `is_open`, `timezone`, `current_window_end` (when open), or `holiday`, `next_opening_at`, `after_hours_action`, and `after_hours_message` (when closed).
+
+## REST API and MCP parity
+
+Every operation is available over both REST and MCP with identical tenant scoping and validation:
+
+| REST operation | MCP tool | Required scope |
+| --- | --- | --- |
+| `GET /v1/agents/{agent_id}/business-hours` | `get_agent_business_hours` | `agents:read` |
+| `PUT /v1/agents/{agent_id}/business-hours` | `set_agent_business_hours` | `agents:write` |
+| `DELETE /v1/agents/{agent_id}/business-hours` | `delete_agent_business_hours` | `agents:write` |
+| `GET /v1/numbers/{number_id}/business-hours` | `get_number_business_hours` | `numbers:read` |
+| `PUT /v1/numbers/{number_id}/business-hours` | `set_number_business_hours` | `numbers:write` |
+| `DELETE /v1/numbers/{number_id}/business-hours` | `delete_number_business_hours` | `numbers:write` |
+| `GET /v1/business-hours/holidays` | `list_business_hours_holidays` | `agents:read` |
+| `POST /v1/business-hours/holidays` | `create_business_hours_holiday` | `agents:write` |
+| `DELETE /v1/business-hours/holidays/{holiday_id}` | `delete_business_hours_holiday` | `agents:write` |
+
+Pass `?at=2026-12-11T08:00:00Z` to either `GET .../business-hours` endpoint (or `at` to the matching MCP tool) to preview open/closed evaluation at any timestamp without modifying saved rules.

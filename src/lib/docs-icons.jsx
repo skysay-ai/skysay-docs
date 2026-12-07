@@ -25,6 +25,7 @@ import {
   ChatBubble,
   ChatBubbleTranslate,
   ChatLines,
+  Clock,
   ClockRotateRight,
   CloudSync,
   Coins,
@@ -131,6 +132,7 @@ const ICONS = {
 
   // --- section separators (content/docs/meta.json) ---
   Rocket,
+  Clock,
   ClockRotateRight,
   GraduationCap,
   Compass,
