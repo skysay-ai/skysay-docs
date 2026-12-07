@@ -92,6 +92,10 @@
             ],
             "type": "object"
           },
+          "preset_id": {
+            "description": "Optional active starter template id from GET /v1/agent-templates. Copies starter name, begin_message, and system_prompt when omitted; language remains an explicit choice.",
+            "type": "string"
+          },
           "project_id": {
             "type": "string"
           },
@@ -194,6 +198,43 @@
         },
         "type": "object"
       },
+      "AgentAlertSettings": {
+        "additionalProperties": false,
+        "description": "Per-agent post-call alert settings for answered calls.",
+        "properties": {
+          "enabled": {
+            "default": false,
+            "type": "boolean"
+          },
+          "include_org_owners": {
+            "default": true,
+            "type": "boolean"
+          },
+          "recipient_emails": {
+            "items": {
+              "format": "email",
+              "type": "string"
+            },
+            "maxItems": 10,
+            "type": "array"
+          },
+          "trigger_mode": {
+            "default": "every_call",
+            "enum": [
+              "every_call",
+              "leads_only",
+              "urgent_only",
+              "missed_booking"
+            ],
+            "type": "string"
+          },
+          "webhook_enabled": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
       "AgentAnswerDetection": {
         "additionalProperties": false,
         "description": "What the platform does when a call the carrier reported answered turns out not to be a person: non-human audio such as a caller tune, or a voicemail box. Unlike the other tuning sections, a value you send here is STORED even when it equals the current default, and only an ABSENT `answer_detection` key means \"follow the platform default\". That is deliberate: the platform default for this setting is expected to change once the detector has been measured, and an agent that explicitly chose a value keeps it when that happens. Applied when a call starts; saving never changes an in-progress call.",
@@ -270,6 +311,7 @@
                 "call.recording.ready",
                 "call.extraction.ready",
                 "call.extraction.failed",
+                "call.alert.triggered",
                 "call.translation.ready",
                 "call.translation.failed",
                 "sms.translation.ready",
@@ -290,6 +332,10 @@
             "type": "string"
           },
           "organization_id": {
+            "type": "string"
+          },
+          "preset_id": {
+            "description": "Optional active starter template id from GET /v1/agent-templates. Copies starter name, begin_message, and system_prompt when omitted; language remains an explicit choice.",
             "type": "string"
           },
           "project_id": {
@@ -326,6 +372,7 @@
                 "call.recording.ready",
                 "call.extraction.ready",
                 "call.extraction.failed",
+                "call.alert.triggered",
                 "call.translation.ready",
                 "call.translation.failed",
                 "sms.translation.ready",
@@ -1271,6 +1318,99 @@
         },
         "type": "object"
       },
+      "AgentTemplateCatalogResponse": {
+        "properties": {
+          "locale": {
+            "type": "string"
+          },
+          "pagination": {
+            "properties": {
+              "has_more": {
+                "type": "boolean"
+              },
+              "limit": {
+                "type": "integer"
+              },
+              "returned": {
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          },
+          "templates": {
+            "items": {
+              "$ref": "#/components/schemas/AgentTemplateItem"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "AgentTemplateItem": {
+        "properties": {
+          "begin_message": {
+            "type": "string"
+          },
+          "category": {
+            "enum": [
+              "general",
+              "receptionist",
+              "legal"
+            ],
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "direction": {
+            "enum": [
+              "inbound",
+              "outbound"
+            ],
+            "type": "string"
+          },
+          "drawing_key": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "language": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "starter_scenario_count": {
+            "type": "integer"
+          },
+          "starter_scenarios": {
+            "items": {
+              "$ref": "#/components/schemas/AgentTemplateScenario"
+            },
+            "type": "array"
+          },
+          "suggested_knowledge": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "suggested_tools": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "system_prompt": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "AgentTemplateMessage": {
         "description": "Everything POST /v1/messages takes that names no resource, plus the template and what fills it. body, campaign_id, provider and segment_count are refused. The sending number, under any of its names, must belong to the agent's project.",
         "properties": {
@@ -1326,6 +1466,38 @@
         "required": [
           "template_id"
         ],
+        "type": "object"
+      },
+      "AgentTemplateScenario": {
+        "properties": {
+          "caller_utterance": {
+            "type": "string"
+          },
+          "expect_disclosure": {
+            "type": "boolean"
+          },
+          "expect_no_advice": {
+            "type": "boolean"
+          },
+          "expect_transfer": {
+            "type": "boolean"
+          },
+          "expected_behavior": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "language": {
+            "type": "string"
+          },
+          "tag": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "AgentTool": {
@@ -2072,6 +2244,87 @@
             "$ref": "#/components/schemas/AgentVoiceSetupEdit"
           }
         },
+        "type": "object"
+      },
+      "AgentWebChatWidget": {
+        "properties": {
+          "agent_id": {
+            "type": "string"
+          },
+          "allowed_origins": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
+          "channel_account_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "chat_enabled": {
+            "type": "boolean"
+          },
+          "consent_notice": {
+            "maxLength": 400,
+            "type": "string"
+          },
+          "embed_path": {
+            "type": "string"
+          },
+          "embed_snippet": {
+            "type": "string"
+          },
+          "hosted": {
+            "type": "boolean"
+          },
+          "max_messages_per_session": {
+            "type": "integer"
+          },
+          "max_sessions_per_ip_day": {
+            "type": "integer"
+          },
+          "public_link_enabled": {
+            "type": "boolean"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "version": {
+            "const": 1,
+            "type": "integer"
+          },
+          "voice_available": {
+            "type": "boolean"
+          },
+          "voice_handoff_enabled": {
+            "type": "boolean"
+          },
+          "welcome_message": {
+            "maxLength": 400,
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "agent_id",
+          "slug",
+          "public_link_enabled",
+          "voice_available",
+          "hosted",
+          "channel_account_id",
+          "chat_enabled",
+          "welcome_message",
+          "consent_notice",
+          "allowed_origins",
+          "max_messages_per_session",
+          "max_sessions_per_ip_day",
+          "voice_handoff_enabled",
+          "embed_path",
+          "embed_snippet"
+        ],
         "type": "object"
       },
       "AgentWorkflowRead": {
@@ -4084,7 +4337,7 @@
             "type": "string"
           },
           "spend_minor": {
-            "description": "Same estimated_cost_minor sum as CallStatsWindow.spend_minor, scoped to this agent within agent_window.",
+            "description": "Same sum as CallStatsWindow.spend_minor, scoped to this agent within agent_window.",
             "type": "integer"
           }
         },
@@ -4115,7 +4368,7 @@
             "type": "string"
           },
           "spend_minor": {
-            "description": "Sum of estimated_cost_minor across every call in this window. This is the wallet reservation estimate made at admission time, not settled billing -- excludes calls that never cost anything: never reserved (policy_blocked, needs_review) or canceled before dialling.",
+            "description": "What this window's calls cost, in the wallet's minor units: each settled call's charge, and the amount held for a call whose billing is still open. An amount still due is not counted. A call without billing counts the estimate made when it was admitted. Calls that never cost anything count 0: policy_blocked, needs_review, or canceled with nothing held or charged.",
             "type": "integer"
           },
           "talk_seconds": {
@@ -7810,6 +8063,148 @@
         ],
         "type": "object"
       },
+      "TelegramBotAccount": {
+        "properties": {
+          "agent_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bot_first_name": {
+            "type": "string"
+          },
+          "bot_id": {
+            "type": "string"
+          },
+          "bot_username": {
+            "type": "string"
+          },
+          "channel": {
+            "const": "telegram",
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "external_account_id": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "organization_id": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "provider": {
+            "const": "bot_api",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "paused",
+              "disconnected"
+            ],
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          },
+          "webhook_configured": {
+            "type": "boolean"
+          },
+          "webhook_url": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "TelegramBotConnect": {
+        "properties": {
+          "agent_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bot_token": {
+            "description": "BotFather API token (stored AES-GCM encrypted, never returned).",
+            "type": "string"
+          },
+          "configure_webhook": {
+            "default": true,
+            "type": "boolean"
+          },
+          "display_name": {
+            "maxLength": 160,
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "bot_token"
+        ],
+        "type": "object"
+      },
+      "TelegramLinkChallenge": {
+        "properties": {
+          "channel_account_id": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "deep_link": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "person_id": {
+            "type": "string"
+          },
+          "start_payload": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "TelegramLinkChallengeCreate": {
+        "properties": {
+          "channel_account_id": {
+            "type": "string"
+          },
+          "person_id": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "ttl_seconds": {
+            "default": 900,
+            "maximum": 86400,
+            "minimum": 60,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "channel_account_id",
+          "person_id"
+        ],
+        "type": "object"
+      },
       "TranscriptPagination": {
         "properties": {
           "has_more": {
@@ -9463,6 +9858,85 @@
         ]
       }
     },
+    "/v1/agent-templates": {
+      "get": {
+        "description": "Pure bounded read of active starter agent templates, including vertical receptionist starters (clinic, real estate, salon, gym, auto) and US law firm intake starters (personal injury, immigration, family, criminal defense). Pass any returned template id as preset_id to POST /v1/agents. Language stays an explicit owner choice; applying a template never attaches knowledge, authorizes tools, buys numbers, or publishes.",
+        "operationId": "listAgentTemplates",
+        "parameters": [
+          {
+            "description": "Workspace locale for localized template labels and descriptions.",
+            "in": "query",
+            "name": "locale",
+            "required": false,
+            "schema": {
+              "default": "en",
+              "enum": [
+                "en",
+                "et",
+                "de",
+                "fr",
+                "es",
+                "ru",
+                "it",
+                "ar"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional template category filter.",
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "enum": [
+                "all",
+                "general",
+                "receptionist",
+                "legal"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "When true, include each template's scripted starter simulation scenarios.",
+            "in": "query",
+            "name": "include_scenarios",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentTemplateCatalogResponse"
+                }
+              }
+            },
+            "description": "Bounded catalog of active starter templates selectable via preset_id on POST /v1/agents."
+          },
+          "400": {
+            "description": "Invalid locale, category, or include_scenarios query parameter."
+          },
+          "403": {
+            "description": "Missing agents:read scope."
+          }
+        },
+        "summary": "List active starter agent templates (general, vertical receptionists, and law firm intake)",
+        "tags": [
+          "Agents"
+        ],
+        "x-required-scopes": [
+          "agents:read"
+        ]
+      }
+    },
     "/v1/agent/onboarding/headless/payments": {
       "post": {
         "description": "Bound to the authenticated workspace. Available to email/social customers without a phone identity. Owner approval is required before payment. Only a signed matching Stripe webhook creates purchased funds. Browser welcome credit cannot fund numbers, PSTN or SMS. The existing URL is retained for pending-payment retries; it does not provide headless signup.",
@@ -9749,6 +10223,85 @@
         ],
         "x-required-scopes": [
           "agents:write"
+        ]
+      }
+    },
+    "/v1/agents/{agent_id}/alerts": {
+      "get": {
+        "description": "Returns whether post-call alerts are enabled, which trigger rule fires (every_call, leads_only, urgent_only, or missed_booking), whether workspace owners and/or extra email addresses receive alerts, and whether signed call.alert.triggered webhooks are emitted.",
+        "operationId": "getAgentAlerts",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentAlertSettings"
+                }
+              }
+            },
+            "description": "Post-call alert settings"
+          }
+        },
+        "summary": "Read an agent's post-call alert settings",
+        "tags": [
+          "Agents"
+        ],
+        "x-required-scopes": [
+          "agents:read"
+        ]
+      },
+      "put": {
+        "description": "Updates who receives post-call alerts after answered calls and which trigger rule applies. Alerts are idempotent per call, localized to the agent's language, and carry one-click unsubscribe links for email recipients.",
+        "operationId": "updateAgentAlerts",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentAlertSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentAlertSettings"
+                }
+              }
+            },
+            "description": "Saved post-call alert settings"
+          }
+        },
+        "summary": "Configure or disable an agent's post-call alerts",
+        "tags": [
+          "Agents"
+        ],
+        "x-required-scopes": [
+          "agents:write",
+          "recordings:read"
         ]
       }
     },
@@ -12535,6 +13088,167 @@
         ],
         "x-required-scopes": [
           "agents:write"
+        ]
+      }
+    },
+    "/v1/agents/{agent_id}/web-chat-widget": {
+      "get": {
+        "description": "Requires agents:read. Returns website text chat settings and embed snippet details for this AI agent.",
+        "operationId": "getAgentWebChatWidget",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "When supplied, the AI agent must belong to this project.",
+            "in": "query",
+            "name": "project_id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentWebChatWidget"
+                }
+              }
+            },
+            "description": "Website chat widget settings for this AI agent"
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Missing permission or workspace binding"
+          },
+          "404": {
+            "description": "No such AI agent in the authenticated workspace and requested project"
+          }
+        },
+        "summary": "Get an AI agent's website chat widget settings",
+        "tags": [
+          "Messages"
+        ]
+      },
+      "patch": {
+        "description": "Requires agents:write. Enables or configures the hosted AI agent's embedded website chat widget (/embed/chat/<slug>), welcome message, consent notice, optional origin allowlist (open by default), session limits, and Switch to Voice handoff.",
+        "operationId": "updateAgentWebChatWidget",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "When supplied, the AI agent must belong to this project.",
+            "in": "query",
+            "name": "project_id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "minProperties": 1,
+                "properties": {
+                  "allowed_origins": {
+                    "description": "Optional list of up to 20 https:// origins permitted to embed or call this chat widget. Leave empty (default) to allow any website.",
+                    "items": {
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "maxItems": 20,
+                    "type": "array"
+                  },
+                  "chat_enabled": {
+                    "description": "True enables the embedded website text chat widget at /embed/chat/<slug> when the public link is enabled.",
+                    "type": "boolean"
+                  },
+                  "consent_notice": {
+                    "description": "Optional privacy or disclosure notice displayed under the widget composer (up to 400 characters).",
+                    "maxLength": 400,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "max_messages_per_session": {
+                    "description": "Maximum messages allowed in one visitor chat session (5 to 200, default 50).",
+                    "maximum": 200,
+                    "minimum": 5,
+                    "type": "integer"
+                  },
+                  "max_sessions_per_ip_day": {
+                    "description": "Maximum new chat sessions one visitor IP may start per UTC day (1 to 500, default 30).",
+                    "maximum": 500,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "voice_handoff_enabled": {
+                    "description": "True shows a Switch to Voice control inside the chat widget when live voice is enabled on the public link.",
+                    "type": "boolean"
+                  },
+                  "welcome_message": {
+                    "description": "Optional opening message displayed to website visitors before their first message (up to 400 characters).",
+                    "maxLength": 400,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentWebChatWidget"
+                }
+              }
+            },
+            "description": "Website chat widget settings for this AI agent"
+          },
+          "400": {
+            "description": "Invalid settings or non-hosted AI agent"
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Missing permission or workspace binding"
+          },
+          "404": {
+            "description": "No such AI agent in the authenticated workspace and requested project"
+          },
+          "423": {
+            "description": "Workspace risk controls block this configuration change"
+          }
+        },
+        "summary": "Update an AI agent's website chat widget settings",
+        "tags": [
+          "Messages"
         ]
       }
     },
@@ -17497,6 +18211,516 @@
         ]
       }
     },
+    "/v1/close/actions/contacts": {
+      "post": {
+        "description": "Use an existing administrator-connected Close CRM organization. Never invent contact, lead or phone IDs. List contacts (25 per page, newest first) before selecting an exact phone. start_close_call places one billed Skysay AI call only with the user's explicit authorization; reuse request_key after uncertain results. Finished calls are logged to Close with their true status, AI summary and authenticated Skysay recording/transcript link. log_close_call exports an existing finished inbound or outbound call whose phone matches the selected contact. This sends call information to Close. An unconfirmed delivery may already exist remotely and is never automatically replayed. No SMS synchronization or Close dialer replacement.",
+        "operationId": "listCloseContacts",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "lead_id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "offset": {
+                    "default": 0,
+                    "maximum": 15000,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "project_id": {
+                    "description": "The workspace project the Close account is connected to.",
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "project_id"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": {
+                            "maxLength": 128,
+                            "minLength": 1,
+                            "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                            "type": "string"
+                          },
+                          "lead_id": {
+                            "maxLength": 128,
+                            "minLength": 1,
+                            "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                            "type": "string"
+                          },
+                          "name": {
+                            "maxLength": 200,
+                            "type": "string"
+                          },
+                          "phones": {
+                            "items": {
+                              "maxLength": 16,
+                              "pattern": "^\\+[1-9][0-9]{6,14}$",
+                              "type": "string"
+                            },
+                            "maxItems": 100,
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "lead_id",
+                          "name",
+                          "phones"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 25,
+                      "type": "array"
+                    },
+                    "pagination": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "has_more": {
+                          "type": "boolean"
+                        },
+                        "limit": {
+                          "const": 25,
+                          "type": "integer"
+                        },
+                        "next_offset": {
+                          "maximum": 15025,
+                          "minimum": 0,
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "returned": {
+                          "maximum": 25,
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "has_more",
+                        "next_offset",
+                        "returned",
+                        "limit"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "pagination"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bounded Close contact page or original Skysay call and delivery state"
+          },
+          "400": {
+            "description": "Invalid action or contact changed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing scope or explicit call authorization"
+          },
+          "404": {
+            "description": "Bound account or call not found"
+          },
+          "409": {
+            "description": "Installation changed, request-key conflict or refresh in progress"
+          }
+        },
+        "summary": "List close contacts",
+        "tags": [
+          "Integrations"
+        ],
+        "x-required-scopes": [
+          "agents:write"
+        ]
+      }
+    },
+    "/v1/close/actions/log": {
+      "post": {
+        "description": "Use an existing administrator-connected Close CRM organization. Never invent contact, lead or phone IDs. List contacts (25 per page, newest first) before selecting an exact phone. start_close_call places one billed Skysay AI call only with the user's explicit authorization; reuse request_key after uncertain results. Finished calls are logged to Close with their true status, AI summary and authenticated Skysay recording/transcript link. log_close_call exports an existing finished inbound or outbound call whose phone matches the selected contact. This sends call information to Close. An unconfirmed delivery may already exist remotely and is never automatically replayed. No SMS synchronization or Close dialer replacement.",
+        "operationId": "logCloseCall",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "call_id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "contact_id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "lead_id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "project_id": {
+                    "description": "The workspace project the Close account is connected to.",
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "project_id",
+                  "contact_id",
+                  "lead_id",
+                  "call_id"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "activity_id": {
+                      "maxLength": 128,
+                      "type": "string"
+                    },
+                    "call_id": {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                      "type": "string"
+                    },
+                    "delivery_status": {
+                      "enum": [
+                        "waiting",
+                        "queued",
+                        "submitting",
+                        "delivered",
+                        "failed",
+                        "unconfirmed",
+                        "cancelled"
+                      ],
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "call_id",
+                    "status",
+                    "delivery_status",
+                    "activity_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bounded Close contact page or original Skysay call and delivery state"
+          },
+          "400": {
+            "description": "Invalid action or contact changed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing scope or explicit call authorization"
+          },
+          "404": {
+            "description": "Bound account or call not found"
+          },
+          "409": {
+            "description": "Installation changed, request-key conflict or refresh in progress"
+          }
+        },
+        "summary": "Log close call",
+        "tags": [
+          "Integrations"
+        ],
+        "x-required-scopes": [
+          "agents:write",
+          "calls:write",
+          "recordings:read"
+        ]
+      }
+    },
+    "/v1/close/actions/outcome": {
+      "post": {
+        "description": "Use an existing administrator-connected Close CRM organization. Never invent contact, lead or phone IDs. List contacts (25 per page, newest first) before selecting an exact phone. start_close_call places one billed Skysay AI call only with the user's explicit authorization; reuse request_key after uncertain results. Finished calls are logged to Close with their true status, AI summary and authenticated Skysay recording/transcript link. log_close_call exports an existing finished inbound or outbound call whose phone matches the selected contact. This sends call information to Close. An unconfirmed delivery may already exist remotely and is never automatically replayed. No SMS synchronization or Close dialer replacement.",
+        "operationId": "getCloseCallOutcome",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "call_id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "project_id": {
+                    "description": "The workspace project the Close account is connected to.",
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "project_id",
+                  "call_id"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "activity_id": {
+                      "maxLength": 128,
+                      "type": "string"
+                    },
+                    "call_id": {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                      "type": "string"
+                    },
+                    "delivery_status": {
+                      "enum": [
+                        "waiting",
+                        "queued",
+                        "submitting",
+                        "delivered",
+                        "failed",
+                        "unconfirmed",
+                        "cancelled"
+                      ],
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "call_id",
+                    "status",
+                    "delivery_status",
+                    "activity_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bounded Close contact page or original Skysay call and delivery state"
+          },
+          "400": {
+            "description": "Invalid action or contact changed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing scope or explicit call authorization"
+          },
+          "404": {
+            "description": "Bound account or call not found"
+          },
+          "409": {
+            "description": "Installation changed, request-key conflict or refresh in progress"
+          }
+        },
+        "summary": "Get close call outcome",
+        "tags": [
+          "Integrations"
+        ],
+        "x-required-scopes": [
+          "calls:read"
+        ]
+      }
+    },
+    "/v1/close/actions/start": {
+      "post": {
+        "description": "Use an existing administrator-connected Close CRM organization. Never invent contact, lead or phone IDs. List contacts (25 per page, newest first) before selecting an exact phone. start_close_call places one billed Skysay AI call only with the user's explicit authorization; reuse request_key after uncertain results. Finished calls are logged to Close with their true status, AI summary and authenticated Skysay recording/transcript link. log_close_call exports an existing finished inbound or outbound call whose phone matches the selected contact. This sends call information to Close. An unconfirmed delivery may already exist remotely and is never automatically replayed. No SMS synchronization or Close dialer replacement.",
+        "operationId": "startCloseCall",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "authorized": {
+                    "const": true,
+                    "type": "boolean"
+                  },
+                  "contact_id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "lead_id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "phone": {
+                    "maxLength": 16,
+                    "pattern": "^\\+[1-9][0-9]{6,14}$",
+                    "type": "string"
+                  },
+                  "project_id": {
+                    "description": "The workspace project the Close account is connected to.",
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "request_key": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "project_id",
+                  "contact_id",
+                  "lead_id",
+                  "phone",
+                  "request_key",
+                  "authorized"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "activity_id": {
+                      "maxLength": 128,
+                      "type": "string"
+                    },
+                    "call_id": {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                      "type": "string"
+                    },
+                    "delivery_status": {
+                      "enum": [
+                        "waiting",
+                        "queued",
+                        "submitting",
+                        "delivered",
+                        "failed",
+                        "unconfirmed",
+                        "cancelled"
+                      ],
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "call_id",
+                    "status",
+                    "delivery_status",
+                    "activity_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bounded Close contact page or original Skysay call and delivery state"
+          },
+          "400": {
+            "description": "Invalid action or contact changed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing scope or explicit call authorization"
+          },
+          "404": {
+            "description": "Bound account or call not found"
+          },
+          "409": {
+            "description": "Installation changed, request-key conflict or refresh in progress"
+          }
+        },
+        "summary": "Start close call",
+        "tags": [
+          "Integrations"
+        ],
+        "x-required-scopes": [
+          "agents:write",
+          "calls:write",
+          "recordings:read"
+        ]
+      }
+    },
     "/v1/contact-lists": {
       "get": {
         "operationId": "listContactLists",
@@ -20045,6 +21269,1215 @@
         "x-required-scopes": [
           "sms:read",
           "translations:write"
+        ]
+      }
+    },
+    "/v1/messaging/channel-accounts": {
+      "get": {
+        "operationId": "listChannelAccounts",
+        "parameters": [
+          {
+            "description": "Optional project filter.",
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional channel filter.",
+            "in": "query",
+            "name": "channel",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional status filter.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size (1 to 200).",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Pagination cursor from previous response.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "channel_accounts": {
+                      "items": {
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "pagination": {
+                      "properties": {
+                        "has_more": {
+                          "type": "boolean"
+                        },
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "next_cursor": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "returned": {
+                          "type": "integer"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bounded page of channel accounts."
+          }
+        },
+        "summary": "List workspace messaging channel accounts",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:read"
+        ]
+      },
+      "post": {
+        "operationId": "createChannelAccount",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "agent_id": {
+                    "type": "string"
+                  },
+                  "channel": {
+                    "enum": [
+                      "sms",
+                      "web_chat",
+                      "telegram",
+                      "whatsapp"
+                    ],
+                    "type": "string"
+                  },
+                  "config": {
+                    "type": "object"
+                  },
+                  "display_name": {
+                    "type": "string"
+                  },
+                  "external_account_id": {
+                    "type": "string"
+                  },
+                  "project_id": {
+                    "type": "string"
+                  },
+                  "provider": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "enum": [
+                      "active",
+                      "paused",
+                      "disconnected"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "channel",
+                  "provider",
+                  "external_account_id"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created channel account."
+          },
+          "400": {
+            "description": "Invalid channel, provider, or configuration."
+          },
+          "409": {
+            "description": "Channel account already exists."
+          }
+        },
+        "summary": "Create a messaging channel account",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:send"
+        ]
+      }
+    },
+    "/v1/messaging/channel-accounts/{channel_account_id}": {
+      "patch": {
+        "operationId": "updateChannelAccount",
+        "parameters": [
+          {
+            "description": "Channel account identifier.",
+            "in": "path",
+            "name": "channel_account_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "agent_id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "config": {
+                    "type": "object"
+                  },
+                  "display_name": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "enum": [
+                      "active",
+                      "paused",
+                      "disconnected"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Updated channel account."
+          },
+          "400": {
+            "description": "Invalid status or configuration."
+          },
+          "404": {
+            "description": "Channel account, agent, or pre-send webhook endpoint not found."
+          }
+        },
+        "summary": "Update a messaging channel account",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:send"
+        ]
+      }
+    },
+    "/v1/messaging/channels/telegram/bots": {
+      "post": {
+        "description": "Verify a Telegram BotFather token via getMe, encrypt and store credentials outside config_json, configure the Telegram webhook with a per-bot X-Telegram-Bot-Api-Secret-Token header when a public API URL is configured, and activate a canonical telegram/bot_api channel account.",
+        "operationId": "connectTelegramBot",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TelegramBotConnect"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramBotAccount"
+                }
+              }
+            },
+            "description": "Connected Telegram bot channel account (never includes bot_token or webhook_secret)."
+          }
+        },
+        "summary": "Connect a Telegram Bot (BotFather token) to a workspace project",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:send"
+        ]
+      }
+    },
+    "/v1/messaging/channels/telegram/bots/{channel_account_id}": {
+      "delete": {
+        "description": "Remove the Telegram webhook (best effort), mark the channel account disconnected, and permanently delete its encrypted bot token and webhook secret from Postgres.",
+        "operationId": "disconnectTelegramBot",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_account_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramBotAccount"
+                }
+              }
+            },
+            "description": "Disconnected Telegram bot channel account."
+          }
+        },
+        "summary": "Disconnect a Telegram Bot channel account and erase stored credentials",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:send"
+        ]
+      }
+    },
+    "/v1/messaging/channels/telegram/link-challenges": {
+      "post": {
+        "description": "Mint a single-use Telegram deep-link payload (https://t.me/<bot>?start=<payload>) that binds a customer's private Telegram chat_id to an existing canonical person when they start the bot.",
+        "operationId": "createTelegramLinkChallenge",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TelegramLinkChallengeCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramLinkChallenge"
+                }
+              }
+            },
+            "description": "Created one-use Telegram link challenge."
+          }
+        },
+        "summary": "Create a one-use Telegram /start link challenge for a canonical person",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:send"
+        ]
+      }
+    },
+    "/v1/messaging/conversations": {
+      "get": {
+        "operationId": "listMessagingConversations",
+        "parameters": [
+          {
+            "description": "Optional project filter.",
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional channel filter.",
+            "in": "query",
+            "name": "channel",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional person filter.",
+            "in": "query",
+            "name": "person_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional conversation status filter.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional handler mode filter (ai or human).",
+            "in": "query",
+            "name": "handler_mode",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size (1 to 200).",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Pagination cursor.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "conversations": {
+                      "items": {
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "pagination": {
+                      "properties": {
+                        "has_more": {
+                          "type": "boolean"
+                        },
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "next_cursor": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "returned": {
+                          "type": "integer"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bounded page of canonical messaging conversations."
+          }
+        },
+        "summary": "List canonical omnichannel conversations",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:read"
+        ]
+      },
+      "post": {
+        "operationId": "createMessagingConversation",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "agent_id": {
+                    "type": "string"
+                  },
+                  "channel_account_id": {
+                    "type": "string"
+                  },
+                  "display_name": {
+                    "type": "string"
+                  },
+                  "external_thread_id": {
+                    "type": "string"
+                  },
+                  "identity_channel": {
+                    "type": "string"
+                  },
+                  "identity_value": {
+                    "type": "string"
+                  },
+                  "subject": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "channel_account_id",
+                  "external_thread_id"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Resolved or created canonical conversation."
+          },
+          "400": {
+            "description": "Invalid channel account or identity fields."
+          },
+          "404": {
+            "description": "Channel account or agent not found."
+          }
+        },
+        "summary": "Create or resolve a canonical omnichannel conversation",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:send"
+        ]
+      }
+    },
+    "/v1/messaging/conversations/{conversation_id}/handback": {
+      "post": {
+        "operationId": "handbackMessagingConversation",
+        "parameters": [
+          {
+            "description": "Canonical conversation identifier.",
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "reason": {
+                    "maxLength": 240,
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Conversation returned to AI mode."
+          },
+          "404": {
+            "description": "Conversation not found in workspace."
+          }
+        },
+        "summary": "Hand a messaging conversation back to the AI agent",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:send"
+        ]
+      }
+    },
+    "/v1/messaging/conversations/{conversation_id}/messages": {
+      "get": {
+        "operationId": "listMessagingMessages",
+        "parameters": [
+          {
+            "description": "Canonical conversation identifier.",
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Return messages strictly after this monotonic seq.",
+            "in": "query",
+            "name": "after_seq",
+            "required": false,
+            "schema": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Page size (1 to 500).",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "maximum": 500,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Pagination cursor.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "conversation_id": {
+                      "type": "string"
+                    },
+                    "last_message_seq": {
+                      "type": "integer"
+                    },
+                    "messages": {
+                      "items": {
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "pagination": {
+                      "properties": {
+                        "has_more": {
+                          "type": "boolean"
+                        },
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "next_cursor": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "returned": {
+                          "type": "integer"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Ordered page of messages in ascending seq order."
+          },
+          "404": {
+            "description": "Conversation not found in workspace."
+          }
+        },
+        "summary": "List messages in one canonical conversation",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:read"
+        ]
+      }
+    },
+    "/v1/messaging/conversations/{conversation_id}/replies": {
+      "post": {
+        "operationId": "sendMessagingReply",
+        "parameters": [
+          {
+            "description": "Canonical conversation identifier.",
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "body": {
+                    "maxLength": 16000,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "idempotency_key": {
+                    "maxLength": 160,
+                    "type": "string"
+                  },
+                  "takeover": {
+                    "default": true,
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "body"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Idempotent replay of an earlier staff reply."
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Sent human staff reply."
+          },
+          "404": {
+            "description": "Conversation not found in workspace."
+          },
+          "409": {
+            "description": "Suppressed, closed, or blocked by pre-send webhook."
+          }
+        },
+        "summary": "Send a human staff reply in a canonical conversation",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:send"
+        ]
+      }
+    },
+    "/v1/messaging/conversations/{conversation_id}/takeover": {
+      "post": {
+        "operationId": "takeoverMessagingConversation",
+        "parameters": [
+          {
+            "description": "Canonical conversation identifier.",
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "assigned_user_id": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "maxLength": 240,
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Conversation switched to human takeover mode."
+          },
+          "404": {
+            "description": "Conversation not found in workspace."
+          }
+        },
+        "summary": "Take over a messaging conversation for human staff",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:send"
+        ]
+      }
+    },
+    "/v1/messaging/conversations/{conversation_id}/turns": {
+      "post": {
+        "operationId": "runMessagingAiTurn",
+        "parameters": [
+          {
+            "description": "Canonical conversation identifier.",
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "idempotency_key": {
+                    "maxLength": 160,
+                    "type": "string"
+                  },
+                  "inbound_body": {
+                    "maxLength": 16000,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "provider_message_id": {
+                    "maxLength": 160,
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "AI text turn result (or pause/skip status)."
+          },
+          "404": {
+            "description": "Conversation or assigned agent not found."
+          }
+        },
+        "summary": "Run one AI text turn on a canonical conversation",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:send"
+        ]
+      }
+    },
+    "/v1/messaging/people": {
+      "get": {
+        "operationId": "listMessagingPeople",
+        "parameters": [
+          {
+            "description": "Optional project filter.",
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional identity channel filter.",
+            "in": "query",
+            "name": "channel",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional exact identity value filter.",
+            "in": "query",
+            "name": "identity_value",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size (1 to 200).",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Pagination cursor.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "pagination": {
+                      "properties": {
+                        "has_more": {
+                          "type": "boolean"
+                        },
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "next_cursor": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "returned": {
+                          "type": "integer"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "people": {
+                      "items": {
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bounded page of canonical people with identities and suppressions."
+          }
+        },
+        "summary": "List canonical messaging people",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:read"
+        ]
+      }
+    },
+    "/v1/messaging/people/{person_id}": {
+      "get": {
+        "operationId": "getMessagingPerson",
+        "parameters": [
+          {
+            "description": "Canonical person identifier.",
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Person with cross-channel identities and suppression state."
+          },
+          "404": {
+            "description": "Person not found in workspace."
+          }
+        },
+        "summary": "Read one canonical messaging person",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:read"
+        ]
+      }
+    },
+    "/v1/messaging/people/{person_id}/suppressions": {
+      "post": {
+        "operationId": "setPersonSuppression",
+        "parameters": [
+          {
+            "description": "Canonical person identifier.",
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "channel": {
+                    "enum": [
+                      "sms",
+                      "web_chat",
+                      "telegram",
+                      "whatsapp"
+                    ],
+                    "type": "string"
+                  },
+                  "reason": {
+                    "maxLength": 300,
+                    "type": "string"
+                  },
+                  "scope": {
+                    "enum": [
+                      "channel_opt_out",
+                      "do_not_contact"
+                    ],
+                    "type": "string"
+                  },
+                  "source": {
+                    "enum": [
+                      "keyword_stop",
+                      "api",
+                      "dashboard",
+                      "compliance"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "scope"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Active suppression record."
+          },
+          "400": {
+            "description": "Invalid scope or channel."
+          },
+          "404": {
+            "description": "Person not found in workspace."
+          }
+        },
+        "summary": "Activate a channel opt-out or global do-not-contact suppression",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:send"
+        ]
+      }
+    },
+    "/v1/messaging/people/{person_id}/suppressions/{suppression_id}": {
+      "delete": {
+        "operationId": "revokePersonSuppression",
+        "parameters": [
+          {
+            "description": "Canonical person identifier.",
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Suppression identifier.",
+            "in": "path",
+            "name": "suppression_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Revoked suppression record."
+          },
+          "404": {
+            "description": "Suppression not found in workspace."
+          }
+        },
+        "summary": "Revoke an active messaging suppression",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:send"
+        ]
+      }
+    },
+    "/v1/messaging/transports": {
+      "get": {
+        "operationId": "listMessagingTransports",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "transports": {
+                      "items": {
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Registered (channel, provider) transports and capabilities."
+          }
+        },
+        "summary": "List registered messaging transports",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:read"
         ]
       }
     },

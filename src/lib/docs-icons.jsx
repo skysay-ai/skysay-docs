@@ -88,6 +88,7 @@ import {
   TestTube,
   Timer,
   Translate,
+  ViewGrid,
   VoiceXmark,
   Voice,
   VoiceScan,
@@ -164,6 +165,7 @@ const ICONS = {
   PlaySolid,
 
   // --- Guides ---
+  ViewGrid,
   Link,
   ShareAndroid,
   WebWindow,
