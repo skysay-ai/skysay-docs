@@ -93,6 +93,7 @@ import {
   VoiceScan,
   VoiceSquare,
   WarningTriangle,
+  Whatsapp,
   Wrench,
 } from "iconoir-react";
 
@@ -191,6 +192,7 @@ const ICONS = {
   DatabaseSearch,
   DatabaseTag,
   ChatBubble,
+  Whatsapp,
   Forward,
   ShieldCheck,
   SecurityPass,
