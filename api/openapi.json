@@ -334,10 +334,6 @@
           "organization_id": {
             "type": "string"
           },
-          "preset_id": {
-            "description": "Optional active starter template id from GET /v1/agent-templates. Copies starter name, begin_message, and system_prompt when omitted; language remains an explicit choice.",
-            "type": "string"
-          },
           "project_id": {
             "type": "string"
           },
@@ -1326,15 +1322,23 @@
           "pagination": {
             "properties": {
               "has_more": {
+                "description": "True if the active catalog exceeded the bounded read limit.",
                 "type": "boolean"
               },
               "limit": {
+                "description": "Maximum active templates fetched in the bounded catalog read.",
                 "type": "integer"
               },
               "returned": {
+                "description": "Count of templates returned in this response after optional category filtering.",
                 "type": "integer"
               }
             },
+            "required": [
+              "limit",
+              "returned",
+              "has_more"
+            ],
             "type": "object"
           },
           "templates": {
@@ -1344,6 +1348,11 @@
             "type": "array"
           }
         },
+        "required": [
+          "locale",
+          "templates",
+          "pagination"
+        ],
         "type": "object"
       },
       "AgentTemplateItem": {
@@ -1409,6 +1418,21 @@
             "type": "string"
           }
         },
+        "required": [
+          "id",
+          "category",
+          "label",
+          "description",
+          "direction",
+          "drawing_key",
+          "name",
+          "language",
+          "begin_message",
+          "system_prompt",
+          "suggested_knowledge",
+          "suggested_tools",
+          "starter_scenario_count"
+        ],
         "type": "object"
       },
       "AgentTemplateMessage": {
@@ -1498,6 +1522,17 @@
             "type": "string"
           }
         },
+        "required": [
+          "id",
+          "title",
+          "language",
+          "tag",
+          "caller_utterance",
+          "expected_behavior",
+          "expect_transfer",
+          "expect_no_advice",
+          "expect_disclosure"
+        ],
         "type": "object"
       },
       "AgentTool": {
@@ -9860,7 +9895,7 @@
     },
     "/v1/agent-templates": {
       "get": {
-        "description": "Pure bounded read of active starter agent templates, including vertical receptionist starters (clinic, real estate, salon, gym, auto) and US law firm intake starters (personal injury, immigration, family, criminal defense). Pass any returned template id as preset_id to POST /v1/agents. Language stays an explicit owner choice; applying a template never attaches knowledge, authorizes tools, buys numbers, or publishes.",
+        "description": "Pure bounded read of active starter agent templates, including vertical receptionist starters (clinic, real estate, salon, gym, auto) and US law firm intake starters (personal injury, immigration, family, criminal defense). Pass any returned template id as preset_id to POST /v1/agents. Language stays an explicit owner choice; applying a template never attaches knowledge, authorizes tools, buys numbers, or publishes. pagination.limit and pagination.has_more describe the bounded active catalog read; pagination.returned is the count returned after any category filter.",
         "operationId": "listAgentTemplates",
         "parameters": [
           {
@@ -9922,7 +9957,10 @@
             "description": "Bounded catalog of active starter templates selectable via preset_id on POST /v1/agents."
           },
           "400": {
-            "description": "Invalid locale, category, or include_scenarios query parameter."
+            "description": "Invalid, blank, or duplicated locale, category, or include_scenarios query parameter."
+          },
+          "401": {
+            "description": "Missing or invalid authentication credentials."
           },
           "403": {
             "description": "Missing agents:read scope."
