@@ -1,0 +1,76 @@
+---
+title: Telegram Bot (1:1 DMs)
+description: Connect a Telegram BotFather bot to Skysay for private 1:1 customer DMs, AI replies, human takeover, and one-use /start identity linking.
+icon: Telegram
+---
+
+Connect any Telegram bot created with `@BotFather` to a Skysay workspace project so your hosted AI agent answers private 1:1 Telegram messages in the shared **Messages** inbox alongside SMS and web chat.
+
+## What is supported
+
+- **Private 1:1 customer DMs only:** Group chats, supergroups, channels, and non-text updates are ignored cleanly so the bot never replies in public groups.
+- **Encrypted bot credentials:** BotFather tokens and per-account webhook secrets are encrypted at rest with AES-GCM outside `config_json` and erased immediately when you disconnect a bot.
+- **Verified webhook ingress:** Skysay automatically registers `setWebhook` with a high-entropy `X-Telegram-Bot-Api-Secret-Token`, verifies the header on every delivery with constant-time comparison, deduplicates retries by Telegram `update_id`, and persists the inbound message before returning HTTP `200`.
+- **Shared Messages inbox & human takeover:** Staff can inspect live Telegram conversations at `/messages`, take over to pause AI replies, reply directly from the inbox, and hand the thread back to AI at any time.
+- **One-use `/start` identity linking:** Generate a short-lived `https://t.me/<bot_username>?start=<token>` deep link for an existing customer person record to link their Telegram chat ID to their phone or web identity without creating a duplicate contact.
+- **STOP / START suppression:** Sending `STOP` opts the person out of business-initiated Telegram messages without triggering an AI reply; sending `START` restores channel opt-in.
+- **Automatic 429 retry handling:** When Telegram responds with HTTP `429 Too Many Requests` and `retry_after`, Skysay schedules an automatic Postgres-backed delivery retry after the requested cooldown.
+
+## Connect a bot in the workspace
+
+1. Create a bot with `@BotFather` in Telegram and copy the bot token.
+2. Open **Messages** (`/messages`) in your Skysay workspace and click **Telegram bot**.
+3. Paste the BotFather token, choose the hosted AI agent that should answer inbound DMs (or leave it unassigned for human-only inbox handling), and click **Connect bot**.
+4. Skysay validates the token via Telegram `getMe`, encrypts the credentials, and registers the webhook automatically.
+
+## REST API
+
+All authenticated routes require the `sms:send` scope.
+
+### Connect a Telegram Bot
+
+```bash
+curl -X POST "https://api.skysay.ai/v1/messaging/channels/telegram/bots?project_id=YOUR_PROJECT_ID" \
+  -H "Authorization: Bearer YOUR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "bot_token": "YOUR_TELEGRAM_BOT_TOKEN",
+    "agent_id": "agt_0123456789abcdef",
+    "display_name": "Front desk bot"
+  }'
+```
+
+The response returns the non-secret channel account metadata (`id`, `bot_id`, `bot_username`, `webhook_url`, `webhook_configured`, `agent_id`, `status`). The bot token and webhook secret are never returned or stored in `config_json`.
+
+### Create a one-use `/start` link challenge
+
+Link an existing canonical person (for example, a caller whose phone number is already in Skysay) to their Telegram 1:1 DM thread:
+
+```bash
+curl -X POST "https://api.skysay.ai/v1/messaging/channels/telegram/link-challenges?project_id=YOUR_PROJECT_ID" \
+  -H "Authorization: Bearer YOUR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "channel_account_id": "chacc_0123456789abcdef",
+    "person_id": "prs_0123456789abcdef",
+    "ttl_seconds": 900
+  }'
+```
+
+Send the returned `deep_link` (`https://t.me/<bot_username>?start=<token>`) to the customer. The token is single-use, expires after `ttl_seconds` (60 to 86400 seconds, default 900), and refuses cross-linking if that Telegram chat is already bound to another person.
+
+### Disconnect a Telegram Bot
+
+```bash
+curl -X DELETE "https://api.skysay.ai/v1/messaging/channels/telegram/bots/chacc_0123456789abcdef?project_id=YOUR_PROJECT_ID" \
+  -H "Authorization: Bearer YOUR_API_KEY"
+```
+
+Disconnecting calls Telegram `deleteWebhook`, marks the channel account `disconnected`, and deletes the encrypted credentials row.
+
+## MCP tools
+
+- `create_telegram_link_challenge`: Create a one-use `/start` deep link binding a canonical person to a connected Telegram bot.
+- `disconnect_telegram_bot`: Disconnect a Telegram bot channel account and erase its stored credentials.
+
+Connecting a new bot requires a BotFather secret token, so initial bot connection is available via the workspace UI and REST API only (never passed through MCP tool arguments).
