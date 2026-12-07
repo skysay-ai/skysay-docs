@@ -1,0 +1,46 @@
+---
+title: Messages inbox and text runtime
+description: Manage omnichannel customer threads across SMS, website chat, Telegram and WhatsApp, step in with human takeover, and connect optional pre-send webhooks.
+icon: MessageText
+---
+
+Open **Workspace -> Messages** to follow every customer text conversation in one inbox. Each thread shows the active channel, whether the AI agent or a human teammate is handling replies, and any active contact suppressions.
+
+## Human takeover and handback
+
+By default, inbound conversations start in `ai` mode so the assigned AI agent replies using your agent prompt, language directive, and attached knowledge bases.
+
+- Choose **Take over** (or send a staff reply in the composer) to switch a conversation to `human` mode. AI replies pause immediately, even if an AI reply was already in flight.
+- Choose **Hand back to AI** when your team is done so the AI agent resumes answering new messages.
+- Live updates stream over Server-Sent Events (SSE) in the inbox as new customer, AI, or staff messages arrive.
+
+## Two-level contact suppressions
+
+Every AI and staff reply honors two simple suppression levels per canonical person:
+
+- **`channel_opt_out`**: blocks business-initiated messages on one channel. When a customer writes in on that channel (for example after texting `STOP`), replies remain allowed only within 24 hours of a non-`STOP` inbound message. Texting `START` revokes a `channel_opt_out`.
+- **`do_not_contact`**: blocks outbound messages across all channels until explicitly revoked with an audit record. Inbound keywords never clear `do_not_contact`.
+
+## Optional pre-send webhook hook
+
+Messaging is open by default with no hardcoded country or industry restrictions. If your organization needs custom outbound compliance checks, attach an existing workspace webhook endpoint to a channel account by setting `config.pre_send_webhook_endpoint_id` (along with optional `pre_send_webhook_fail_open` and `pre_send_webhook_timeout_seconds`).
+
+Before sending any AI or staff reply on that channel account, Skysay sends an HMAC-signed JSON `POST` with `event: "messaging.pre_send"`. Return `{"allow": false, "reason": "..."}` to block delivery and record an audit event.
+
+## REST and MCP operations
+
+Every public messaging command is available over REST and MCP with 1-to-1 parity:
+
+| REST operation | MCP tool | Scope |
+| --- | --- | --- |
+| `GET /v1/messaging/transports` | `list_messaging_transports` | `sms:read` |
+| `GET /v1/messaging/channel-accounts` | `list_channel_accounts` | `sms:read` |
+| `POST /v1/messaging/channel-accounts` | `create_channel_account` | `sms:send` |
+| `PATCH /v1/messaging/channel-accounts/{channel_account_id}` | `update_channel_account` | `sms:send` |
+| `GET /v1/messaging/conversations` | `list_messaging_conversations` | `sms:read` |
+| `POST /v1/messaging/conversations` | `create_messaging_conversation` | `sms:send` |
+| `GET /v1/messaging/conversations/{conversation_id}/messages` | `list_messaging_messages` | `sms:read` |
+| `POST /v1/messaging/conversations/{conversation_id}/takeover` | `takeover_messaging_conversation` | `sms:send` |
+| `POST /v1/messaging/conversations/{conversation_id}/handback` | `handback_messaging_conversation` | `sms:send` |
+| `POST /v1/messaging/conversations/{conversation_id}/replies` | `send_messaging_reply` | `sms:send` |
+| `POST /v1/messaging/conversations/{conversation_id}/turns` | `run_messaging_ai_turn` | `sms:send` |
