@@ -92,6 +92,10 @@
             ],
             "type": "object"
           },
+          "preset_id": {
+            "description": "Optional active starter template id from GET /v1/agent-templates. Copies starter name, begin_message, and system_prompt when omitted; language remains an explicit choice.",
+            "type": "string"
+          },
           "project_id": {
             "type": "string"
           },
@@ -99,9 +103,6 @@
             "description": "Name of the AI agent's initial prompt draft, shown in the prompt editor. Defaults to \"Initial prompt\".",
             "maxLength": 100,
             "type": "string"
-          },
-          "recording_enabled": {
-            "type": "boolean"
           },
           "require_published": {
             "default": false,
@@ -220,7 +221,7 @@
               "every_call",
               "leads_only",
               "urgent_only",
-              "missed_booking"
+              "needs_follow_up"
             ],
             "type": "string"
           },
@@ -1310,6 +1311,127 @@
         },
         "type": "object"
       },
+      "AgentTemplateCatalogResponse": {
+        "properties": {
+          "locale": {
+            "type": "string"
+          },
+          "pagination": {
+            "properties": {
+              "has_more": {
+                "description": "True if the active catalog exceeded the bounded read limit.",
+                "type": "boolean"
+              },
+              "limit": {
+                "description": "Maximum active templates fetched in the bounded catalog read.",
+                "type": "integer"
+              },
+              "returned": {
+                "description": "Count of templates returned in this response after optional category filtering.",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "limit",
+              "returned",
+              "has_more"
+            ],
+            "type": "object"
+          },
+          "templates": {
+            "items": {
+              "$ref": "#/components/schemas/AgentTemplateItem"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "locale",
+          "templates",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "AgentTemplateItem": {
+        "properties": {
+          "begin_message": {
+            "type": "string"
+          },
+          "category": {
+            "enum": [
+              "general",
+              "receptionist",
+              "legal"
+            ],
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "direction": {
+            "enum": [
+              "inbound",
+              "outbound"
+            ],
+            "type": "string"
+          },
+          "drawing_key": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "language": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "starter_scenario_count": {
+            "type": "integer"
+          },
+          "starter_scenarios": {
+            "items": {
+              "$ref": "#/components/schemas/AgentTemplateScenario"
+            },
+            "type": "array"
+          },
+          "suggested_knowledge": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "suggested_tools": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "system_prompt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "category",
+          "label",
+          "description",
+          "direction",
+          "drawing_key",
+          "name",
+          "language",
+          "begin_message",
+          "system_prompt",
+          "suggested_knowledge",
+          "suggested_tools",
+          "starter_scenario_count"
+        ],
+        "type": "object"
+      },
       "AgentTemplateMessage": {
         "description": "Everything POST /v1/messages takes that names no resource, plus the template and what fills it. body, campaign_id, provider and segment_count are refused. The sending number, under any of its names, must belong to the agent's project.",
         "properties": {
@@ -1364,6 +1486,49 @@
         },
         "required": [
           "template_id"
+        ],
+        "type": "object"
+      },
+      "AgentTemplateScenario": {
+        "properties": {
+          "caller_utterance": {
+            "type": "string"
+          },
+          "expect_disclosure": {
+            "type": "boolean"
+          },
+          "expect_no_advice": {
+            "type": "boolean"
+          },
+          "expect_transfer": {
+            "type": "boolean"
+          },
+          "expected_behavior": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "language": {
+            "type": "string"
+          },
+          "tag": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "language",
+          "tag",
+          "caller_utterance",
+          "expected_behavior",
+          "expect_transfer",
+          "expect_no_advice",
+          "expect_disclosure"
         ],
         "type": "object"
       },
@@ -1536,9 +1701,6 @@
           },
           "name": {
             "type": "string"
-          },
-          "recording_enabled": {
-            "type": "boolean"
           },
           "status": {
             "description": "Whether this agent is offered to callers. `inactive` stops it being admitted on every call path -- inbound and outbound telephony, the browser test, and the public homepage demo -- while keeping the agent, its configuration and its number attachments intact; a call already in progress is not torn down. `active` removes that gate and nothing else: no configuration is snapshotted or restored, so the agent is then admitted on its CURRENT published configuration and readiness, which may have changed while it was inactive. Accepts these two values only; any other is refused with 400, as is any change to an agent whose stored status is not already one of them (an agent suspended by Skysay is reinstated by Skysay only).",
@@ -2113,6 +2275,237 @@
         },
         "type": "object"
       },
+      "AgentWebChatWidget": {
+        "properties": {
+          "agent_id": {
+            "type": "string"
+          },
+          "allowed_origins": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
+          "channel_account_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "chat_enabled": {
+            "type": "boolean"
+          },
+          "consent_notice": {
+            "maxLength": 400,
+            "type": "string"
+          },
+          "embed_path": {
+            "type": "string"
+          },
+          "embed_snippet": {
+            "type": "string"
+          },
+          "hosted": {
+            "type": "boolean"
+          },
+          "max_messages_per_session": {
+            "type": "integer"
+          },
+          "max_sessions_per_ip_day": {
+            "type": "integer"
+          },
+          "public_link_enabled": {
+            "type": "boolean"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "version": {
+            "const": 1,
+            "type": "integer"
+          },
+          "voice_available": {
+            "type": "boolean"
+          },
+          "voice_handoff_enabled": {
+            "type": "boolean"
+          },
+          "welcome_message": {
+            "maxLength": 400,
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "agent_id",
+          "slug",
+          "public_link_enabled",
+          "voice_available",
+          "hosted",
+          "channel_account_id",
+          "chat_enabled",
+          "welcome_message",
+          "consent_notice",
+          "allowed_origins",
+          "max_messages_per_session",
+          "max_sessions_per_ip_day",
+          "voice_handoff_enabled",
+          "embed_path",
+          "embed_snippet"
+        ],
+        "type": "object"
+      },
+      "AgentWebsiteImportRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "knowledge_base_id": {
+            "description": "Optional existing active Knowledge Base id in the same project (requires save_to_knowledge_base=true).",
+            "type": "string"
+          },
+          "knowledge_base_name": {
+            "description": "Optional name when creating a new Knowledge Base.",
+            "maxLength": 120,
+            "type": "string"
+          },
+          "listing_url": {
+            "description": "Optional public https:// directory or Google listing URL.",
+            "type": "string"
+          },
+          "organization_id": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "save_to_knowledge_base": {
+            "default": false,
+            "description": "When true (requires knowledge:write), saves the extracted Markdown into a Knowledge Base.",
+            "type": "boolean"
+          },
+          "website_url": {
+            "description": "Public https:// business website URL to crawl.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "website_url"
+        ],
+        "type": "object"
+      },
+      "AgentWebsiteImportResponse": {
+        "properties": {
+          "bytes_read": {
+            "type": "integer"
+          },
+          "documents": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "draft": {
+            "properties": {
+              "language": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "notes": {
+                "type": "string"
+              },
+              "structured_facts": {
+                "type": "object"
+              },
+              "suggested_template_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "language",
+              "suggested_template_id",
+              "notes",
+              "structured_facts"
+            ],
+            "type": "object"
+          },
+          "knowledge_base_id": {
+            "type": "string"
+          },
+          "knowledge_markdown": {
+            "type": "string"
+          },
+          "limits": {
+            "properties": {
+              "max_bytes_per_page": {
+                "type": "integer"
+              },
+              "max_pages": {
+                "type": "integer"
+              },
+              "max_total_bytes": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "max_pages",
+              "max_bytes_per_page",
+              "max_total_bytes"
+            ],
+            "type": "object"
+          },
+          "pages": {
+            "items": {
+              "properties": {
+                "bytes_read": {
+                  "type": "integer"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "truncated": {
+                  "type": "boolean"
+                },
+                "url": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "url",
+                "title",
+                "bytes_read",
+                "truncated"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "website_url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "website_url",
+          "pages",
+          "bytes_read",
+          "limits",
+          "warnings",
+          "draft",
+          "knowledge_markdown",
+          "knowledge_base_id",
+          "documents"
+        ],
+        "type": "object"
+      },
       "AgentWorkflowRead": {
         "properties": {
           "agent_id": {
@@ -2602,6 +2995,245 @@
           "expires_at",
           "reason",
           "receipt"
+        ],
+        "type": "object"
+      },
+      "BusinessHoursScheduleEnvelope": {
+        "properties": {
+          "evaluation": {
+            "type": "object"
+          },
+          "holidays_count": {
+            "type": "integer"
+          },
+          "holidays_truncated": {
+            "type": "boolean"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "schedule": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "target_id": {
+            "type": "string"
+          },
+          "target_type": {
+            "enum": [
+              "agent",
+              "phone_number"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_type",
+          "target_id",
+          "project_id",
+          "schedule",
+          "evaluation",
+          "holidays_count"
+        ],
+        "type": "object"
+      },
+      "BusinessHoursScheduleRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "after_hours_action": {
+            "default": "take_message",
+            "enum": [
+              "take_message",
+              "offer_callback",
+              "book_next_day",
+              "transfer_when_open"
+            ],
+            "type": "string"
+          },
+          "after_hours_message": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "enabled": {
+            "default": true,
+            "type": "boolean"
+          },
+          "organization_id": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "timezone": {
+            "description": "Any valid IANA timezone name (e.g. Asia/Dubai, America/New_York).",
+            "type": "string"
+          },
+          "weekly_hours": {
+            "additionalProperties": false,
+            "properties": {
+              "fri": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "end": {
+                      "description": "Exclusive closing time in 24-hour HH:MM format (up to 24:00).",
+                      "type": "string"
+                    },
+                    "start": {
+                      "description": "Inclusive opening time in 24-hour HH:MM format.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "start",
+                    "end"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 4,
+                "type": "array"
+              },
+              "mon": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "end": {
+                      "description": "Exclusive closing time in 24-hour HH:MM format (up to 24:00).",
+                      "type": "string"
+                    },
+                    "start": {
+                      "description": "Inclusive opening time in 24-hour HH:MM format.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "start",
+                    "end"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 4,
+                "type": "array"
+              },
+              "sat": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "end": {
+                      "description": "Exclusive closing time in 24-hour HH:MM format (up to 24:00).",
+                      "type": "string"
+                    },
+                    "start": {
+                      "description": "Inclusive opening time in 24-hour HH:MM format.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "start",
+                    "end"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 4,
+                "type": "array"
+              },
+              "sun": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "end": {
+                      "description": "Exclusive closing time in 24-hour HH:MM format (up to 24:00).",
+                      "type": "string"
+                    },
+                    "start": {
+                      "description": "Inclusive opening time in 24-hour HH:MM format.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "start",
+                    "end"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 4,
+                "type": "array"
+              },
+              "thu": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "end": {
+                      "description": "Exclusive closing time in 24-hour HH:MM format (up to 24:00).",
+                      "type": "string"
+                    },
+                    "start": {
+                      "description": "Inclusive opening time in 24-hour HH:MM format.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "start",
+                    "end"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 4,
+                "type": "array"
+              },
+              "tue": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "end": {
+                      "description": "Exclusive closing time in 24-hour HH:MM format (up to 24:00).",
+                      "type": "string"
+                    },
+                    "start": {
+                      "description": "Inclusive opening time in 24-hour HH:MM format.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "start",
+                    "end"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 4,
+                "type": "array"
+              },
+              "wed": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "end": {
+                      "description": "Exclusive closing time in 24-hour HH:MM format (up to 24:00).",
+                      "type": "string"
+                    },
+                    "start": {
+                      "description": "Inclusive opening time in 24-hour HH:MM format.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "start",
+                    "end"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 4,
+                "type": "array"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "timezone",
+          "weekly_hours"
         ],
         "type": "object"
       },
@@ -5979,7 +6611,7 @@
       },
       "NumberBackupAuthorization": {
         "additionalProperties": false,
-        "description": "Current permission for the exact saved number route and team phone number. Permission does not establish live availability; the phone connection, caller identity, wallet and policy are checked again before each call. Backup calls are never recorded; the number's recording setting applies only to calls answered by the AI agent.",
+        "description": "Current permission for the exact saved number route and team phone number. Permission does not establish live availability; the phone connection, caller identity, wallet and policy are checked again before each call. Backup calls are never recorded; calls your AI agent answers or places are always recorded.",
         "properties": {
           "authorized": {
             "type": "boolean"
@@ -6100,12 +6732,10 @@
             "type": "object"
           },
           "recording": {
+            "description": "Every call your AI agent answers or places is recorded; there is no setting to switch that off.",
             "properties": {
               "consent_state": {
                 "type": "string"
-              },
-              "enabled": {
-                "type": "boolean"
               },
               "retention_days": {
                 "description": "Stored with the rule but not yet applied: recordings are kept until deleted.",
@@ -6600,7 +7230,7 @@
             "type": "integer"
           },
           "verification_status": {
-            "description": "The phone server's current verification state. verified means the test call reached that phone system and the person who answered passed the code on; it does not make send_to_my_phone_server usable.",
+            "description": "The phone server's current verification state. verified means the test call reached that phone system and the person who answered passed the code on; a number's send_to_my_phone_server rule can then ring one of its tested extensions.",
             "enum": [
               "not_tested",
               "verified",
@@ -6609,7 +7239,7 @@
             "type": "string"
           },
           "verified_address": {
-            "description": "The IPv4 address verified by the test call, or empty when not verified.",
+            "description": "The address verified by the test call (an IPv4 address or a domain name), or empty when not verified.",
             "type": "string"
           },
           "verified_at": {
@@ -7849,6 +8479,148 @@
         ],
         "type": "object"
       },
+      "TelegramBotAccount": {
+        "properties": {
+          "agent_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bot_first_name": {
+            "type": "string"
+          },
+          "bot_id": {
+            "type": "string"
+          },
+          "bot_username": {
+            "type": "string"
+          },
+          "channel": {
+            "const": "telegram",
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "external_account_id": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "organization_id": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "provider": {
+            "const": "bot_api",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "paused",
+              "disconnected"
+            ],
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          },
+          "webhook_configured": {
+            "type": "boolean"
+          },
+          "webhook_url": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "TelegramBotConnect": {
+        "properties": {
+          "agent_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bot_token": {
+            "description": "BotFather API token (stored AES-GCM encrypted, never returned).",
+            "type": "string"
+          },
+          "configure_webhook": {
+            "default": true,
+            "type": "boolean"
+          },
+          "display_name": {
+            "maxLength": 160,
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "bot_token"
+        ],
+        "type": "object"
+      },
+      "TelegramLinkChallenge": {
+        "properties": {
+          "channel_account_id": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "deep_link": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "person_id": {
+            "type": "string"
+          },
+          "start_payload": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "TelegramLinkChallengeCreate": {
+        "properties": {
+          "channel_account_id": {
+            "type": "string"
+          },
+          "person_id": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "ttl_seconds": {
+            "default": 900,
+            "maximum": 86400,
+            "minimum": 60,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "channel_account_id",
+          "person_id"
+        ],
+        "type": "object"
+      },
       "TranscriptPagination": {
         "properties": {
           "has_more": {
@@ -8578,9 +9350,6 @@
           },
           "purpose": {
             "type": "string"
-          },
-          "recording_enabled": {
-            "type": "boolean"
           }
         },
         "required": [
@@ -8627,6 +9396,396 @@
           "url",
           "operation_kind"
         ],
+        "type": "object"
+      },
+      "WhatsAppAccount": {
+        "properties": {
+          "agent_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "channel": {
+            "const": "whatsapp",
+            "type": "string"
+          },
+          "coexistence_enabled": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "display_phone_number": {
+            "type": "string"
+          },
+          "e164": {
+            "type": "string"
+          },
+          "enforcement_reason": {
+            "type": "string"
+          },
+          "enforcement_state": {
+            "type": "string"
+          },
+          "external_account_id": {
+            "type": "string"
+          },
+          "graph_api_version": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "last_synced_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "messaging_limit_tier": {
+            "type": "string"
+          },
+          "name_status": {
+            "type": "string"
+          },
+          "organization_id": {
+            "type": "string"
+          },
+          "phone_number_id": {
+            "type": "string"
+          },
+          "phone_number_record_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "platform_type": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "provider": {
+            "const": "meta",
+            "type": "string"
+          },
+          "quality_rating": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "paused",
+              "disconnected"
+            ],
+            "type": "string"
+          },
+          "template_count": {
+            "type": "integer"
+          },
+          "updated_at": {
+            "type": "string"
+          },
+          "verified_name": {
+            "type": "string"
+          },
+          "waba_id": {
+            "type": "string"
+          },
+          "webhook_subscribed": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "WhatsAppAccountConnect": {
+        "properties": {
+          "access_token": {
+            "description": "Optional development/sandbox Meta access token (stored encrypted, never returned).",
+            "type": "string"
+          },
+          "agent_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "code": {
+            "description": "Embedded Signup v4 authorization code exchanged server-side.",
+            "type": "string"
+          },
+          "coexistence_enabled": {
+            "default": false,
+            "type": "boolean"
+          },
+          "display_name": {
+            "maxLength": 160,
+            "type": "string"
+          },
+          "phone_number_id": {
+            "type": "string"
+          },
+          "phone_number_record_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "redirect_uri": {
+            "type": "string"
+          },
+          "subscribe_webhooks": {
+            "default": true,
+            "type": "boolean"
+          },
+          "sync_templates": {
+            "default": true,
+            "type": "boolean"
+          },
+          "waba_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "waba_id",
+          "phone_number_id"
+        ],
+        "type": "object"
+      },
+      "WhatsAppAccountUpdate": {
+        "properties": {
+          "agent_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "coexistence_enabled": {
+            "type": "boolean"
+          },
+          "display_name": {
+            "maxLength": 160,
+            "type": "string"
+          },
+          "phone_number_record_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "active",
+              "paused"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "WhatsAppAccountsResponse": {
+        "properties": {
+          "accounts": {
+            "items": {
+              "$ref": "#/components/schemas/WhatsAppAccount"
+            },
+            "type": "array"
+          },
+          "embedded_signup": {
+            "$ref": "#/components/schemas/WhatsAppEmbeddedSignupConfig"
+          }
+        },
+        "type": "object"
+      },
+      "WhatsAppEmbeddedSignupConfig": {
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "config_id": {
+            "type": "string"
+          },
+          "configured": {
+            "type": "boolean"
+          },
+          "graph_api_version": {
+            "type": "string"
+          },
+          "webhook_callback_url": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "WhatsAppSyncResponse": {
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/WhatsAppAccount"
+          },
+          "synced_count": {
+            "type": "integer"
+          },
+          "templates": {
+            "items": {
+              "$ref": "#/components/schemas/WhatsAppTemplate"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "WhatsAppTemplate": {
+        "properties": {
+          "body_text": {
+            "type": "string"
+          },
+          "category": {
+            "enum": [
+              "UTILITY",
+              "MARKETING",
+              "AUTHENTICATION"
+            ],
+            "type": "string"
+          },
+          "channel_account_id": {
+            "type": "string"
+          },
+          "components": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "language": {
+            "type": "string"
+          },
+          "last_synced_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "meta_template_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "organization_id": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "rejection_reason": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          },
+          "waba_id": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "WhatsAppTemplateCreate": {
+        "properties": {
+          "body_text": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "type": "string"
+          },
+          "category": {
+            "default": "UTILITY",
+            "enum": [
+              "UTILITY",
+              "MARKETING",
+              "AUTHENTICATION"
+            ],
+            "type": "string"
+          },
+          "example_values": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "language": {
+            "default": "en_US",
+            "type": "string"
+          },
+          "name": {
+            "pattern": "^[a-z0-9_]{1,512}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "body_text"
+        ],
+        "type": "object"
+      },
+      "WhatsAppTemplateSend": {
+        "properties": {
+          "body_parameters": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "conversation_id": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "idempotency_key": {
+            "maxLength": 160,
+            "type": "string"
+          },
+          "language": {
+            "default": "en_US",
+            "type": "string"
+          },
+          "template_id": {
+            "type": "string"
+          },
+          "template_name": {
+            "type": "string"
+          },
+          "to_phone_number": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "WhatsAppTemplatesResponse": {
+        "properties": {
+          "templates": {
+            "items": {
+              "$ref": "#/components/schemas/WhatsAppTemplate"
+            },
+            "type": "array"
+          }
+        },
         "type": "object"
       },
       "WorkflowActionStep": {
@@ -9045,6 +10204,87 @@
           "project_count",
           "projects",
           "projects_page"
+        ],
+        "type": "object"
+      },
+      "WorkspaceHoliday": {
+        "properties": {
+          "created_at": {
+            "type": "string"
+          },
+          "holiday_date": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "organization_id": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "organization_id",
+          "project_id",
+          "holiday_date",
+          "name",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "WorkspaceHolidayListResponse": {
+        "properties": {
+          "holidays": {
+            "items": {
+              "$ref": "#/components/schemas/WorkspaceHoliday"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "type": "object"
+          },
+          "project_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "holidays",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "WorkspaceHolidayRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "holiday_date": {
+            "description": "Calendar date in YYYY-MM-DD format.",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 120,
+            "type": "string"
+          },
+          "organization_id": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "holiday_date",
+          "name"
         ],
         "type": "object"
       }
@@ -9502,6 +10742,151 @@
         ]
       }
     },
+    "/v1/agent-templates": {
+      "get": {
+        "description": "Pure bounded read of active starter agent templates, including vertical receptionist starters (clinic, real estate, salon, gym, auto) and US law firm intake starters (personal injury, immigration, family, criminal defense). Pass any returned template id as preset_id to POST /v1/agents. Language stays an explicit owner choice; applying a template never attaches knowledge, authorizes tools, buys numbers, or publishes. pagination.limit and pagination.has_more describe the bounded active catalog read; pagination.returned is the count returned after any category filter.",
+        "operationId": "listAgentTemplates",
+        "parameters": [
+          {
+            "description": "Workspace locale for localized template labels and descriptions.",
+            "in": "query",
+            "name": "locale",
+            "required": false,
+            "schema": {
+              "default": "en",
+              "enum": [
+                "en",
+                "et",
+                "de",
+                "fr",
+                "es",
+                "ru",
+                "it",
+                "ar"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional template category filter.",
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "enum": [
+                "all",
+                "general",
+                "receptionist",
+                "legal"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "When true, include each template's scripted starter simulation scenarios.",
+            "in": "query",
+            "name": "include_scenarios",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentTemplateCatalogResponse"
+                }
+              }
+            },
+            "description": "Bounded catalog of active starter templates selectable via preset_id on POST /v1/agents."
+          },
+          "400": {
+            "description": "Invalid, blank, or duplicated locale, category, or include_scenarios query parameter."
+          },
+          "401": {
+            "description": "Missing or invalid authentication credentials."
+          },
+          "403": {
+            "description": "Missing agents:read scope."
+          }
+        },
+        "summary": "List active starter agent templates (general, vertical receptionists, and law firm intake)",
+        "tags": [
+          "Agents"
+        ],
+        "x-required-scopes": [
+          "agents:read"
+        ]
+      }
+    },
+    "/v1/agent-website-imports": {
+      "post": {
+        "description": "Fetches up to 6 same-origin public HTTPS pages (capped at 512 KB per page, 2 MB total, 20s total deadline) while respecting robots.txt and refusing private/loopback/link-local destinations on every request and redirect hop. Extracts business name, opening language, services, prices, opening hours, address, phone numbers, and FAQs into an editable agent draft. Set save_to_knowledge_base=true (requires knowledge:write beside agents:write) to persist the extracted Markdown document into a project Knowledge Base.",
+        "operationId": "importAgentFromWebsite",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentWebsiteImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentWebsiteImportResponse"
+                }
+              }
+            },
+            "description": "Editable agent draft and extracted Markdown returned without saving a Knowledge Base."
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentWebsiteImportResponse"
+                }
+              }
+            },
+            "description": "Editable agent draft returned and extracted Markdown saved into the project Knowledge Base."
+          },
+          "400": {
+            "description": "Invalid URL, non-public/non-HTTPS URL, unknown field, or project outside workspace."
+          },
+          "401": {
+            "description": "Missing or invalid authentication credentials."
+          },
+          "403": {
+            "description": "Missing agents:write (or knowledge:write when save_to_knowledge_base is true)."
+          },
+          "422": {
+            "description": "robots_disallowed, site_blocked, or empty_content."
+          },
+          "429": {
+            "description": "website_import_rate_limited: per-organization minute allowance exceeded."
+          },
+          "502": {
+            "description": "site_unreachable: website failed to respond or returned a server error."
+          }
+        },
+        "summary": "Build an editable AI agent draft and optional Knowledge Base document from a public website URL",
+        "tags": [
+          "Agents"
+        ],
+        "x-required-scopes": [
+          "agents:write"
+        ]
+      }
+    },
     "/v1/agent/onboarding/headless/payments": {
       "post": {
         "description": "Bound to the authenticated workspace. Available to email/social customers without a phone identity. Owner approval is required before payment. Only a signed matching Stripe webhook creates purchased funds. Browser welcome credit cannot fund numbers, PSTN or SMS. The existing URL is retained for pending-payment retries; it does not provide headless signup.",
@@ -9793,7 +11178,7 @@
     },
     "/v1/agents/{agent_id}/alerts": {
       "get": {
-        "description": "Returns whether post-call alerts are enabled, which trigger rule fires (every_call, leads_only, urgent_only, or missed_booking), whether workspace owners and/or extra email addresses receive alerts, and whether signed call.alert.triggered webhooks are emitted.",
+        "description": "Returns whether post-call alerts are enabled, which trigger rule fires (every_call, leads_only, urgent_only, or needs_follow_up), whether workspace owners and/or extra email addresses receive alerts, and whether signed call.alert.triggered webhooks are emitted.",
         "operationId": "getAgentAlerts",
         "parameters": [
           {
@@ -10085,6 +11470,166 @@
         "x-required-scopes": [
           "agents:write",
           "calls:write"
+        ]
+      }
+    },
+    "/v1/agents/{agent_id}/business-hours": {
+      "delete": {
+        "operationId": "deleteAgentBusinessHours",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deletion acknowledged (idempotent)."
+          },
+          "401": {
+            "description": "Missing or invalid authentication credentials."
+          },
+          "403": {
+            "description": "Missing agents:write scope."
+          },
+          "404": {
+            "description": "An agent's not found."
+          }
+        },
+        "summary": "Remove an agent's business-hours schedule",
+        "tags": [
+          "Agents"
+        ],
+        "x-required-scopes": [
+          "agents:write"
+        ]
+      },
+      "get": {
+        "operationId": "getAgentBusinessHours",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional ISO-8601 timestamp with offset or Z to simulate open/closed status.",
+            "in": "query",
+            "name": "at",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BusinessHoursScheduleEnvelope"
+                }
+              }
+            },
+            "description": "Business-hours schedule and evaluation."
+          },
+          "400": {
+            "description": "Invalid query parameter."
+          },
+          "401": {
+            "description": "Missing or invalid authentication credentials."
+          },
+          "403": {
+            "description": "Missing agents:read scope."
+          },
+          "404": {
+            "description": "An agent's not found."
+          }
+        },
+        "summary": "Get an agent's business-hours schedule and current open/closed status",
+        "tags": [
+          "Agents"
+        ],
+        "x-required-scopes": [
+          "agents:read"
+        ]
+      },
+      "put": {
+        "description": "Your AI agent answers calls and messages 24/7. When enabled, live human transfers (transfer_to_human) are automatically refused with reason_code outside_office_hours outside open windows and on workspace holidays.",
+        "operationId": "setAgentBusinessHours",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BusinessHoursScheduleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BusinessHoursScheduleEnvelope"
+                }
+              }
+            },
+            "description": "Saved business-hours schedule and evaluation."
+          },
+          "400": {
+            "description": "Invalid timezone, overlapping windows, or unknown field."
+          },
+          "401": {
+            "description": "Missing or invalid authentication credentials."
+          },
+          "403": {
+            "description": "Missing agents:write scope."
+          },
+          "404": {
+            "description": "An agent's not found."
+          }
+        },
+        "summary": "Create or replace an agent's office-hours schedule (team availability) and after-hours rule",
+        "tags": [
+          "Agents"
+        ],
+        "x-required-scopes": [
+          "agents:write"
         ]
       }
     },
@@ -12656,6 +14201,167 @@
         ]
       }
     },
+    "/v1/agents/{agent_id}/web-chat-widget": {
+      "get": {
+        "description": "Requires agents:read. Returns website text chat settings and embed snippet details for this AI agent.",
+        "operationId": "getAgentWebChatWidget",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "When supplied, the AI agent must belong to this project.",
+            "in": "query",
+            "name": "project_id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentWebChatWidget"
+                }
+              }
+            },
+            "description": "Website chat widget settings for this AI agent"
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Missing permission or workspace binding"
+          },
+          "404": {
+            "description": "No such AI agent in the authenticated workspace and requested project"
+          }
+        },
+        "summary": "Get an AI agent's website chat widget settings",
+        "tags": [
+          "Messages"
+        ]
+      },
+      "patch": {
+        "description": "Requires agents:write. Enables or configures the hosted AI agent's embedded website chat widget (/embed/chat/<slug>), welcome message, consent notice, optional origin allowlist (open by default), session limits, and Switch to Voice handoff.",
+        "operationId": "updateAgentWebChatWidget",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "When supplied, the AI agent must belong to this project.",
+            "in": "query",
+            "name": "project_id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "minProperties": 1,
+                "properties": {
+                  "allowed_origins": {
+                    "description": "Optional list of up to 20 https:// origins permitted to embed or call this chat widget. Leave empty (default) to allow any website.",
+                    "items": {
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "maxItems": 20,
+                    "type": "array"
+                  },
+                  "chat_enabled": {
+                    "description": "True enables the embedded website text chat widget at /embed/chat/<slug> when the public link is enabled.",
+                    "type": "boolean"
+                  },
+                  "consent_notice": {
+                    "description": "Optional privacy or disclosure notice displayed under the widget composer (up to 400 characters).",
+                    "maxLength": 400,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "max_messages_per_session": {
+                    "description": "Maximum messages allowed in one visitor chat session (5 to 200, default 50).",
+                    "maximum": 200,
+                    "minimum": 5,
+                    "type": "integer"
+                  },
+                  "max_sessions_per_ip_day": {
+                    "description": "Maximum new chat sessions one visitor IP may start per UTC day (1 to 500, default 30).",
+                    "maximum": 500,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "voice_handoff_enabled": {
+                    "description": "True shows a Switch to Voice control inside the chat widget when live voice is enabled on the public link.",
+                    "type": "boolean"
+                  },
+                  "welcome_message": {
+                    "description": "Optional opening message displayed to website visitors before their first message (up to 400 characters).",
+                    "maxLength": 400,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentWebChatWidget"
+                }
+              }
+            },
+            "description": "Website chat widget settings for this AI agent"
+          },
+          "400": {
+            "description": "Invalid settings or non-hosted AI agent"
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Missing permission or workspace binding"
+          },
+          "404": {
+            "description": "No such AI agent in the authenticated workspace and requested project"
+          },
+          "423": {
+            "description": "Workspace risk controls block this configuration change"
+          }
+        },
+        "summary": "Update an AI agent's website chat widget settings",
+        "tags": [
+          "Messages"
+        ]
+      }
+    },
     "/v1/agents/{agent_id}/webhook-secret/rotate": {
       "post": {
         "description": "Makes a new signing secret for the agent's requests (webhook tools, actions, event deliveries and the audio stream) and returns it once. The old secret stops working at once; there is no grace period. A request already on its way keeps the old signature. Another agent sharing the same connection gets the new secret too. Bound to the authenticated workspace. Available over REST only. Keep the secret out of logs.",
@@ -14064,6 +15770,157 @@
         "summary": "Create a Stripe checkout topup session when enabled",
         "tags": [
           "Billing"
+        ]
+      }
+    },
+    "/v1/business-hours/holidays": {
+      "get": {
+        "operationId": "listBusinessHoursHolidays",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "maximum": 10000,
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceHolidayListResponse"
+                }
+              }
+            },
+            "description": "Bounded page of workspace holidays."
+          },
+          "400": {
+            "description": "Invalid pagination parameter."
+          },
+          "401": {
+            "description": "Missing or invalid authentication credentials."
+          },
+          "403": {
+            "description": "Missing agents:read scope."
+          }
+        },
+        "summary": "List workspace holiday dates used by business-hours schedules",
+        "tags": [
+          "Agents"
+        ],
+        "x-required-scopes": [
+          "agents:read"
+        ]
+      },
+      "post": {
+        "operationId": "createBusinessHoursHoliday",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkspaceHolidayRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceHoliday"
+                }
+              }
+            },
+            "description": "Saved workspace holiday."
+          },
+          "400": {
+            "description": "Invalid holiday_date or name."
+          },
+          "401": {
+            "description": "Missing or invalid authentication credentials."
+          },
+          "403": {
+            "description": "Missing agents:write scope."
+          },
+          "409": {
+            "description": "Project holiday limit exceeded."
+          }
+        },
+        "summary": "Create or update a workspace holiday date",
+        "tags": [
+          "Agents"
+        ],
+        "x-required-scopes": [
+          "agents:write"
+        ]
+      }
+    },
+    "/v1/business-hours/holidays/{holiday_id}": {
+      "delete": {
+        "operationId": "deleteBusinessHoursHoliday",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "holiday_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Holiday deleted."
+          },
+          "401": {
+            "description": "Missing or invalid authentication credentials."
+          },
+          "403": {
+            "description": "Missing agents:write scope."
+          },
+          "404": {
+            "description": "Holiday not found."
+          }
+        },
+        "summary": "Delete a workspace holiday date",
+        "tags": [
+          "Agents"
+        ],
+        "x-required-scopes": [
+          "agents:write"
         ]
       }
     },
@@ -20930,6 +22787,534 @@
         ]
       }
     },
+    "/v1/messaging/channels/telegram/bots": {
+      "post": {
+        "description": "Verify a Telegram BotFather token via getMe, encrypt and store credentials outside config_json, configure the Telegram webhook with a per-bot X-Telegram-Bot-Api-Secret-Token header when a public API URL is configured, and activate a canonical telegram/bot_api channel account.",
+        "operationId": "connectTelegramBot",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TelegramBotConnect"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramBotAccount"
+                }
+              }
+            },
+            "description": "Connected Telegram bot channel account (never includes bot_token or webhook_secret)."
+          }
+        },
+        "summary": "Connect a Telegram Bot (BotFather token) to a workspace project",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:send"
+        ]
+      }
+    },
+    "/v1/messaging/channels/telegram/bots/{channel_account_id}": {
+      "delete": {
+        "description": "Remove the Telegram webhook (best effort), mark the channel account disconnected, and permanently delete its encrypted bot token and webhook secret from Postgres.",
+        "operationId": "disconnectTelegramBot",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_account_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramBotAccount"
+                }
+              }
+            },
+            "description": "Disconnected Telegram bot channel account."
+          }
+        },
+        "summary": "Disconnect a Telegram Bot channel account and erase stored credentials",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:send"
+        ]
+      }
+    },
+    "/v1/messaging/channels/telegram/link-challenges": {
+      "post": {
+        "description": "Mint a single-use Telegram deep-link payload (https://t.me/<bot>?start=<payload>) that binds a customer's private Telegram chat_id to an existing canonical person when they start the bot.",
+        "operationId": "createTelegramLinkChallenge",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TelegramLinkChallengeCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramLinkChallenge"
+                }
+              }
+            },
+            "description": "Created one-use Telegram link challenge."
+          }
+        },
+        "summary": "Create a one-use Telegram /start link challenge for a canonical person",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:send"
+        ]
+      }
+    },
+    "/v1/messaging/channels/whatsapp/accounts": {
+      "get": {
+        "description": "Pure read returning the workspace's Meta WhatsApp Cloud API channel accounts, stored quality/tier/enforcement metadata, template counts, and customer-safe Embedded Signup v4 configuration. Never exposes access tokens or app secrets.",
+        "operationId": "listWhatsAppAccounts",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_disconnected",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhatsAppAccountsResponse"
+                }
+              }
+            },
+            "description": "WhatsApp accounts list and Embedded Signup configuration."
+          }
+        },
+        "summary": "List connected WhatsApp Cloud API accounts and Embedded Signup config",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:read"
+        ]
+      },
+      "post": {
+        "description": "Exchange a Meta Embedded Signup v4 authorization code (or validate a development/sandbox access token) against Meta Graph API, encrypt credentials outside config_json, subscribe the WABA to webhooks, sync initial templates, and activate a whatsapp/meta channel account.",
+        "operationId": "connectWhatsAppAccount",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WhatsAppAccountConnect"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhatsAppAccount"
+                }
+              }
+            },
+            "description": "Connected WhatsApp channel account."
+          }
+        },
+        "summary": "Connect a WhatsApp Business number via Meta Embedded Signup v4 or sandbox token",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:send"
+        ]
+      }
+    },
+    "/v1/messaging/channels/whatsapp/accounts/{channel_account_id}": {
+      "delete": {
+        "description": "Mark the whatsapp/meta channel account disconnected and permanently delete its encrypted Meta access token from Postgres.",
+        "operationId": "disconnectWhatsAppAccount",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_account_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhatsAppAccount"
+                }
+              }
+            },
+            "description": "Disconnected WhatsApp channel account."
+          }
+        },
+        "summary": "Disconnect a WhatsApp channel account and erase stored credentials",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:send"
+        ]
+      },
+      "patch": {
+        "operationId": "updateWhatsAppAccount",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_account_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WhatsAppAccountUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhatsAppAccount"
+                }
+              }
+            },
+            "description": "Updated WhatsApp channel account."
+          }
+        },
+        "summary": "Update replying AI agent, Coexistence mode, spend cap, or pause status on a WhatsApp number",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:send"
+        ]
+      }
+    },
+    "/v1/messaging/channels/whatsapp/accounts/{channel_account_id}/send-template": {
+      "post": {
+        "description": "Dispatch an APPROVED WhatsApp template to a conversation or E.164 recipient after checking account enforcement status and both person-level do_not_contact and WhatsApp channel_opt_out suppressions.",
+        "operationId": "sendWhatsAppTemplateMessage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_account_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WhatsAppTemplateSend"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Dispatched template message and canonical conversation."
+          }
+        },
+        "summary": "Send an approved WhatsApp template message (enforcing 2-level suppressions)",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:send"
+        ]
+      }
+    },
+    "/v1/messaging/channels/whatsapp/accounts/{channel_account_id}/sync": {
+      "post": {
+        "operationId": "syncWhatsAppAccount",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_account_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhatsAppSyncResponse"
+                }
+              }
+            },
+            "description": "Synced WhatsApp account metadata and templates."
+          }
+        },
+        "summary": "Sync WhatsApp phone quality, messaging tier, and templates from Meta Graph API",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:send"
+        ]
+      }
+    },
+    "/v1/messaging/channels/whatsapp/accounts/{channel_account_id}/templates": {
+      "get": {
+        "operationId": "listWhatsAppTemplates",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_account_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhatsAppTemplatesResponse"
+                }
+              }
+            },
+            "description": "Stored WhatsApp templates for this channel account."
+          }
+        },
+        "summary": "List stored WhatsApp message templates for a connected account",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:read"
+        ]
+      },
+      "post": {
+        "description": "Validate template name, locale, category, and plain numbered placeholders ({{1}}, {{2}}), submit to Meta Graph API, and store the resulting template record.",
+        "operationId": "createWhatsAppTemplate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_account_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WhatsAppTemplateCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhatsAppTemplate"
+                }
+              }
+            },
+            "description": "Submitted WhatsApp template."
+          }
+        },
+        "summary": "Create and submit a WhatsApp message template to Meta",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:send"
+        ]
+      }
+    },
+    "/v1/messaging/channels/whatsapp/accounts/{channel_account_id}/templates/{template_id}": {
+      "delete": {
+        "operationId": "deleteWhatsAppTemplate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_account_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "template_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Deleted WhatsApp template summary."
+          }
+        },
+        "summary": "Delete a WhatsApp message template from Meta and workspace storage",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:send"
+        ]
+      }
+    },
     "/v1/messaging/conversations": {
       "get": {
         "operationId": "listMessagingConversations",
@@ -21188,6 +23573,16 @@
             "required": false,
             "schema": {
               "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Return older messages strictly before this monotonic seq.",
+            "in": "query",
+            "name": "before_seq",
+            "required": false,
+            "schema": {
+              "minimum": 1,
               "type": "integer"
             }
           },
@@ -22314,6 +24709,166 @@
         ]
       }
     },
+    "/v1/numbers/{number_id}/business-hours": {
+      "delete": {
+        "operationId": "deleteNumberBusinessHours",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "number_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deletion acknowledged (idempotent)."
+          },
+          "401": {
+            "description": "Missing or invalid authentication credentials."
+          },
+          "403": {
+            "description": "Missing numbers:write scope."
+          },
+          "404": {
+            "description": "A phone number's not found."
+          }
+        },
+        "summary": "Remove a phone number's business-hours schedule",
+        "tags": [
+          "Numbers"
+        ],
+        "x-required-scopes": [
+          "numbers:write"
+        ]
+      },
+      "get": {
+        "operationId": "getNumberBusinessHours",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "number_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional ISO-8601 timestamp with offset or Z to simulate open/closed status.",
+            "in": "query",
+            "name": "at",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BusinessHoursScheduleEnvelope"
+                }
+              }
+            },
+            "description": "Business-hours schedule and evaluation."
+          },
+          "400": {
+            "description": "Invalid query parameter."
+          },
+          "401": {
+            "description": "Missing or invalid authentication credentials."
+          },
+          "403": {
+            "description": "Missing numbers:read scope."
+          },
+          "404": {
+            "description": "A phone number's not found."
+          }
+        },
+        "summary": "Get a phone number's business-hours schedule and current open/closed status",
+        "tags": [
+          "Numbers"
+        ],
+        "x-required-scopes": [
+          "numbers:read"
+        ]
+      },
+      "put": {
+        "description": "Your AI agent answers calls and messages 24/7. When enabled, live human transfers (transfer_to_human) are automatically refused with reason_code outside_office_hours outside open windows and on workspace holidays.",
+        "operationId": "setNumberBusinessHours",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "number_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BusinessHoursScheduleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BusinessHoursScheduleEnvelope"
+                }
+              }
+            },
+            "description": "Saved business-hours schedule and evaluation."
+          },
+          "400": {
+            "description": "Invalid timezone, overlapping windows, or unknown field."
+          },
+          "401": {
+            "description": "Missing or invalid authentication credentials."
+          },
+          "403": {
+            "description": "Missing numbers:write scope."
+          },
+          "404": {
+            "description": "A phone number's not found."
+          }
+        },
+        "summary": "Create or replace a phone number's office-hours schedule (team availability) and after-hours rule",
+        "tags": [
+          "Numbers"
+        ],
+        "x-required-scopes": [
+          "numbers:write"
+        ]
+      }
+    },
     "/v1/numbers/{number_id}/detach-agent": {
       "post": {
         "deprecated": true,
@@ -23002,7 +25557,7 @@
     },
     "/v1/phone-servers/{phone_server_id}/test-calls": {
       "post": {
-        "description": "Skysay calls the extension on your phone system through the server's trunk, presenting the server's Skysay number. When answered, Skysay speaks a six-digit code twice in the chosen language (default en) and hangs up; the code is never returned here. The person who answered passes the code on to enter with POST /v1/phone-servers/{phone_server_id}/test-calls/{test_call_id}/code within 5 minutes, with at most 3 wrong tries. Status moves from calling to awaiting_code (with tries_left and code_expires_at), then verified, failed (with its reason) or expired. Verified means the call reached that phone system and the person who answered passed the code on; it does not make the number rule send_to_my_phone_server usable (that stays locked). Allow calls from the server's allow_calls_from addresses first. One active call at a time per server, at most three an hour, and at most 20 distinct tested extensions at the server's current revision (re-testing an already tested extension is allowed).",
+        "description": "Skysay calls the extension on your phone system through the server's trunk, presenting the server's Skysay number. When answered, Skysay speaks a six-digit code twice in the chosen language (default en) and hangs up; the code is never returned here. The person who answered passes the code on to enter with POST /v1/phone-servers/{phone_server_id}/test-calls/{test_call_id}/code within 5 minutes, with at most 3 wrong tries. Status moves from calling to awaiting_code (with tries_left and code_expires_at), then verified, failed (with its reason) or expired. Verified means the call reached that phone system and the person who answered passed the code on; the extension is then one a number's send_to_my_phone_server rule can ring. Allow calls from the server's allow_calls_from addresses first. One active call at a time per server, at most three an hour, and at most 20 distinct tested extensions at the server's current revision (re-testing an already tested extension is allowed).",
         "operationId": "startPhoneServerTestCall",
         "parameters": [
           {
@@ -23134,7 +25689,7 @@
     },
     "/v1/phone-servers/{phone_server_id}/test-calls/{test_call_id}/code": {
       "post": {
-        "description": "Enter the six-digit code spoken on a phone server test call while the test is awaiting_code (within 5 minutes, at most 3 wrong tries). Returns the test call and the server's verification state; never returns or echoes the code. A match marks the server verified for the address the call reached \u2014 meaning the call reached that phone system and the person who answered passed the code on \u2014 without making the number rule send_to_my_phone_server usable (that stays locked).",
+        "description": "Enter the six-digit code spoken on a phone server test call while the test is awaiting_code (within 5 minutes, at most 3 wrong tries). Returns the test call and the server's verification state; never returns or echoes the code. A match marks the server verified for the address the call reached \u2014 meaning the call reached that phone system and the person who answered passed the code on. The tested extension can then take a number's calls with the number rule send_to_my_phone_server.",
         "operationId": "enterPhoneServerTestCallCode",
         "parameters": [
           {
