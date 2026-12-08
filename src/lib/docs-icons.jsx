@@ -26,6 +26,7 @@ import {
   ChatBubbleCheck,
   ChatBubbleTranslate,
   ChatLines,
+  MessageText,
   Clock,
   ClockRotateRight,
   CloudSync,
@@ -92,6 +93,7 @@ import {
   TestTube,
   Timer,
   Translate,
+  ViewGrid,
   VoiceXmark,
   Voice,
   VoiceScan,
@@ -169,6 +171,7 @@ const ICONS = {
   PlaySolid,
 
   // --- Guides ---
+  ViewGrid,
   Link,
   ShareAndroid,
   WebWindow,
@@ -196,6 +199,7 @@ const ICONS = {
   DatabaseSearch,
   DatabaseTag,
   ChatBubble,
+  MessageText,
   ChatBubbleCheck,
   Telegram,
   Forward,
