@@ -1,0 +1,107 @@
+---
+title: Use Skysay numbers with Intercom Fin Voice
+description: Give Intercom's Fin Voice phone numbers in the countries Skysay covers. A Skysay number sends its calls to your Fin SIP line, and Fin sees the caller's own number.
+icon: Headset
+---
+
+Fin Voice answers calls on a **SIP line**: a line with no Intercom phone
+number, reached at Fin's SIP address. A Skysay number can send all its calls
+to that line. Your customers call a local Skysay number in any of the
+countries Skysay offers, Skysay rings your Fin line, and Fin answers. Fin sees
+the caller's own number, so it can recognise returning customers.
+
+No AI agent from Skysay joins the call: Skysay carries it, and Fin does the
+talking. To Skysay, your Fin line is a [phone server](/docs/phone-servers)
+whose address is Fin's SIP domain, and the line's routing identifier is the
+extension Skysay rings.
+
+> Lena calls Nordlicht Shoes' Berlin number, a Skysay number. Skysay rings the
+> shop's Fin line, showing Lena's number.
+>
+> Fin: "Hi, you've reached Nordlicht Shoes. How can I help?"
+>
+> Lena asks where her order is, and Fin tells her it ships tomorrow.
+
+## Before you start
+
+- A Skysay workspace with a number in the country you want; see
+  [Receive inbound calls](/docs/receive-inbound-calls).
+- An Intercom workspace with Fin Voice.
+
+## 1. Create the SIP line in Intercom
+
+1. In Intercom, create a Fin SIP line and choose **Other provider**.
+2. Choose a routing identifier made of digits only, such as `4930555`.
+3. Note Fin's SIP domain from the line's details.
+4. Set the line live at **100%**.
+
+## 2. Add the line as a phone server in Skysay
+
+1. In Skysay, open **Settings**, select **Show infrastructure settings**, go
+   to **Phone servers** and select **Add phone server**.
+2. Fill in:
+   - **Address**: Fin's SIP domain.
+   - **Port**: `5060`.
+   - **Transport**: UDP or TCP, as your Fin line uses.
+   - **SIP login** and **Password**: leave empty.
+   - **Number your phone system sees**: one of your Skysay numbers.
+3. Select **Add phone server**.
+4. Under the new phone server, **1 · Allow our calls** lists the addresses
+   Skysay calls from. In Intercom, enter them as the Fin SIP line's IP range.
+
+## 3. Verify the line with a test call
+
+1. Under **Ring a phone**, enter the routing identifier, such as `4930555`,
+   and select **Test call**.
+2. Skysay calls your Fin line and speaks a six-digit code twice. Fin answers
+   and the code appears in the call's transcript in Intercom.
+3. Open that conversation in Intercom, read the code from the transcript, and
+   enter it in Skysay within 5 minutes.
+
+The phone server then reads **Verified**, with `4930555` under its tested
+extensions.
+
+## 4. Send the number's calls to Fin
+
+1. Open **Numbers** and select your number.
+2. Under **When someone calls this number**, choose **Send the call to my phone server**.
+3. Choose the Fin phone server and the extension `4930555`, and save.
+
+Every call to that number now rings your Fin line. To send several numbers to
+the same line, set the same rule on each. To give each country its own Fin
+line, create one SIP line per country with its own routing identifier, test
+each identifier on the same phone server, and choose the right one on each
+number.
+
+Over the API, the same rule is
+`PATCH /v1/numbers/{number_id}/number-rules` with
+`{"incoming": {"when_called": "send_to_my_phone_server", "phone_server_id": "psrv_…", "extension": "4930555"}}`,
+or the MCP tool `update_number_rules`.
+
+## When Fin cannot resolve a call
+
+Fin keeps the call to the end. In Fin's settings for calls it cannot resolve,
+choose **Offer a callback** or **Stay on the call**.
+
+> Omar asks Fin to change the delivery address on an order that has already
+> shipped. Fin cannot do that and offers a callback: "A colleague will call
+> you back today on this number." Omar's own number was on the call, so the
+> team calls him back on it.
+
+## Things to know
+
+- **Keep the line at 100%.** Fin answers calls outside its rollout percentage
+  as busy, and a caller sent to a busy line hears the call fail:
+
+  > The shop sets Fin to 10%. Mia's call falls in the other 90%, Fin answers
+  > busy, and Mia's call ends.
+
+- **Price.** A call is billed as two legs by the started minute: the number's
+  incoming leg and the phone-server leg; see
+  [Send a number's calls to your phone server](/docs/phone-servers#send-a-numbers-calls-to-your-phone-server).
+  Intercom bills Fin's own usage.
+- **If Fin's SIP domain moves to new addresses**, run a test call on the phone
+  server again so Skysay accepts the new addresses; see
+  [A domain name as the address](/docs/phone-servers#a-domain-name-as-the-address).
+- **No recording in Skysay.** Skysay does not record these calls; the
+  transcript and summary are in Intercom.
