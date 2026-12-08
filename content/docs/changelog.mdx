@@ -4,6 +4,94 @@ description: Major Skysay releases, with links to the features and guides you ca
 icon: Journal
 ---
 
+## 8 December 2026
+
+### Every call is recorded
+
+- Every call your AI agent answers or places is now recorded. There is no setting to switch recording off for an AI agent or a number.
+- A request that still sends `recording_enabled` (agents, calls, web calls) or `recording.enabled` (number rules) is accepted, and the field is ignored. Agents and number rules no longer return it; a call's own recording fields are unchanged.
+- Calls that ring your team through phone backup are still never recorded.
+- [Phone backup](/docs/phone-backup) · [REST endpoints](/docs/rest-endpoints)
+
+### Messages: one inbox, and opt-outs per person
+
+- **Messages** now has three tabs: **Inbox**, **SMS campaigns** and **AI agent messages**. An old `/sms` link opens the Inbox filtered to SMS.
+- **Take over** a conversation to pause the AI agent's replies there, and **Hand back to AI** when your team is done. Sending a reply from the inbox takes the conversation over.
+- A person can be opted out of one channel (`channel_opt_out`) or blocked on every channel (`do_not_contact`). `STOP` and `START` on SMS set and clear the opt-out; only your team lifts a block.
+- [Canonical messaging identities and two-level opt-outs](/docs/contacts#canonical-messaging-identities-and-two-level-opt-outs)
+
+### Text chat with your AI agent on your website
+
+- An AI agent with an active public link can now chat by text on your site: `<skysay-agent mode="chat">`, or `mode="both"` for chat and voice, inline or as a launcher.
+- Chat is off for each AI agent until you switch it on beside its public link, or with `PATCH /v1/agents/{agent_id}/web-chat-widget`.
+- Chats arrive in the Messages inbox. After a takeover your team's replies appear live in the visitor's chat, with a **Switch to Voice** button when voice is allowed.
+- Set the sites allowed to embed it (up to 20), a welcome line, a consent line, and a limit of 5 to 200 messages per chat (50 by default).
+- [Website chat widget](/docs/website-chat-widget) · [Managing widget settings via API and MCP](/docs/website-chat-widget#managing-widget-settings-via-api-and-mcp)
+
+### Your AI agent answers on Telegram
+
+- Connect a bot made with Telegram's BotFather under **Messages**, and your AI agent answers people who message it one to one. Group chats are ignored.
+- The bot token is stored encrypted, never shown again, and erased when you disconnect the bot.
+- A one-use `/start` link ties a Telegram chat to a contact you already have. `STOP` and `START` work as on SMS, and a reply Telegram rate-limits is retried automatically.
+- [Telegram bot](/docs/telegram-bot) · [Connect a bot in the workspace](/docs/telegram-bot#connect-a-bot-in-the-workspace)
+
+### Office hours for live transfers
+
+- Give an AI agent weekly office hours, up to four windows a day, plus up to 200 holiday dates. A phone number's own schedule, set over the API, takes precedence over the agent's.
+- Outside office hours a live transfer is refused with `outside_office_hours` before anything is dialled, and the AI agent keeps helping the caller.
+- Calls get `call.*` variables such as `call.is_open`, `call.next_opening_at` and `call.after_hours_action`: take a message, offer a callback, book the next day, or transfer when open.
+- [Office hours and after-hours rules](/docs/business-hours) · [Automatic live-transfer blocking](/docs/business-hours#automatic-live-transfer-blocking)
+
+### Post-call alerts for each AI agent
+
+- An AI agent can now email your team, and send a signed `call.alert.triggered` webhook, after an answered call. Alerts are off until you switch them on.
+- Choose when: `every_call`, `leads_only`, `urgent_only` or `needs_follow_up`. Alerts can go to the workspace owners and up to 10 more addresses.
+- Set them in the AI agent's **After the call** section, with `GET` and `PUT /v1/agents/{agent_id}/alerts`, or with the MCP tools `get_agent_alerts` and `update_agent_alerts`.
+- [Post-call alerts](/docs/post-call-results#post-call-alerts)
+
+### Starter templates for receptionists and law firms
+
+- Nine new starter templates: receptionists for clinics, real estate, salons, gyms and auto service, and intake for US personal injury, immigration, family and criminal defense firms.
+- Pick one on **New AI agent** under the **Receptionist** or **Law firm** tab, or pass its `preset_id` to `POST /v1/agents`. It fills in the name, opening message and instructions, and never attaches knowledge or tools.
+- List the templates with `GET /v1/agent-templates` or the MCP tool `list_agent_templates`.
+- [Generated API reference](/docs/api-reference)
+
+### Build an AI agent from your website
+
+- **Import from a website** on **New AI agent** reads up to 6 public `https://` pages of your site and fills in a draft: the name, opening language and business notes.
+- It can also save what it read as a Markdown document in a Knowledge Base. It follows robots.txt and refuses private addresses.
+- The same import is `POST /v1/agent-website-imports` and the MCP tool `import_agent_from_website`, up to 10 a minute per workspace.
+- [Build an agent from a website](/docs/website-import)
+
+### Send a number's calls to your phone server
+
+- A Skysay number can now send every call to a tested extension on your verified phone server, with no AI agent on the call: choose **Send the call to my phone server** on the number.
+- Your phone system sees the caller's own number, or the Skysay number when the caller's is withheld. The call rings for up to 30 seconds, lasts up to 30 minutes, and is not recorded.
+- A phone server's address can now be a domain name, as long as it points to public addresses only.
+- Over the API it is `PATCH /v1/numbers/{number_id}/number-rules` with `send_to_my_phone_server`, `phone_server_id` and `extension`, or the MCP tool `update_number_rules`.
+- [Send a number's calls to your phone server](/docs/phone-servers#send-a-numbers-calls-to-your-phone-server) · [A domain name as the address](/docs/phone-servers#a-domain-name-as-the-address)
+
+### Transcripts for outside audio agents' calls
+
+- A call with an AI agent hosted outside Skysay now gets a transcript, made from the call's recording after it ends, with each side transcribed and its language detected.
+- The transcript costs $0.03 per billed minute, on a Skysay number or your own SIP trunk. A call with no words in it is not charged.
+- The hold at the start of such a call grows by $0.30, the transcript's price for the 10 minutes held.
+- Inside a plan's allowance the transcript is free. Beyond it, Starter pays $0.03 a minute for the part beyond; on Professional and Scale the extra-call price covers it.
+- [Audio stream protocol](/docs/audio-stream-protocol#what-else-applies) · [Billing](/docs/billing) · [Plans](/docs/plans)
+
+### Every call shows what it was charged
+
+- A call's amount on **Calls**, in its details and on its performance page is now what the call was charged, whatever kind of call it is, including calls made before this change.
+- Overview totals and `spend_minor` in `GET /v1/calls/stats` add up settled charges and holds that are still open; an amount still due is not counted.
+- A call's charges, under **What this call used**, name each line in plain words, and a help note explains how reserved, charged, released and due amounts relate.
+- [Call amounts on Calls and Overview](/docs/billing#call-amounts-on-overview) · [What a call-stats window counts](/docs/rest-endpoints#what-a-call-stats-window-counts)
+
+### An unanswered outgoing call ends as no answer
+
+- An outgoing call nobody picks up now always ends `no_answer`, with nothing charged, whichever end report arrives first. Before, a few were filed as completed and charged a minute.
+- Your webhook gets one `call.failed`, with `technical_failure.terminal_status` `no_answer` and `failure_reason_code` `outbound_ringing_timeout`, and no `call.completed`.
+- [Why calls fail](/docs/why-calls-fail#telephony) · [Verify every delivery](/docs/post-call-results#verify-every-delivery)
+
 ## 6 December 2026
 
 ### Share pages get a preview card
