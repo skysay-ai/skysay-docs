@@ -40,12 +40,25 @@ Manage templates from **Numbers → WhatsApp Business → Templates**:
 
 With **Coexistence** turned on, staff replies sent from the WhatsApp Business mobile app are recorded in **Messages** with a **WhatsApp Business app** badge and immediately switch that conversation to human handling so the AI agent does not send a conflicting reply. Select **Hand back to AI** in **Messages** whenever you want the AI agent to resume.
 
-## Opt-outs and account safety
+## Opt-ins, opt-outs, and account safety
 
+- Proactive AI agent messages on WhatsApp require an active standing WhatsApp opt-in for that contact in the project. Record or revoke a contact's WhatsApp opt-in from **Contacts → People**, via `POST /v1/messaging/people/{person_id}/opt-ins`, or through the `grant_person_opt_in` / `revoke_person_opt_in` MCP tools.
 - A customer replying `STOP` opts out of proactive WhatsApp templates until they reply `START`.
 - You can also opt a contact out of WhatsApp (or resume WhatsApp, or block all channels) and open their WhatsApp threads from **Contacts → People**.
 - Contacts marked **Do not contact** cannot receive any outbound WhatsApp reply or template.
 - If Meta sends an account restriction update on your WhatsApp Business Account, Skysay halts outbound dispatch on that account until Meta reinstates it.
+
+## AI agent messages on WhatsApp with SMS fallback
+
+Each named message rule on an AI agent (**Agents → Messages**, `PUT /v1/agents/{agent_id}/sms-messages/{rule_id}`, or `save_agent_sms_message`) supports three delivery modes under **Send on**:
+
+- **SMS only:** Sends through your workspace's SMS route.
+- **WhatsApp (fall back to SMS):** Sends your chosen WhatsApp Business number's Meta-approved template (with explicit ordered body fields `message.whatsapp_params`) when the contact has an active WhatsApp opt-in, and automatically falls back to SMS if the contact has no WhatsApp opt-in or opted out of WhatsApp.
+- **WhatsApp only:** Sends only over WhatsApp and skips cleanly if the contact has no WhatsApp opt-in.
+
+Templates still in Meta review (`PENDING` or `IN_APPEAL`) can be saved on a rule ahead of time; at send time Skysay skips them with **Template in review** until Meta approves them. Skysay also enforces each connected WhatsApp number's rolling 24-hour unique-recipient allowance (such as 250 or 1,000 people) atomically before dispatch while allowing follow-ups to recipients already counted in that 24-hour window.
+
+Inspect outcomes in **Recent message activity** on **SMS → Messages** and inside each connected number's **Numbers → WhatsApp Business** detail panel, showing **Time**, **To**, **Message**, **Sent on** (`WhatsApp` or `SMS`), and **Outcome** (`Delivered`, `No WhatsApp opt-in` with **Why**, `Template in review`, or `Limit of {limit} people reached`).
 
 ## REST endpoints and MCP tools
 
@@ -54,7 +67,7 @@ All WhatsApp management operations are exposed through both REST and MCP under t
 | Operation | REST endpoint | MCP tool |
 | --- | --- | --- |
 | List connected WhatsApp accounts | `GET /v1/messaging/channels/whatsapp/accounts` | `list_whatsapp_accounts` |
-| Connect a WhatsApp account | `POST /v1/messaging/channels/whatsapp/accounts` | — |
+| Connect a WhatsApp account | `POST /v1/messaging/channels/whatsapp/accounts` | Not exposed |
 | Update AI agent, Coexistence, or pause state | `PATCH /v1/messaging/channels/whatsapp/accounts/{id}` | `update_whatsapp_account` |
 | Sync Meta quality, tier, and templates | `POST /v1/messaging/channels/whatsapp/accounts/{id}/sync` | `sync_whatsapp_account` |
 | Disconnect and erase credentials | `DELETE /v1/messaging/channels/whatsapp/accounts/{id}` | `disconnect_whatsapp_account` |
@@ -62,3 +75,5 @@ All WhatsApp management operations are exposed through both REST and MCP under t
 | Submit a new template to Meta | `POST /v1/messaging/channels/whatsapp/accounts/{id}/templates` | `create_whatsapp_template` |
 | Delete a template | `DELETE /v1/messaging/channels/whatsapp/accounts/{id}/templates/{template_id}` | `delete_whatsapp_template` |
 | Send an approved template | `POST /v1/messaging/channels/whatsapp/accounts/{id}/send-template` | `send_whatsapp_template_message` |
+| Record a contact's standing channel opt-in | `POST /v1/messaging/people/{person_id}/opt-ins` | `grant_person_opt_in` |
+| Revoke a standing channel opt-in | `DELETE /v1/messaging/people/{person_id}/opt-ins/{opt_in_id}` | `revoke_person_opt_in` |

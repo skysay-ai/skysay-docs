@@ -11578,6 +11578,7 @@
         ]
       },
       "put": {
+        "description": "Your AI agent answers calls and messages 24/7. When enabled, live human transfers (transfer_to_human) are automatically refused with reason_code outside_office_hours outside open windows and on workspace holidays.",
         "operationId": "setAgentBusinessHours",
         "parameters": [
           {
@@ -11623,7 +11624,7 @@
             "description": "An agent's not found."
           }
         },
-        "summary": "Create or replace an agent's business-hours schedule and after-hours rule",
+        "summary": "Create or replace an agent's office-hours schedule (team availability) and after-hours rule",
         "tags": [
           "Agents"
         ],
@@ -13802,6 +13803,15 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "channel_mode": {
+                    "description": "Delivery channel: sms_only (default), whatsapp_only, or whatsapp_with_sms_fallback.",
+                    "enum": [
+                      "sms_only",
+                      "whatsapp_only",
+                      "whatsapp_with_sms_fallback"
+                    ],
+                    "type": "string"
+                  },
                   "condition": {
                     "description": "When to offer it, in your words; may be empty.",
                     "maxLength": 300,
@@ -13866,6 +13876,21 @@
                     },
                     "maxItems": 4,
                     "type": "array"
+                  },
+                  "whatsapp_account_id": {
+                    "description": "Connected WhatsApp channel account id when channel_mode includes WhatsApp.",
+                    "maxLength": 120,
+                    "type": "string"
+                  },
+                  "whatsapp_template_language": {
+                    "description": "WhatsApp template language code, for example en_US.",
+                    "maxLength": 48,
+                    "type": "string"
+                  },
+                  "whatsapp_template_name": {
+                    "description": "WhatsApp template name on the selected account.",
+                    "maxLength": 128,
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -23576,6 +23601,16 @@
             }
           },
           {
+            "description": "Return older messages strictly before this monotonic seq.",
+            "in": "query",
+            "name": "before_seq",
+            "required": false,
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
             "description": "Page size (1 to 500).",
             "in": "query",
             "name": "limit",
@@ -23989,6 +24024,128 @@
         ],
         "x-required-scopes": [
           "sms:read"
+        ]
+      }
+    },
+    "/v1/messaging/people/{person_id}/opt-ins": {
+      "post": {
+        "parameters": [
+          {
+            "description": "Canonical person identifier.",
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "channel": {
+                    "enum": [
+                      "whatsapp",
+                      "sms",
+                      "telegram"
+                    ],
+                    "type": "string"
+                  },
+                  "evidence": {
+                    "maxLength": 500,
+                    "type": "string"
+                  },
+                  "project_id": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "enum": [
+                      "manual",
+                      "dashboard",
+                      "api",
+                      "import",
+                      "web_form",
+                      "call",
+                      "inbound_message"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "channel"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Active standing opt-in record."
+          },
+          "400": {
+            "description": "Invalid channel or source."
+          },
+          "404": {
+            "description": "Person or project not found in workspace."
+          }
+        },
+        "summary": "Record a standing channel opt-in for a person",
+        "x-required-scopes": [
+          "sms:send"
+        ]
+      }
+    },
+    "/v1/messaging/people/{person_id}/opt-ins/{opt_in_id}": {
+      "delete": {
+        "parameters": [
+          {
+            "description": "Canonical person identifier.",
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Opt-in identifier.",
+            "in": "path",
+            "name": "opt_in_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Revoked opt-in record."
+          },
+          "404": {
+            "description": "Opt-in not found in workspace."
+          }
+        },
+        "summary": "Revoke a standing channel opt-in",
+        "x-required-scopes": [
+          "sms:send"
         ]
       }
     },
@@ -24803,6 +24960,7 @@
         ]
       },
       "put": {
+        "description": "Your AI agent answers calls and messages 24/7. When enabled, live human transfers (transfer_to_human) are automatically refused with reason_code outside_office_hours outside open windows and on workspace holidays.",
         "operationId": "setNumberBusinessHours",
         "parameters": [
           {
@@ -24848,7 +25006,7 @@
             "description": "A phone number's not found."
           }
         },
-        "summary": "Create or replace a phone number's business-hours schedule and after-hours rule",
+        "summary": "Create or replace a phone number's office-hours schedule (team availability) and after-hours rule",
         "tags": [
           "Numbers"
         ],
