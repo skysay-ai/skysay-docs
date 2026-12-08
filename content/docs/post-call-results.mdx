@@ -46,6 +46,7 @@ useful call/result signals you can add to the subscription:
 | `call.ended`, `call.failed`, `call.completed`, `call.canceled` | Terminal reconciliation |
 | `call.transcript.ready`, `call.recording.ready` | Fetching newly available evidence |
 | `call.extraction.ready`, `call.extraction.failed` | Reading optional advisory extraction status |
+| `call.alert.triggered` | Receiving per-AI-agent post-call alerts (requires `recordings:read` content scope) |
 
 `call.canceled` is terminal like `call.failed`: the call was cancelled before it
 reached the carrier, so no recording or transcript will follow and any reserved
@@ -841,6 +842,51 @@ Campaign results carry the extraction too: the
 `extraction.<field>` column per schema field beside the call's workflow
 outcome, and the [review inbox](/docs/campaigns#review-inbox) shows the same
 fields inline for every call that asked for a person.
+
+## Post-call alerts
+
+Each AI agent can send an email alert and a signed `call.alert.triggered`
+webhook after an answered live call finishes. Alerts are off by default so
+existing workspaces are unchanged until you opt in.
+
+Configure alerts in the Workspace under an AI agent's **After the call**
+section, through `GET /v1/agents/{agent_id}/alerts` (`agents:read`) and
+`PUT /v1/agents/{agent_id}/alerts` (`agents:write`, `recordings:read`), or with the matching MCP
+tools `get_agent_alerts` and `update_agent_alerts`:
+
+```json
+{
+  "enabled": true,
+  "trigger_mode": "every_call",
+  "include_org_owners": true,
+  "recipient_emails": ["frontdesk@example.com"],
+  "webhook_enabled": true
+}
+```
+
+Choose one of four trigger modes:
+
+| Mode | When an alert is sent |
+| --- | --- |
+| `every_call` | Every answered live call handled by the AI agent |
+| `leads_only` | Answered calls with lead signals (captured contact details, booking, follow-up, or urgent triage) |
+| `urgent_only` | Answered calls marked urgent in post-call extraction |
+| `needs_follow_up` | Answered calls flagged as needing follow-up or urgent, or where the call goal was not fully resolved and no booking was confirmed |
+
+Skysay waits up to 20 seconds after hang-up so the AI summary and post-call
+extraction can attach to the alert, then flushes the alert even if enrichment
+is still pending. Calls flagged urgent by post-call extraction dispatch
+immediately without waiting for other enrichment jobs. Unanswered calls and
+synthetic simulation calls never trigger alerts, and retries never emit
+duplicate alerts for the same call.
+
+When enabled, you must select at least one destination: workspace owners
+(`include_org_owners: true`), up to 10 extra email addresses
+(`recipient_emails`), or `webhook_enabled: true`. Email alerts follow the call
+or AI agent language (including Arabic RTL), link directly to the call in the
+Workspace, and include a one-click `List-Unsubscribe` link that opts out that
+recipient for that AI agent only. Webhook alerts deliver `call.alert.triggered`
+to subscribed agent endpoints that hold the `recordings:read` content scope.
 
 ## Security and reliability checklist
 
