@@ -120,3 +120,29 @@ test("canonical renderer produces real 1200x630 PNGs for Release log and docs pa
     assert.ok(png.length > 50_000, `PNG unexpectedly tiny (${png.length}B) for ${sample.title}`);
   }
 });
+
+test("optional seoTitle overrides HTML title only without changing OG/Twitter metadata or image hash", () => {
+  const base = docsPageMetadata(["mcp"], {
+    title: "MCP overview",
+    description: "Connect an assistant with OAuth or an API key.",
+  });
+  const withSeoTitle = docsPageMetadata(["mcp"], {
+    title: "MCP overview",
+    seoTitle: "MCP Server for AI Phone Calls & SMS",
+    description: "Connect an assistant with OAuth or an API key.",
+  });
+  assert.equal(base.title, "MCP overview");
+  assert.equal(withSeoTitle.title, "MCP Server for AI Phone Calls & SMS");
+  assert.equal(withSeoTitle.openGraph.title, base.openGraph.title);
+  assert.equal(withSeoTitle.twitter.title, base.twitter.title);
+  assert.deepEqual(withSeoTitle.openGraph.images, base.openGraph.images);
+  assert.deepEqual(withSeoTitle.twitter.images, base.twitter.images);
+
+  // Blank seoTitle falls back to title.
+  const blank = docsPageMetadata([], {
+    title: "Introduction",
+    seoTitle: "   ",
+    description: "Intro",
+  });
+  assert.equal(blank.title, "Introduction");
+});

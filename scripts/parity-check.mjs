@@ -360,21 +360,26 @@ async function main() {
     record("search", "/api/search?query=webhook", problems.length === 0, problems.join("; ") || `${hits.length} results`);
   }
 
-  // Sitemap coverage: every page URL this app owns must be listed.
+  // Sitemap coverage: /docs/sitemap.xml must list every /docs page and no
+  // foreign URLs (skysay-blog owns /blog/sitemap.xml).
   {
     const problems = [];
     if (localSitemap.status !== 200) problems.push(`status ${localSitemap.status}`);
-    const missing = allPages.filter((p) => !localSitemapPaths.has(p));
+    const expectedDocsPaths = [...new Set(docPaths)].sort();
+    const missing = expectedDocsPaths.filter((p) => !localSitemapPaths.has(p));
     if (missing.length) problems.push(`missing ${missing.join(", ")}`);
+    const foreign = [...localSitemapPaths].filter((p) => p !== "/docs" && !p.startsWith("/docs/"));
+    if (foreign.length) problems.push(`foreign entries ${foreign.join(", ")}`);
     if (CHECK_LIVE) {
-      const notLive = [...localSitemapPaths].filter((p) => isOwned(p) && !liveOwnedPaths.includes(p));
+      const liveDocsPaths = liveOwnedPaths.filter((p) => p === "/docs" || p.startsWith("/docs/"));
+      const notLive = [...localSitemapPaths].filter((p) => (p === "/docs" || p.startsWith("/docs/")) && !liveDocsPaths.includes(p));
       if (notLive.length) problems.push(`not in live sitemap: ${notLive.join(", ")}`);
     }
     record(
       "sitemap",
       "/docs/sitemap.xml",
       problems.length === 0,
-      problems.join("; ") || `${localSitemapPaths.size} URLs, covers all ${allPages.length} pages`,
+      problems.join("; ") || `${localSitemapPaths.size} URLs, covers all ${expectedDocsPaths.length} docs pages`,
     );
   }
 

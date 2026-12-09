@@ -76,6 +76,7 @@ export function docsPageMetadata(slug, data) {
   const parts = normalizeDocsSlug(slug);
   const canonical = `/docs${parts.length > 0 ? `/${parts.join("/")}` : ""}`;
   const title = String(data?.title || "Documentation").trim();
+  const htmlTitle = String(data?.seoTitle || "").trim() || title;
   const description = String(data?.description || "").trim();
   const socialTitle = `${title} - Skysay`;
   const image = {
@@ -85,7 +86,7 @@ export function docsPageMetadata(slug, data) {
     alt: socialTitle,
   };
   return {
-    title,
+    title: htmlTitle,
     description,
     alternates: { canonical },
     openGraph: {
