@@ -360,6 +360,18 @@ function parseSitemapResponse(res) {
 }
 
 const HTML_NS = "http://www.w3.org/1999/xhtml";
+const NON_VISIBLE_HEADING_TAGS = new Set([
+  "script",
+  "style",
+  "title",
+  "textarea",
+  "xmp",
+  "iframe",
+  "noembed",
+  "noframes",
+  "noscript",
+  "template",
+]);
 
 function findFirstHtmlElement(node, tagName) {
   if (node.tagName === tagName && node.namespaceURI === HTML_NS) {
@@ -374,25 +386,27 @@ function findFirstHtmlElement(node, tagName) {
   return null;
 }
 
-function visibleTextOfNode(node) {
+function visibleTextOfHeading(node) {
   if (node.nodeName === "#text") return node.value || "";
-  if (node.namespaceURI === HTML_NS && (node.tagName === "script" || node.tagName === "style")) {
+  if (node.namespaceURI === HTML_NS && NON_VISIBLE_HEADING_TAGS.has(node.tagName)) {
     return "";
   }
   if (!Array.isArray(node.childNodes)) return "";
-  return node.childNodes.map(visibleTextOfNode).join("");
+  return node.childNodes.map(visibleTextOfHeading).join("");
 }
 
 function titleOf(html) {
   const doc = parseHtml(String(html || ""));
   const el = findFirstHtmlElement(doc, "title");
-  return el ? normalizeWhitespace(visibleTextOfNode(el)) : null;
+  if (!el) return null;
+  const text = (el.childNodes || []).map((n) => (n.nodeName === "#text" ? n.value || "" : "")).join("");
+  return normalizeWhitespace(text);
 }
 
 function firstHeadingOf(html) {
   const doc = parseHtml(String(html || ""));
   const el = findFirstHtmlElement(doc, "h1");
-  return el ? normalizeWhitespace(visibleTextOfNode(el)) : null;
+  return el ? normalizeWhitespace(visibleTextOfHeading(el)) : null;
 }
 
 // --------------------------------------------------------------------------
