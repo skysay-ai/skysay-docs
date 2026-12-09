@@ -71,7 +71,8 @@ function request(url, { host, method = "GET", redirect = "follow", depth = 0 } =
         const chunks = [];
         res.on("data", (c) => chunks.push(c));
         res.on("end", () => {
-          const body = Buffer.concat(chunks).toString("utf8");
+          const rawBody = Buffer.concat(chunks);
+          const body = rawBody.toString("utf8");
           const status = res.statusCode;
           const location = res.headers.location ?? null;
           if (redirect === "follow" && location && status >= 300 && status < 400 && depth < 5) {
@@ -79,7 +80,7 @@ function request(url, { host, method = "GET", redirect = "follow", depth = 0 } =
             resolve(request(next, { host, method, redirect, depth: depth + 1 }));
             return;
           }
-          resolve({ status, headers: res.headers, body, url });
+          resolve({ status, headers: res.headers, body, rawBody, url });
         });
       },
     );
@@ -106,17 +107,18 @@ function safeFromCodePoint(cp, fallback) {
   return String.fromCodePoint(cp);
 }
 
-// Single-pass HTML entity decoder so literal entity text like "&amp;lt;"
-// decodes once to "&lt;" rather than double-decoding to "<".
+// Single-pass, case-sensitive HTML entity decoder so literal entity text like
+// "&amp;lt;" decodes once to "&lt;" and distinct case-sensitive entities like
+// "&Lt;" (U+226A) never collapse onto "&lt;" ("<").
 function decodeEntities(s) {
-  return s.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (match, ref) => {
+  return s.replace(/&(#(?:x|X)[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g, (match, ref) => {
     if (ref[0] === "#") {
       const cp = ref[1] === "x" || ref[1] === "X"
         ? parseInt(ref.slice(2), 16)
         : Number(ref.slice(1));
       return safeFromCodePoint(cp, match);
     }
-    return HTML_NAMED_ENTITIES[ref.toLowerCase()] ?? match;
+    return Object.hasOwn(HTML_NAMED_ENTITIES, ref) ? HTML_NAMED_ENTITIES[ref] : match;
   });
 }
 
@@ -129,7 +131,7 @@ const SITEMAP_XML_PARSER_PY = String.raw`
 import json, sys, xml.parsers.expat
 
 SITEMAP_NS = "http://www.sitemaps.org/schemas/sitemap/0.9"
-xml_text = sys.stdin.read()
+raw_bytes = sys.stdin.buffer.read()
 urls = []
 errors = []
 stack = []
@@ -142,6 +144,10 @@ loc_seen_in_entry = 0
 
 parser = xml.parsers.expat.ParserCreate(namespace_separator=" ")
 parser.buffer_text = True
+
+def on_xml_decl(version, _encoding, _standalone):
+    if version != "1.0":
+        errors.append(f"invalid XML declaration version: {version!r}")
 
 def on_doctype(*_args):
     errors.append("DOCTYPE declarations are not allowed in sitemaps")
@@ -192,24 +198,26 @@ def on_end(name):
     elif entry_tag and name == entry_tag and len(stack) == 1 and loc_seen_in_entry == 0:
         errors.append(f"<{entry_tag.split()[-1]}> missing required <loc>")
 
+parser.XmlDeclHandler = on_xml_decl
 parser.StartDoctypeDeclHandler = on_doctype
 parser.StartElementHandler = on_start
 parser.CharacterDataHandler = on_data
 parser.EndElementHandler = on_end
 
 try:
-    parser.Parse(xml_text, True)
+    parser.Parse(raw_bytes, True)
 except xml.parsers.expat.ExpatError as exc:
     errors.append(f"XML parse error: {exc}")
 
 print(json.dumps({"root": root_tag, "urls": urls, "errors": errors}))
 `;
 
-function parseSitemapXml(xmlText) {
+function parseSitemapXml(xmlInput) {
+  const inputBytes = Buffer.isBuffer(xmlInput) ? xmlInput : Buffer.from(String(xmlInput || ""), "utf8");
   let rawOut;
   try {
     rawOut = execFileSync("python3", ["-c", SITEMAP_XML_PARSER_PY], {
-      input: String(xmlText || ""),
+      input: inputBytes,
       encoding: "utf8",
       maxBuffer: 16 * 1024 * 1024,
     });
@@ -314,10 +322,6 @@ async function mdxSlugs(dir) {
   return out;
 }
 
-function sitemapUrls(xml) {
-  return parseSitemapXml(xml).urls.map((u) => u.toString());
-}
-
 // The live root sitemap is a <urlset> today, but becomes a <sitemapindex> once
 // SCH-334's private-side PR deploys (that app stops listing docs URLs directly
 // and points at this app's /docs/sitemap.xml instead). <loc> means a child
@@ -325,18 +329,42 @@ function sitemapUrls(xml) {
 // indirection rather than silently comparing pages against sitemap URLs — which
 // would report every docs page as "not in live sitemap".
 async function livePageUrls(rootUrl) {
+  const errors = [];
   const root = await request(rootUrl);
-  if (root.status !== 200) return [];
-  const parsedRoot = parseSitemapXml(root.body);
+  if (root.status !== 200) {
+    errors.push(`live sitemap ${rootUrl} returned status ${root.status}`);
+    return { urls: [], errors };
+  }
+  const parsedRoot = parseSitemapXml(root.rawBody ?? root.body);
+  if (parsedRoot.errors.length) {
+    errors.push(...parsedRoot.errors.map((e) => `${rootUrl}: ${e}`));
+  }
+  if (parsedRoot.root === `${SITEMAP_NS} urlset`) {
+    return { urls: parsedRoot.urls.map((u) => u.toString()), errors };
+  }
   if (parsedRoot.root !== `${SITEMAP_NS} sitemapindex`) {
-    return parsedRoot.urls.map((u) => u.toString());
+    errors.push(`${rootUrl}: unexpected root element <${parsedRoot.root || "none"}>`);
+    return { urls: [], errors };
   }
   const pages = [];
   for (const child of parsedRoot.urls) {
-    const res = await request(child.toString());
-    if (res.status === 200) pages.push(...sitemapUrls(res.body));
+    const childUrl = child.toString();
+    const res = await request(childUrl);
+    if (res.status !== 200) {
+      errors.push(`live child sitemap ${childUrl} returned status ${res.status}`);
+      continue;
+    }
+    const parsedChild = parseSitemapXml(res.rawBody ?? res.body);
+    if (parsedChild.errors.length) {
+      errors.push(...parsedChild.errors.map((e) => `${childUrl}: ${e}`));
+    }
+    if (parsedChild.root !== `${SITEMAP_NS} urlset`) {
+      errors.push(`${childUrl}: unexpected root element <${parsedChild.root || "none"}>`);
+      continue;
+    }
+    pages.push(...parsedChild.urls.map((u) => u.toString()));
   }
-  return pages;
+  return { urls: pages, errors };
 }
 
 function pathOf(url) {
@@ -463,7 +491,7 @@ async function main() {
   // <url> wrappers, empty/self-closing <loc>, undefined entities, and forbidden
   // character references all fail cleanly while valid PIs and <image:loc> pass.
   const localSitemap = await request(`${LOCAL}/docs/sitemap.xml`);
-  const parsedLocalSitemap = parseSitemapXml(localSitemap.body);
+  const parsedLocalSitemap = parseSitemapXml(localSitemap.rawBody ?? localSitemap.body);
   const parsedSitemapUrls = parsedLocalSitemap.urls;
   const malformedSitemapUrls = [...parsedLocalSitemap.errors];
   if (parsedLocalSitemap.root !== `${SITEMAP_NS} urlset`) {
@@ -475,8 +503,11 @@ async function main() {
 
   // Live sitemap, filtered to the prefixes this app serves.
   let liveOwnedPaths = [];
+  let liveSitemapErrors = [];
   if (CHECK_LIVE) {
-    liveOwnedPaths = (await livePageUrls(`${LIVE}/sitemap.xml`)).map(pathOf).filter(isOwned);
+    const liveSitemap = await livePageUrls(`${LIVE}/sitemap.xml`);
+    liveOwnedPaths = liveSitemap.urls.map(pathOf).filter(isOwned);
+    liveSitemapErrors = liveSitemap.errors;
   }
 
   const allPages = [...new Set([...docPaths, "/blog", ...blogPaths, ...liveOwnedPaths, ...localSitemapPaths])].sort();
@@ -589,6 +620,9 @@ async function main() {
     const foreign = [...localSitemapPaths].filter((p) => p !== "/docs" && !p.startsWith("/docs/"));
     if (foreign.length) problems.push(`foreign entries ${foreign.join(", ")}`);
     if (CHECK_LIVE) {
+      if (liveSitemapErrors.length) {
+        problems.push(`live sitemap errors: ${liveSitemapErrors.slice(0, 5).join(", ")}`);
+      }
       const liveDocsPaths = liveOwnedPaths.filter((p) => p === "/docs" || p.startsWith("/docs/"));
       const notLive = [...localSitemapPaths].filter((p) => (p === "/docs" || p.startsWith("/docs/")) && !liveDocsPaths.includes(p));
       if (notLive.length) problems.push(`not in live sitemap: ${notLive.join(", ")}`);
