@@ -411,7 +411,7 @@ function decompressSitemapBody(res) {
     .split(",")
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
-  const ct = String(res.headers?.["content-type"] || "").toLowerCase();
+  const mediaType = String(res.headers?.["content-type"] || "").split(";")[0].trim().toLowerCase();
   let isGzPath = false;
   try {
     isGzPath = new URL(res.url || "http://invalid").pathname.toLowerCase().endsWith(".gz");
@@ -435,9 +435,9 @@ function decompressSitemapBody(res) {
   }
 
   // Then peel the .xml.gz file layer only when the resource itself is declared
-  // as a gzipped sitemap (.gz path or gzip media type), never blindly peeling
-  // an unadvertised extra gzip layer from plain application/xml responses.
-  const isGzipFileResource = isGzPath || ct.includes("gzip");
+  // as a gzipped sitemap (.gz path or explicit gzip media type), never blindly
+  // peeling an unadvertised extra gzip layer from plain XML or media-type params.
+  const isGzipFileResource = isGzPath || mediaType === "application/gzip" || mediaType === "application/x-gzip";
   const hasGzipMagic = buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b;
   if (isGzipFileResource && (hasGzipMagic || ceList.length === 0)) {
     try {
@@ -475,6 +475,12 @@ function scanTagEnd(html, startLt) {
   return html.length;
 }
 
+function skipRawTextElement(html, startAfterOpen, tagName) {
+  const closeRe = new RegExp(`</${tagName}(?=[\\s/>]|$)`, "i");
+  const m = closeRe.exec(html.slice(startAfterOpen));
+  return m ? scanTagEnd(html, startAfterOpen + m.index) : html.length;
+}
+
 function titleOf(html) {
   let i = 0;
   while (i < html.length) {
@@ -491,16 +497,13 @@ function titleOf(html) {
     }
     const end = scanTagEnd(html, lt);
     const tagText = html.slice(lt + 1, end - 1);
-    const rawElem = tagText.match(/^(script|style)(?:[\s/>]|$)/i);
-    if (rawElem && !tagText.trimEnd().endsWith("/")) {
-      const closeRe = new RegExp(`</${rawElem[1]}\\s*>`, "i");
-      const m = closeRe.exec(html.slice(end));
-      i = m ? end + m.index + m[0].length : html.length;
+    const rawElem = tagText.match(/^(script|style|textarea|xmp|iframe|noembed|noframes)(?:[\s/>]|$)/i);
+    if (rawElem) {
+      i = skipRawTextElement(html, end, rawElem[1]);
       continue;
     }
     if (/^title(?:[\s/>]|$)/i.test(tagText)) {
-      if (tagText.trimEnd().endsWith("/")) return "";
-      const closeM = /<\/title\s*>/i.exec(html.slice(end));
+      const closeM = /<\/title(?=[\s/>]|$)/i.exec(html.slice(end));
       const inner = closeM ? html.slice(end, end + closeM.index) : html.slice(end);
       return normalizeWhitespace(decodeEntities(inner));
     }
@@ -511,7 +514,8 @@ function titleOf(html) {
 
 // Quote- and comment-aware <h1> text extractor: locates both <h1> and its
 // matching </h1> while respecting quoted attributes (including </h1> or >
-// inside attribute values) and decodes each text node independently so
+// inside attribute values), unquoted attribute slashes, raw-text elements
+// (<script>, <style>, etc.), and decodes each text node independently so
 // character references cannot cross element boundaries.
 function firstHeadingOf(html) {
   let i = 0;
@@ -529,15 +533,12 @@ function firstHeadingOf(html) {
     }
     const end = scanTagEnd(html, lt);
     const tagText = html.slice(lt + 1, end - 1);
-    const rawElem = tagText.match(/^(script|style|title)(?:[\s/>]|$)/i);
-    if (rawElem && !tagText.trimEnd().endsWith("/")) {
-      const closeRe = new RegExp(`</${rawElem[1]}\\s*>`, "i");
-      const m = closeRe.exec(html.slice(end));
-      i = m ? end + m.index + m[0].length : html.length;
+    const rawElem = tagText.match(/^(script|style|title|textarea|xmp|iframe|noembed|noframes)(?:[\s/>]|$)/i);
+    if (rawElem) {
+      i = skipRawTextElement(html, end, rawElem[1]);
       continue;
     }
     if (/^h1(?:[\s/>]|$)/i.test(tagText)) {
-      if (tagText.trimEnd().endsWith("/")) return "";
       const parts = [];
       let k = end;
       while (k < html.length) {
@@ -561,6 +562,11 @@ function firstHeadingOf(html) {
         }
         const innerEnd = scanTagEnd(html, nextLt);
         const innerTag = html.slice(nextLt + 1, innerEnd - 1);
+        const innerRaw = innerTag.match(/^(script|style|title|textarea|xmp|iframe|noembed|noframes)(?:[\s/>]|$)/i);
+        if (innerRaw) {
+          k = skipRawTextElement(html, innerEnd, innerRaw[1]);
+          continue;
+        }
         if (/^\/\s*h1(?:\s|$)/i.test(innerTag)) {
           break;
         }
