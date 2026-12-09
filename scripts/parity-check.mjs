@@ -67,7 +67,17 @@ function request(url, { host, method = "GET", redirect = "follow", depth = 0 } =
       settled = true;
       fn(value);
     };
-    const u = new URL(url);
+    let u;
+    try {
+      u = new URL(url);
+    } catch (err) {
+      finish(reject, err);
+      return;
+    }
+    if (u.protocol !== "http:" && u.protocol !== "https:") {
+      finish(reject, new Error(`unsupported protocol for ${url}`));
+      return;
+    }
     const mod = u.protocol === "https:" ? https : http;
     const headers = { "user-agent": "skysay-docs-parity/1.0", accept: "*/*" };
     if (host) headers.host = host;
@@ -93,7 +103,13 @@ function request(url, { host, method = "GET", redirect = "follow", depth = 0 } =
           const status = res.statusCode;
           const location = res.headers.location ?? null;
           if (redirect === "follow" && location && status >= 300 && status < 400 && depth < 5) {
-            const next = new URL(location, url).toString();
+            let next;
+            try {
+              next = new URL(location, url).toString();
+            } catch (err) {
+              finish(reject, err);
+              return;
+            }
             finish(resolve, request(next, { host, method, redirect, depth: depth + 1 }));
             return;
           }
@@ -111,16 +127,58 @@ function request(url, { host, method = "GET", redirect = "follow", depth = 0 } =
 // HTML helpers
 // --------------------------------------------------------------------------
 
+// WHATWG HTML5 §13.2.5.80 numeric character reference replacement table (0x00 and C1 controls).
+const HTML5_NUMERIC_REPLACEMENTS = {
+  0x00: "\uFFFD",
+  0x80: "\u20AC",
+  0x82: "\u201A",
+  0x83: "\u0192",
+  0x84: "\u201E",
+  0x85: "\u2026",
+  0x86: "\u2020",
+  0x87: "\u2021",
+  0x88: "\u02C6",
+  0x89: "\u2030",
+  0x8A: "\u0160",
+  0x8B: "\u2039",
+  0x8C: "\u0152",
+  0x8E: "\u017D",
+  0x91: "\u2018",
+  0x92: "\u2019",
+  0x93: "\u201C",
+  0x94: "\u201D",
+  0x95: "\u2022",
+  0x96: "\u2013",
+  0x97: "\u2014",
+  0x98: "\u02DC",
+  0x99: "\u2122",
+  0x9A: "\u0161",
+  0x9B: "\u203A",
+  0x9C: "\u0153",
+  0x9E: "\u017E",
+  0x9F: "\u0178",
+};
+
 const FALLBACK_HTML_ENTITIES = {
   "amp;": "&",
+  amp: "&",
   "AMP;": "&",
+  AMP: "&",
   "lt;": "<",
+  lt: "<",
   "LT;": "<",
+  LT: "<",
   "gt;": ">",
+  gt: ">",
   "GT;": ">",
+  GT: ">",
   "quot;": '"',
+  quot: '"',
   "QUOT;": '"',
+  QUOT: '"',
   "apos;": "'",
+  "copy;": "\u00A9",
+  copy: "\u00A9",
 };
 
 let html5EntitiesCache = null;
@@ -138,26 +196,37 @@ function getHtml5Entities() {
   return html5EntitiesCache;
 }
 
-function safeFromCodePoint(cp, fallback) {
-  if (!Number.isInteger(cp) || cp < 0 || cp > 0x10ffff) return fallback;
-  return String.fromCodePoint(cp);
-}
-
-// Single-pass WHATWG HTML5 character-reference decoder so literal entity text
-// like "&amp;Lt;" decodes once to "&Lt;" while "&Lt;" decodes to "≪" and
-// "&LT;" / "&lt;" both decode to "<", matching browser title rendering.
+// Single-pass WHATWG HTML5 text character-reference decoder implementing
+// longest-prefix named reference matching (including legacy semicolon-less
+// references like "&copy 2026" and "&notit;"), case-accurate HTML5 entities,
+// and WHATWG numeric character reference replacement rules.
 function decodeEntities(s) {
   if (!s.includes("&")) return s;
   const entities = getHtml5Entities();
-  return s.replace(/&(#(?:x|X)[0-9a-fA-F]+|#\d+|[A-Za-z][A-Za-z0-9]+);/g, (match, ref) => {
+  return s.replace(/&(#[0-9]+;?|#[xX][0-9a-fA-F]+;?|[^\t\n\f <&#;]{1,32};?)/g, (_, ref) => {
     if (ref[0] === "#") {
-      const cp = ref[1] === "x" || ref[1] === "X"
-        ? parseInt(ref.slice(2), 16)
-        : Number(ref.slice(1));
-      return safeFromCodePoint(cp, match);
+      const digits = ref.endsWith(";") ? ref.slice(1, -1) : ref.slice(1);
+      const cp = digits[0] === "x" || digits[0] === "X"
+        ? parseInt(digits.slice(1), 16)
+        : Number(digits);
+      if (Object.hasOwn(HTML5_NUMERIC_REPLACEMENTS, cp)) {
+        return HTML5_NUMERIC_REPLACEMENTS[cp];
+      }
+      if (!Number.isInteger(cp) || cp < 0 || (cp >= 0xd800 && cp <= 0xdfff) || cp > 0x10ffff) {
+        return "\uFFFD";
+      }
+      return String.fromCodePoint(cp);
     }
-    const key = `${ref};`;
-    return Object.hasOwn(entities, key) ? entities[key] : match;
+    if (Object.hasOwn(entities, ref)) {
+      return entities[ref];
+    }
+    for (let len = ref.length - 1; len >= 2; len -= 1) {
+      const prefix = ref.slice(0, len);
+      if (Object.hasOwn(entities, prefix)) {
+        return entities[prefix] + ref.slice(len);
+      }
+    }
+    return `&${ref}`;
   });
 }
 
@@ -245,15 +314,22 @@ parser.StartElementHandler = on_start
 parser.CharacterDataHandler = on_data
 parser.EndElementHandler = on_end
 
-try:
-    raw_bytes.decode("utf-8")
-except UnicodeDecodeError as exc:
-    errors.append(f"sitemap response is not valid UTF-8: {exc}")
+valid_utf8 = True
+if b"\x00" in raw_bytes:
+    errors.append("NUL bytes are forbidden in UTF-8 XML 1.0 sitemaps")
+    valid_utf8 = False
+else:
+    try:
+        raw_bytes.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        errors.append(f"sitemap response is not valid UTF-8: {exc}")
+        valid_utf8 = False
 
-try:
-    parser.Parse(raw_bytes, True)
-except xml.parsers.expat.ExpatError as exc:
-    errors.append(f"XML parse error: {exc}")
+if valid_utf8:
+    try:
+        parser.Parse(raw_bytes, True)
+    except xml.parsers.expat.ExpatError as exc:
+        errors.append(f"XML parse error: {exc}")
 
 print(json.dumps({"root": root_tag, "urls": urls, "errors": errors}))
 `;
