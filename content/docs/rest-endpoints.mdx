@@ -78,6 +78,43 @@ Number-request list items do not embed a provider mutation's audit history.
 `GET /v1/calls` retains its existing array and paging-header contract; call
 event responses are not changed by these list envelopes.
 
+### Audit events for numbers and carrier changes
+
+`GET /v1/audit-events` lists what happened in your workspace. Two families of
+events about your phone numbers carry only a few fields in `payload`:
+
+| Action starts with | Fields `payload` can carry |
+| --- | --- |
+| `number_request.` | `number_id`, `e164`, `from`, `to` |
+| `provider_mutation.` | `mutation_type`, `status` |
+
+- Every field is optional. An event carries a field only when it applies, so
+  `payload` can be empty, for example on `number_request.created`.
+- `actor_id` is an empty string on these events. `actor_type` still names the
+  kind of credential or process that acted, such as `api_key`,
+  `dashboard_session` or `system`. It does not tell whether you or the Skysay
+  team acted.
+- The rest of the event is unchanged: `id`, `action`, `target_type`,
+  `target_id`, `actor_type` and `created_at`.
+
+On `provider_mutation.` events, `status` is the outcome of one attempt to
+change your number at the carrier:
+
+| `status` | Meaning |
+| --- | --- |
+| `executed` | The change was made. |
+| `failed` | The change did not succeed. The event does not say why. |
+| `execution_blocked` | A check in Skysay stopped this attempt before the change was made. |
+
+Events without an outcome, such as `provider_mutation.approved`, carry no
+`status`.
+
+These rules apply to past events too. If your client read `payload.result`,
+`payload.provider`, `payload.approved_by` or an actor ID from these events,
+those values are no longer returned. Read the number request
+(`GET /v1/number-requests/{request_id}`) for its current state and assigned
+number.
+
 ### Migrating a list consumer
 
 This replaces the previous bare-array contract on the listed routes. Do not
