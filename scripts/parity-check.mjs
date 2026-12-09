@@ -360,11 +360,21 @@ async function main() {
     record("search", "/api/search?query=webhook", problems.length === 0, problems.join("; ") || `${hits.length} results`);
   }
 
-  // Sitemap coverage: /docs/sitemap.xml must list every /docs page and no
-  // foreign URLs (skysay-blog owns /blog/sitemap.xml).
+  // Sitemap coverage: /docs/sitemap.xml must list every /docs page on the
+  // configured site origin and no foreign URLs (skysay-blog owns /blog/sitemap.xml).
   {
     const problems = [];
     if (localSitemap.status !== 200) problems.push(`status ${localSitemap.status}`);
+    const expectedOrigin = new URL((process.env.NEXT_PUBLIC_SITE_URL || "https://skysay.ai").replace(/\/$/, "")).origin;
+    const rawSitemapUrls = sitemapUrls(localSitemap.body);
+    const wrongOrigin = rawSitemapUrls.filter((u) => {
+      try {
+        return new URL(u).origin !== expectedOrigin;
+      } catch {
+        return true;
+      }
+    });
+    if (wrongOrigin.length) problems.push(`wrong origin (${expectedOrigin}): ${wrongOrigin.slice(0, 5).join(", ")}`);
     const expectedDocsPaths = [...new Set(docPaths)].sort();
     const missing = expectedDocsPaths.filter((p) => !localSitemapPaths.has(p));
     if (missing.length) problems.push(`missing ${missing.join(", ")}`);
@@ -379,7 +389,7 @@ async function main() {
       "sitemap",
       "/docs/sitemap.xml",
       problems.length === 0,
-      problems.join("; ") || `${localSitemapPaths.size} URLs, covers all ${expectedDocsPaths.length} docs pages`,
+      problems.join("; ") || `${localSitemapPaths.size} URLs on ${expectedOrigin}, covers all ${expectedDocsPaths.length} docs pages`,
     );
   }
 

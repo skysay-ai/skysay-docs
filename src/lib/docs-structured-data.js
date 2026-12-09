@@ -6,22 +6,28 @@
 
 import { normalizeDocsSlug } from "./docs-social-card.js";
 
-export const SITE = "https://skysay.ai";
-export const ORGANIZATION_ID = `${SITE}/#organization`;
+export const DEFAULT_SITE = "https://skysay.ai";
 
 const NON_ARTICLE_SLUGS = new Set(["", "changelog"]);
 
-const PUBLISHER = {
-  "@type": "Organization",
-  "@id": ORGANIZATION_ID,
-  name: "Skysay",
-  url: SITE,
-};
+export function resolveDocsSite(siteUrl = process.env.NEXT_PUBLIC_SITE_URL || DEFAULT_SITE) {
+  return String(siteUrl || DEFAULT_SITE).trim().replace(/\/+$/, "") || DEFAULT_SITE;
+}
 
-export function docsPageJsonLd(slug, data) {
+export const SITE = resolveDocsSite();
+export const ORGANIZATION_ID = `${SITE}/#organization`;
+
+export function docsPageJsonLd(slug, data, { siteUrl } = {}) {
+  const site = resolveDocsSite(siteUrl);
+  const publisher = {
+    "@type": "Organization",
+    "@id": `${site}/#organization`,
+    name: "Skysay",
+    url: site,
+  };
   const parts = normalizeDocsSlug(slug);
   const slugKey = parts.join("/");
-  const url = `${SITE}/docs${slugKey ? `/${slugKey}` : ""}`;
+  const url = `${site}/docs${slugKey ? `/${slugKey}` : ""}`;
   const title = String(data?.title || "Documentation").trim();
   const description = String(data?.description || "").trim();
   const isArticle = !NON_ARTICLE_SLUGS.has(slugKey);
@@ -34,7 +40,7 @@ export function docsPageJsonLd(slug, data) {
         url,
         mainEntityOfPage: url,
         inLanguage: "en",
-        publisher: PUBLISHER,
+        publisher,
       }
     : {
         "@type": "WebPage",
@@ -45,14 +51,14 @@ export function docsPageJsonLd(slug, data) {
         isPartOf: {
           "@type": "WebSite",
           name: "Skysay",
-          url: SITE,
+          url: site,
         },
-        publisher: PUBLISHER,
+        publisher,
       };
 
   const breadcrumbs = [
-    { "@type": "ListItem", position: 1, name: "Skysay", item: SITE },
-    { "@type": "ListItem", position: 2, name: "Docs", item: `${SITE}/docs` },
+    { "@type": "ListItem", position: 1, name: "Skysay", item: site },
+    { "@type": "ListItem", position: 2, name: "Docs", item: `${site}/docs` },
   ];
   if (slugKey) {
     breadcrumbs.push({ "@type": "ListItem", position: 3, name: title, item: url });

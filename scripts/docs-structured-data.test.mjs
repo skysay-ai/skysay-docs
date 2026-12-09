@@ -77,6 +77,27 @@ test("jsonLd escapes angle brackets so values cannot close the script element", 
   assert.equal(parsed["@graph"][0].headline, "Test </script><script>alert(1)</script>");
 });
 
+test("docsPageJsonLd derives page URL, publisher, and breadcrumbs from NEXT_PUBLIC_SITE_URL / siteUrl", () => {
+  const schema = docsPageJsonLd(
+    ["mcp"],
+    { title: "MCP overview", description: "Connect an assistant." },
+    { siteUrl: "https://preview.example.com/" },
+  );
+  const [article, crumbs] = schema["@graph"];
+  assert.equal(article.url, "https://preview.example.com/docs/mcp");
+  assert.equal(article.mainEntityOfPage, "https://preview.example.com/docs/mcp");
+  assert.equal(article.publisher.url, "https://preview.example.com");
+  assert.equal(article.publisher["@id"], "https://preview.example.com/#organization");
+  assert.deepEqual(
+    crumbs.itemListElement.map((item) => item.item),
+    [
+      "https://preview.example.com",
+      "https://preview.example.com/docs",
+      "https://preview.example.com/docs/mcp",
+    ],
+  );
+});
+
 test("docs route renders the JSON-LD script inside its main DocsPage landmark", () => {
   const routeSource = fs.readFileSync(
     path.join(ROOT, "src/app/docs/[[...slug]]/page.jsx"),
