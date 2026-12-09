@@ -434,9 +434,12 @@ function decompressSitemapBody(res) {
     }
   }
 
-  // Then peel the .xml.gz file layer when the payload itself is gzipped.
+  // Then peel the .xml.gz file layer only when the resource itself is declared
+  // as a gzipped sitemap (.gz path or gzip media type), never blindly peeling
+  // an unadvertised extra gzip layer from plain application/xml responses.
+  const isGzipFileResource = isGzPath || ct.includes("gzip");
   const hasGzipMagic = buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b;
-  if (hasGzipMagic || ((isGzPath || ct.includes("gzip")) && ceList.length === 0)) {
+  if (isGzipFileResource && (hasGzipMagic || ceList.length === 0)) {
     try {
       buf = gunzipSync(buf);
     } catch (err) {
@@ -455,53 +458,119 @@ function parseSitemapResponse(res) {
   return parseSitemapXml(buf);
 }
 
-// Quote-aware HTML text extractor that respects attribute quotes containing ">"
-// (e.g. <em title="5 > 3">py</em>) and decodes each text node independently so
-// character references cannot span across element boundaries.
-function textOf(html) {
-  const parts = [];
+function scanTagEnd(html, startLt) {
+  let j = startLt + 1;
+  let quote = null;
+  while (j < html.length) {
+    const ch = html[j];
+    if (quote) {
+      if (ch === quote) quote = null;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === ">") {
+      return j + 1;
+    }
+    j += 1;
+  }
+  return html.length;
+}
+
+function titleOf(html) {
   let i = 0;
   while (i < html.length) {
     const lt = html.indexOf("<", i);
-    if (lt === -1) {
-      parts.push(decodeEntities(html.slice(i)));
-      break;
-    }
-    if (lt > i) {
-      parts.push(decodeEntities(html.slice(i, lt)));
-    }
+    if (lt === -1) return null;
     if (html.startsWith("<!--", lt)) {
       const endComment = html.indexOf("-->", lt + 4);
       i = endComment === -1 ? html.length : endComment + 3;
       continue;
     }
-    let j = lt + 1;
-    let quote = null;
-    while (j < html.length) {
-      const ch = html[j];
-      if (quote) {
-        if (ch === quote) quote = null;
-      } else if (ch === '"' || ch === "'") {
-        quote = ch;
-      } else if (ch === ">") {
-        j += 1;
-        break;
-      }
-      j += 1;
+    if (!/[A-Za-z/?!]/.test(html[lt + 1] || "")) {
+      i = lt + 1;
+      continue;
     }
-    i = j;
+    const end = scanTagEnd(html, lt);
+    const tagText = html.slice(lt + 1, end - 1);
+    const rawElem = tagText.match(/^(script|style)(?:[\s/>]|$)/i);
+    if (rawElem && !tagText.trimEnd().endsWith("/")) {
+      const closeRe = new RegExp(`</${rawElem[1]}\\s*>`, "i");
+      const m = closeRe.exec(html.slice(end));
+      i = m ? end + m.index + m[0].length : html.length;
+      continue;
+    }
+    if (/^title(?:[\s/>]|$)/i.test(tagText)) {
+      if (tagText.trimEnd().endsWith("/")) return "";
+      const closeM = /<\/title\s*>/i.exec(html.slice(end));
+      const inner = closeM ? html.slice(end, end + closeM.index) : html.slice(end);
+      return normalizeWhitespace(decodeEntities(inner));
+    }
+    i = end;
   }
-  return normalizeWhitespace(parts.join(""));
+  return null;
 }
 
-function titleOf(html) {
-  const m = html.match(/<title(?:\s+(?:"[^"]*"|'[^']*'|[^>"'])*)?>([\s\S]*?)<\/title\s*>/i);
-  return m ? normalizeWhitespace(decodeEntities(m[1])) : null;
-}
-
+// Quote- and comment-aware <h1> text extractor: locates both <h1> and its
+// matching </h1> while respecting quoted attributes (including </h1> or >
+// inside attribute values) and decodes each text node independently so
+// character references cannot cross element boundaries.
 function firstHeadingOf(html) {
-  const m = html.match(/<h1(?:\s+(?:"[^"]*"|'[^']*'|[^>"'])*)?>([\s\S]*?)<\/h1\s*>/i);
-  return m ? textOf(m[1]) : null;
+  let i = 0;
+  while (i < html.length) {
+    const lt = html.indexOf("<", i);
+    if (lt === -1) return null;
+    if (html.startsWith("<!--", lt)) {
+      const endComment = html.indexOf("-->", lt + 4);
+      i = endComment === -1 ? html.length : endComment + 3;
+      continue;
+    }
+    if (!/[A-Za-z/?!]/.test(html[lt + 1] || "")) {
+      i = lt + 1;
+      continue;
+    }
+    const end = scanTagEnd(html, lt);
+    const tagText = html.slice(lt + 1, end - 1);
+    const rawElem = tagText.match(/^(script|style|title)(?:[\s/>]|$)/i);
+    if (rawElem && !tagText.trimEnd().endsWith("/")) {
+      const closeRe = new RegExp(`</${rawElem[1]}\\s*>`, "i");
+      const m = closeRe.exec(html.slice(end));
+      i = m ? end + m.index + m[0].length : html.length;
+      continue;
+    }
+    if (/^h1(?:[\s/>]|$)/i.test(tagText)) {
+      if (tagText.trimEnd().endsWith("/")) return "";
+      const parts = [];
+      let k = end;
+      while (k < html.length) {
+        const nextLt = html.indexOf("<", k);
+        if (nextLt === -1) {
+          parts.push(decodeEntities(html.slice(k)));
+          break;
+        }
+        if (nextLt > k) {
+          parts.push(decodeEntities(html.slice(k, nextLt)));
+        }
+        if (html.startsWith("<!--", nextLt)) {
+          const endComment = html.indexOf("-->", nextLt + 4);
+          k = endComment === -1 ? html.length : endComment + 3;
+          continue;
+        }
+        if (!/[A-Za-z/?!]/.test(html[nextLt + 1] || "")) {
+          parts.push("<");
+          k = nextLt + 1;
+          continue;
+        }
+        const innerEnd = scanTagEnd(html, nextLt);
+        const innerTag = html.slice(nextLt + 1, innerEnd - 1);
+        if (/^\/\s*h1(?:\s|$)/i.test(innerTag)) {
+          break;
+        }
+        k = innerEnd;
+      }
+      return normalizeWhitespace(parts.join(""));
+    }
+    i = end;
+  }
+  return null;
 }
 
 // --------------------------------------------------------------------------
