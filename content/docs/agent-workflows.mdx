@@ -95,6 +95,57 @@ another step. The extra listening is billed as listener audio: up to 0.95
 seconds more per caller turn. GPT-Live Transcribe finalizes only when the turn
 ends, so with it the workflow decides after the hold, as before.
 
+### Questions that need a longer answer
+
+Some answers come with pauses in them. A caller reading out a card number, a
+date of birth, a booking code or an email address, or spelling a name, often
+stops for a moment in the middle. With a short silence hold, the AI agent can
+take that pause as the end of the answer and reply to half of it:
+
+> **Agent:** What is your date of birth?
+>
+> **Caller:** The fourth of May… *(a short pause)*
+>
+> **Agent:** Thanks. *(the caller had not said the year yet)*
+
+Mark such a question as a long answer. While the workflow waits for the answer
+to it, the AI agent waits for at least 1.5 seconds of silence before it takes
+the answer as finished. When the agent's own silence hold is longer, it keeps
+that one. Every other turn uses the agent's silence hold, so ordinary questions
+are answered as quickly as before.
+
+- In the canvas, select an **Ask** step, or a **Say** step that waits for the
+  caller, and turn on **Long answer: wait longer for the caller**.
+- Through the API, set `"long_answer": true` on the step:
+
+```json
+{
+  "id": "date_of_birth",
+  "type": "ask",
+  "name": "Date of birth",
+  "prompt": "What is your date of birth?",
+  "long_answer": true,
+  "routes": [
+    { "id": "given", "label": "Gave a date", "target": "confirm_identity" }
+  ]
+}
+```
+
+Only `true` is accepted, and only on an `ask` step or on a `say` step with
+`ends_turn: true`. Any other value, or the key on another step, is reported on
+the draft as `INVALID_LONG_ANSWER`. To unmark a question, remove the key.
+Turning off **Waits for the caller after speaking** on a **Say** step removes
+its mark too.
+
+Leave yes/no questions and open questions unmarked: the AI agent answers them
+sooner. When you build or revise a workflow with AI, it marks the questions
+that ask for a number, a date, a code, an email address or a spelled name. The
+starter templates mark no question.
+
+The mark changes only how long the AI agent waits on a phone call. It does not
+change what the workflow decides or says. Existing workflows have no marks and
+behave as before.
+
 ### Configure shared input through the API
 
 Read `GET /v1/agents/{agent_id}/voice-stack` and retain
