@@ -19,14 +19,24 @@
  *   node scripts/parity-check.mjs --no-live      # local-only assertions
  *   node scripts/parity-check.mjs --json report.json
  */
-import { readdir } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import http from "node:http";
 import https from "node:https";
-import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { gunzipSync } from "node:zlib";
+import nextEnv from "@next/env";
+import { frontmatter } from "fumadocs-core/content/md/frontmatter";
+import { parse as parseHtml } from "parse5";
+import { docsPageMetadata } from "../src/lib/docs-social-card.js";
+import { resolveDocsSite } from "../src/lib/docs-structured-data.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const loadEnvConfig = nextEnv.loadEnvConfig || nextEnv.default?.loadEnvConfig;
+if (typeof loadEnvConfig === "function") {
+  loadEnvConfig(ROOT, false, { info() {}, error() {} });
+}
 
 const args = process.argv.slice(2);
 function flag(name, fallback) {
@@ -37,6 +47,7 @@ const LOCAL = (flag("local", "http://127.0.0.1:3000") || "").replace(/\/$/, "");
 const LIVE = (flag("live", "https://skysay.ai") || "").replace(/\/$/, "");
 const CHECK_LIVE = !args.includes("--no-live");
 const JSON_OUT = flag("json", null);
+const SITE_URL_OVERRIDE = flag("site-url", null);
 
 const results = [];
 function record(check, target, ok, detail) {
@@ -52,7 +63,23 @@ function record(check, target, ok, detail) {
 /** Raw request so we can set a Host header (undici forbids overriding it). */
 function request(url, { host, method = "GET", redirect = "follow", depth = 0 } = {}) {
   return new Promise((resolve, reject) => {
-    const u = new URL(url);
+    let settled = false;
+    const finish = (fn, value) => {
+      if (settled) return;
+      settled = true;
+      fn(value);
+    };
+    let u;
+    try {
+      u = new URL(url);
+    } catch (err) {
+      finish(reject, err);
+      return;
+    }
+    if (u.protocol !== "http:" && u.protocol !== "https:") {
+      finish(reject, new Error(`unsupported protocol for ${url}`));
+      return;
+    }
     const mod = u.protocol === "https:" ? https : http;
     const headers = { "user-agent": "skysay-docs-parity/1.0", accept: "*/*" };
     if (host) headers.host = host;
@@ -61,20 +88,38 @@ function request(url, { host, method = "GET", redirect = "follow", depth = 0 } =
       (res) => {
         const chunks = [];
         res.on("data", (c) => chunks.push(c));
+        res.on("aborted", () => finish(reject, new Error(`response aborted for ${url}`)));
+        res.on("error", (err) => finish(reject, err));
+        res.on("close", () => {
+          if (!settled && res.complete === false) {
+            finish(reject, new Error(`truncated response for ${url}`));
+          }
+        });
         res.on("end", () => {
-          const body = Buffer.concat(chunks).toString("utf8");
+          if (res.complete === false) {
+            finish(reject, new Error(`incomplete response for ${url}`));
+            return;
+          }
+          const rawBody = Buffer.concat(chunks);
+          const body = rawBody.toString("utf8");
           const status = res.statusCode;
           const location = res.headers.location ?? null;
           if (redirect === "follow" && location && status >= 300 && status < 400 && depth < 5) {
-            const next = new URL(location, url).toString();
-            resolve(request(next, { host, method, redirect, depth: depth + 1 }));
+            let next;
+            try {
+              next = new URL(location, url).toString();
+            } catch (err) {
+              finish(reject, err);
+              return;
+            }
+            finish(resolve, request(next, { host, method, redirect, depth: depth + 1 }));
             return;
           }
-          resolve({ status, headers: res.headers, body, url });
+          finish(resolve, { status, headers: res.headers, body, rawBody, url });
         });
       },
     );
-    req.on("error", reject);
+    req.on("error", (err) => finish(reject, err));
     req.setTimeout(30000, () => req.destroy(new Error("timeout")));
     req.end();
   });
@@ -84,28 +129,284 @@ function request(url, { host, method = "GET", redirect = "follow", depth = 0 } =
 // HTML helpers
 // --------------------------------------------------------------------------
 
-function decodeEntities(s) {
-  return s
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)));
+function normalizeWhitespace(s) {
+  return String(s).replace(/\s+/g, " ").trim();
 }
 
-function textOf(html) {
-  return decodeEntities(html.replace(/<[^>]*>/g, "")).replace(/\s+/g, " ").trim();
+const SITEMAP_NS = "http://www.sitemaps.org/schemas/sitemap/0.9";
+const SITEMAP_XML_PARSER_PY = String.raw`
+import json, sys, xml.parsers.expat
+
+SITEMAP_NS = "http://www.sitemaps.org/schemas/sitemap/0.9"
+raw_bytes = sys.stdin.buffer.read()
+urls = []
+errors = []
+stack = []
+root_tag = None
+entry_tag = None
+loc_active = False
+loc_chunks = []
+loc_has_child = False
+loc_seen_in_entry = 0
+
+parser = xml.parsers.expat.ParserCreate(encoding="UTF-8", namespace_separator=" ")
+parser.buffer_text = True
+
+def on_xml_decl(version, encoding, _standalone):
+    if version != "1.0":
+        errors.append(f"invalid XML declaration version: {version!r}")
+    if encoding is not None and encoding.lower() != "utf-8":
+        errors.append(f"non-UTF-8 XML declaration encoding: {encoding!r}")
+
+def on_doctype(*_args):
+    errors.append("DOCTYPE declarations are not allowed in sitemaps")
+
+def on_start(name, _attrs):
+    global root_tag, entry_tag, loc_active, loc_chunks, loc_has_child, loc_seen_in_entry
+    if root_tag is None:
+        root_tag = name
+        if name == f"{SITEMAP_NS} urlset":
+            entry_tag = f"{SITEMAP_NS} url"
+        elif name == f"{SITEMAP_NS} sitemapindex":
+            entry_tag = f"{SITEMAP_NS} sitemap"
+    if loc_active:
+        loc_has_child = True
+        errors.append(f"unexpected child element inside <loc>: {name}")
+    parent = stack[-1] if stack else None
+    if entry_tag and name == entry_tag and parent == root_tag:
+        loc_seen_in_entry = 0
+    if entry_tag and name == f"{SITEMAP_NS} loc":
+        if parent == entry_tag and len(stack) == 2:
+            loc_active = True
+            loc_chunks = []
+            loc_has_child = False
+            loc_seen_in_entry += 1
+            if loc_seen_in_entry > 1:
+                errors.append("duplicate <loc> inside sitemap entry")
+        else:
+            errors.append(f"<loc> must be a direct child of <{entry_tag.split()[-1]}>")
+    stack.append(name)
+
+def on_data(data):
+    if loc_active:
+        loc_chunks.append(data)
+
+def on_end(name):
+    global loc_active, loc_chunks, loc_has_child
+    stack.pop()
+    if loc_active and name == f"{SITEMAP_NS} loc":
+        if not loc_has_child:
+            trimmed = "".join(loc_chunks).strip()
+            if not trimmed:
+                errors.append("empty <loc>")
+            else:
+                urls.append(trimmed)
+        loc_active = False
+        loc_chunks = []
+        loc_has_child = False
+    elif entry_tag and name == entry_tag and len(stack) == 1 and loc_seen_in_entry == 0:
+        errors.append(f"<{entry_tag.split()[-1]}> missing required <loc>")
+
+parser.XmlDeclHandler = on_xml_decl
+parser.StartDoctypeDeclHandler = on_doctype
+parser.StartElementHandler = on_start
+parser.CharacterDataHandler = on_data
+parser.EndElementHandler = on_end
+
+valid_utf8 = True
+if b"\x00" in raw_bytes:
+    errors.append("NUL bytes are forbidden in UTF-8 XML 1.0 sitemaps")
+    valid_utf8 = False
+else:
+    try:
+        raw_bytes.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        errors.append(f"sitemap response is not valid UTF-8: {exc}")
+        valid_utf8 = False
+
+if valid_utf8:
+    try:
+        parser.Parse(raw_bytes, True)
+    except xml.parsers.expat.ExpatError as exc:
+        errors.append(f"XML parse error: {exc}")
+
+print(json.dumps({"root": root_tag, "urls": urls, "errors": errors}))
+`;
+
+function parseSitemapXml(xmlInput) {
+  const inputBytes = Buffer.isBuffer(xmlInput) ? xmlInput : Buffer.from(String(xmlInput || ""), "utf8");
+  let rawOut;
+  try {
+    rawOut = execFileSync("python3", ["-c", SITEMAP_XML_PARSER_PY], {
+      input: inputBytes,
+      encoding: "utf8",
+      maxBuffer: 16 * 1024 * 1024,
+    });
+  } catch (err) {
+    return {
+      root: null,
+      urls: [],
+      errors: [`XML parser invocation failed: ${err instanceof Error ? err.message : String(err)}`],
+    };
+  }
+  const parsedXml = JSON.parse(rawOut);
+  const urls = [];
+  const errors = [...parsedXml.errors];
+  for (const rawUrl of parsedXml.urls) {
+    if (/[\s\u0000-\u001f\u007f]/.test(rawUrl)) {
+      errors.push(`invalid whitespace in <loc>: ${rawUrl.slice(0, 60)}`);
+      continue;
+    }
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        errors.push(`unsupported protocol in <loc>: ${rawUrl}`);
+      } else {
+        urls.push(parsed);
+      }
+    } catch {
+      errors.push(`invalid URL in <loc>: ${rawUrl.slice(0, 60)}`);
+    }
+  }
+  return { root: parsedXml.root, urls, errors };
+}
+
+async function readDocSeoTitleOverrides(dir) {
+  const out = new Map();
+  async function walk(current, prefix) {
+    let entries;
+    try {
+      entries = await readdir(current, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const full = path.join(current, entry.name);
+      if (entry.isDirectory()) {
+        await walk(full, [...prefix, entry.name]);
+      } else if (entry.name.endsWith(".mdx")) {
+        const base = entry.name.replace(/\.mdx$/, "");
+        const slug = base === "index" ? prefix : [...prefix, base];
+        const route = slug.length ? `/docs/${slug.join("/")}` : "/docs";
+        const src = await readFile(full, "utf8");
+        const { data } = frontmatter(src);
+        if (!data || typeof data !== "object") continue;
+        const effectiveTitle = docsPageMetadata(slug, data).title;
+        const fallbackTitle = docsPageMetadata(slug, { ...data, seoTitle: undefined }).title;
+        if (effectiveTitle !== fallbackTitle) {
+          out.set(route, { title: fallbackTitle, seoTitle: effectiveTitle });
+        }
+      }
+    }
+  }
+  await walk(dir, []);
+  return out;
+}
+
+function decompressSitemapBody(res) {
+  let buf = res.rawBody ?? Buffer.from(String(res.body || ""), "utf8");
+  const ceList = String(res.headers?.["content-encoding"] || "")
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  const mediaType = String(res.headers?.["content-type"] || "").split(";")[0].trim().toLowerCase();
+  let isGzPath = false;
+  try {
+    isGzPath = new URL(res.url || "http://invalid").pathname.toLowerCase().endsWith(".gz");
+  } catch {
+    isGzPath = false;
+  }
+
+  // Peel HTTP Content-Encoding layers in reverse application order (RFC 9110 §8.4).
+  let decodedHttpGzip = false;
+  for (let i = ceList.length - 1; i >= 0; i -= 1) {
+    const enc = ceList[i];
+    if (enc === "identity") continue;
+    if (enc === "gzip" || enc === "x-gzip") {
+      try {
+        buf = gunzipSync(buf);
+        decodedHttpGzip = true;
+      } catch (err) {
+        return { buf: null, error: `gzip content-encoding decode failed: ${err instanceof Error ? err.message : String(err)}` };
+      }
+    } else {
+      return { buf: null, error: `unsupported sitemap content-encoding: ${enc}` };
+    }
+  }
+
+  // Then peel the .xml.gz file layer only when the resource itself is declared
+  // as a gzipped sitemap (.gz path or explicit gzip media type), never blindly
+  // peeling an unadvertised extra gzip layer from plain XML or media-type params.
+  // Content-Encoding: identity is a no-op and must not satisfy gzip file decoding.
+  const isGzipFileResource = isGzPath || mediaType === "application/gzip" || mediaType === "application/x-gzip";
+  const hasGzipMagic = buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b;
+  if (isGzipFileResource && (hasGzipMagic || !decodedHttpGzip)) {
+    try {
+      buf = gunzipSync(buf);
+    } catch (err) {
+      return { buf: null, error: `gzip sitemap file decode failed: ${err instanceof Error ? err.message : String(err)}` };
+    }
+  }
+
+  return { buf, error: null };
+}
+
+function parseSitemapResponse(res) {
+  const { buf, error } = decompressSitemapBody(res);
+  if (error) {
+    return { root: null, urls: [], errors: [error] };
+  }
+  return parseSitemapXml(buf);
+}
+
+const HTML_NS = "http://www.w3.org/1999/xhtml";
+const NON_VISIBLE_HEADING_TAGS = new Set([
+  "script",
+  "style",
+  "title",
+  "textarea",
+  "xmp",
+  "iframe",
+  "noembed",
+  "noframes",
+  "noscript",
+  "template",
+]);
+
+function findFirstHtmlElement(node, tagName) {
+  if (node.tagName === tagName && node.namespaceURI === HTML_NS) {
+    return node;
+  }
+  if (Array.isArray(node.childNodes)) {
+    for (const child of node.childNodes) {
+      const found = findFirstHtmlElement(child, tagName);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+function visibleTextOfHeading(node) {
+  if (node.nodeName === "#text") return node.value || "";
+  if (node.namespaceURI === HTML_NS && NON_VISIBLE_HEADING_TAGS.has(node.tagName)) {
+    return "";
+  }
+  if (!Array.isArray(node.childNodes)) return "";
+  return node.childNodes.map(visibleTextOfHeading).join("");
 }
 
 function titleOf(html) {
-  const m = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-  return m ? textOf(m[1]) : null;
+  const doc = parseHtml(String(html || ""));
+  const el = findFirstHtmlElement(doc, "title");
+  if (!el) return null;
+  const text = (el.childNodes || []).map((n) => (n.nodeName === "#text" ? n.value || "" : "")).join("");
+  return normalizeWhitespace(text);
 }
 
 function firstHeadingOf(html) {
-  const m = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
-  return m ? textOf(m[1]) : null;
+  const doc = parseHtml(String(html || ""));
+  const el = findFirstHtmlElement(doc, "h1");
+  return el ? normalizeWhitespace(visibleTextOfHeading(el)) : null;
 }
 
 // --------------------------------------------------------------------------
@@ -134,10 +435,6 @@ async function mdxSlugs(dir) {
   return out;
 }
 
-function sitemapUrls(xml) {
-  return [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => decodeEntities(m[1]));
-}
-
 // The live root sitemap is a <urlset> today, but becomes a <sitemapindex> once
 // SCH-334's private-side PR deploys (that app stops listing docs URLs directly
 // and points at this app's /docs/sitemap.xml instead). <loc> means a child
@@ -145,15 +442,54 @@ function sitemapUrls(xml) {
 // indirection rather than silently comparing pages against sitemap URLs — which
 // would report every docs page as "not in live sitemap".
 async function livePageUrls(rootUrl) {
-  const root = await request(rootUrl);
-  if (root.status !== 200) return [];
-  if (!/<sitemapindex[\s>]/i.test(root.body)) return sitemapUrls(root.body);
-  const pages = [];
-  for (const child of sitemapUrls(root.body)) {
-    const res = await request(child);
-    if (res.status === 200) pages.push(...sitemapUrls(res.body));
+  const errors = [];
+  let root;
+  try {
+    root = await request(rootUrl);
+  } catch (err) {
+    errors.push(`live sitemap ${rootUrl} request failed: ${err instanceof Error ? err.message : String(err)}`);
+    return { urls: [], errors };
   }
-  return pages;
+  if (root.status !== 200) {
+    errors.push(`live sitemap ${rootUrl} returned status ${root.status}`);
+    return { urls: [], errors };
+  }
+  const parsedRoot = parseSitemapResponse(root);
+  if (parsedRoot.errors.length) {
+    errors.push(...parsedRoot.errors.map((e) => `${rootUrl}: ${e}`));
+  }
+  if (parsedRoot.root === `${SITEMAP_NS} urlset`) {
+    return { urls: parsedRoot.urls.map((u) => u.toString()), errors };
+  }
+  if (parsedRoot.root !== `${SITEMAP_NS} sitemapindex`) {
+    errors.push(`${rootUrl}: unexpected root element <${parsedRoot.root || "none"}>`);
+    return { urls: [], errors };
+  }
+  const pages = [];
+  for (const child of parsedRoot.urls) {
+    const childUrl = child.toString();
+    let res;
+    try {
+      res = await request(childUrl);
+    } catch (err) {
+      errors.push(`live child sitemap ${childUrl} request failed: ${err instanceof Error ? err.message : String(err)}`);
+      continue;
+    }
+    if (res.status !== 200) {
+      errors.push(`live child sitemap ${childUrl} returned status ${res.status}`);
+      continue;
+    }
+    const parsedChild = parseSitemapResponse(res);
+    if (parsedChild.errors.length) {
+      errors.push(...parsedChild.errors.map((e) => `${childUrl}: ${e}`));
+    }
+    if (parsedChild.root !== `${SITEMAP_NS} urlset`) {
+      errors.push(`${childUrl}: unexpected root element <${parsedChild.root || "none"}>`);
+      continue;
+    }
+    pages.push(...parsedChild.urls.map((u) => u.toString()));
+  }
+  return { urls: pages, errors };
 }
 
 function pathOf(url) {
@@ -173,8 +509,14 @@ function isOwned(p) {
 // Checks
 // --------------------------------------------------------------------------
 
-async function comparePage(p) {
-  const local = await request(`${LOCAL}${p}`);
+async function comparePage(p, seoTitleOverrides) {
+  let local;
+  try {
+    local = await request(`${LOCAL}${p}`);
+  } catch (err) {
+    record("page", p, false, `local request failed: ${err instanceof Error ? err.message : String(err)}`);
+    return;
+  }
   const localTitle = titleOf(local.body);
   const localHeading = firstHeadingOf(local.body);
 
@@ -187,23 +529,49 @@ async function comparePage(p) {
     return;
   }
 
+  const override = seoTitleOverrides.get(p);
+  const expectedLocalSeoTitle = override ? normalizeWhitespace(`${override.seoTitle} - Skysay`) : null;
+  if (expectedLocalSeoTitle && localTitle !== expectedLocalSeoTitle) {
+    record("page", p, false, `local title "${localTitle}" does not match configured seoTitle "${expectedLocalSeoTitle}"`);
+    return;
+  }
+
   if (!CHECK_LIVE) {
     record("page", p, true, `title="${localTitle}" h1="${localHeading}"`);
     return;
   }
 
-  const live = await request(`${LIVE}${p}`);
+  let live;
+  try {
+    live = await request(`${LIVE}${p}`);
+  } catch (err) {
+    record("page", p, false, `live request failed: ${err instanceof Error ? err.message : String(err)}`);
+    return;
+  }
   const liveTitle = titleOf(live.body);
   const liveHeading = firstHeadingOf(live.body);
   const problems = [];
   if (live.status !== local.status) problems.push(`status ${local.status} vs live ${live.status}`);
-  if (liveTitle !== localTitle) problems.push(`title "${localTitle}" vs live "${liveTitle}"`);
+  if (override) {
+    const previousLiveTitle = override.title ? normalizeWhitespace(`${override.title} - Skysay`) : null;
+    if (liveTitle !== localTitle && liveTitle !== previousLiveTitle) {
+      problems.push(`title "${localTitle}" vs live "${liveTitle}" (expected "${localTitle}" or pre-deploy "${previousLiveTitle}")`);
+    }
+  } else if (liveTitle !== localTitle) {
+    problems.push(`title "${localTitle}" vs live "${liveTitle}"`);
+  }
   if (liveHeading !== localHeading) problems.push(`h1 "${localHeading}" vs live "${liveHeading}"`);
   record("page", p, problems.length === 0, problems.join("; ") || `200 · "${localTitle}"`);
 }
 
 async function compareRaw(p) {
-  const local = await request(`${LOCAL}${p}`);
+  let local;
+  try {
+    local = await request(`${LOCAL}${p}`);
+  } catch (err) {
+    record("raw-markdown", p, false, `local request failed: ${err instanceof Error ? err.message : String(err)}`);
+    return;
+  }
   const problems = [];
   if (local.status !== 200) problems.push(`local status ${local.status}`);
   const ctype = String(local.headers["content-type"] || "");
@@ -211,10 +579,14 @@ async function compareRaw(p) {
   if (local.body.trim().length === 0) problems.push("local body empty");
 
   if (CHECK_LIVE) {
-    const live = await request(`${LIVE}${p}`);
-    if (live.status !== local.status) problems.push(`status ${local.status} vs live ${live.status}`);
-    if (live.body !== local.body) {
-      problems.push(`body differs (local ${local.body.length}B vs live ${live.body.length}B)`);
+    try {
+      const live = await request(`${LIVE}${p}`);
+      if (live.status !== local.status) problems.push(`status ${local.status} vs live ${live.status}`);
+      if (live.body !== local.body) {
+        problems.push(`body differs (local ${local.body.length}B vs live ${live.body.length}B)`);
+      }
+    } catch (err) {
+      problems.push(`live request failed: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
   record("raw-markdown", p, problems.length === 0, problems.join("; ") || `${local.body.length}B markdown`);
@@ -232,7 +604,13 @@ function firstDiff(a, b) {
 }
 
 async function compareCorpus(p, mustContain) {
-  const local = await request(`${LOCAL}${p}`);
+  let local;
+  try {
+    local = await request(`${LOCAL}${p}`);
+  } catch (err) {
+    record("corpus", p, false, `local request failed: ${err instanceof Error ? err.message : String(err)}`);
+    return;
+  }
   const problems = [];
   if (local.status !== 200) problems.push(`local status ${local.status}`);
   for (const needle of mustContain) {
@@ -240,33 +618,62 @@ async function compareCorpus(p, mustContain) {
   }
   let detail = `${local.body.length}B`;
   if (CHECK_LIVE) {
-    const live = await request(`${LIVE}${p}`);
-    if (live.status !== local.status) problems.push(`status ${local.status} vs live ${live.status}`);
-    if (live.body !== local.body) {
-      const d = firstDiff(local.body, live.body);
-      problems.push(`body differs (local ${local.body.length}B vs live ${live.body.length}B) — ${d}`);
-    } else {
-      detail = `${local.body.length}B, byte-identical to live`;
+    try {
+      const live = await request(`${LIVE}${p}`);
+      if (live.status !== local.status) problems.push(`status ${local.status} vs live ${live.status}`);
+      if (live.body !== local.body) {
+        const d = firstDiff(local.body, live.body);
+        problems.push(`body differs (local ${local.body.length}B vs live ${live.body.length}B) — ${d}`);
+      } else {
+        detail = `${local.body.length}B, byte-identical to live`;
+      }
+    } catch (err) {
+      problems.push(`live request failed: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
   record("corpus", p, problems.length === 0, problems.join("; ") || detail);
+  return local;
 }
 
 async function main() {
-  const docsSlugs = await mdxSlugs(path.join(ROOT, "content/docs"));
+  const docsDir = path.join(ROOT, "content/docs");
+  const docsSlugs = await mdxSlugs(docsDir);
+  const seoTitleOverrides = await readDocSeoTitleOverrides(docsDir);
   const blogSlugs = await mdxSlugs(path.join(ROOT, "content/blog"));
 
   const docPaths = docsSlugs.map((s) => (s.length ? `/docs/${s.join("/")}` : "/docs"));
   const blogPaths = blogSlugs.map((s) => `/blog/${s.join("/")}`);
 
-  // Local sitemap
-  const localSitemap = await request(`${LOCAL}/docs/sitemap.xml`);
-  const localSitemapPaths = new Set(sitemapUrls(localSitemap.body).map(pathOf));
+  // Local sitemap — parse with Python's Expat XML 1.0 + Namespaces parser so
+  // duplicate attributes, invalid declarations, non-sitemap namespaces, missing
+  // <url> wrappers, empty/self-closing <loc>, undefined entities, and forbidden
+  // character references all fail cleanly while valid PIs and <image:loc> pass.
+  let localSitemap;
+  let parsedSitemapUrls = [];
+  let malformedSitemapUrls = [];
+  try {
+    localSitemap = await request(`${LOCAL}/docs/sitemap.xml`);
+    const parsedLocalSitemap = parseSitemapResponse(localSitemap);
+    parsedSitemapUrls = parsedLocalSitemap.urls;
+    malformedSitemapUrls = [...parsedLocalSitemap.errors];
+    if (parsedLocalSitemap.root !== `${SITEMAP_NS} urlset`) {
+      malformedSitemapUrls.push(`unexpected root element <${parsedLocalSitemap.root || "none"}>`);
+    }
+  } catch (err) {
+    localSitemap = { status: 0, body: "", rawBody: Buffer.alloc(0) };
+    malformedSitemapUrls = [`local sitemap request failed: ${err instanceof Error ? err.message : String(err)}`];
+  }
+  const localSitemapPaths = new Set(
+    parsedSitemapUrls.map((parsed) => parsed.pathname.replace(/\/$/, "") || "/"),
+  );
 
   // Live sitemap, filtered to the prefixes this app serves.
   let liveOwnedPaths = [];
+  let liveSitemapErrors = [];
   if (CHECK_LIVE) {
-    liveOwnedPaths = (await livePageUrls(`${LIVE}/sitemap.xml`)).map(pathOf).filter(isOwned);
+    const liveSitemap = await livePageUrls(`${LIVE}/sitemap.xml`);
+    liveOwnedPaths = liveSitemap.urls.map(pathOf).filter(isOwned);
+    liveSitemapErrors = liveSitemap.errors;
   }
 
   const allPages = [...new Set([...docPaths, "/blog", ...blogPaths, ...liveOwnedPaths, ...localSitemapPaths])].sort();
@@ -274,25 +681,79 @@ async function main() {
   process.stdout.write(`\nParity: local=${LOCAL} live=${CHECK_LIVE ? LIVE : "(skipped)"}\n`);
   process.stdout.write(`${allPages.length} page URLs under /docs and /blog\n\n`);
 
+  // Record sitemap coverage before page checks so a subsequent page error can
+  // never suppress the sitemap verdict.
+  {
+    const problems = [];
+    if (localSitemap.status !== 200) problems.push(`status ${localSitemap.status}`);
+    if (malformedSitemapUrls.length) {
+      problems.push(`malformed URLs: ${malformedSitemapUrls.slice(0, 5).join(", ")}`);
+    }
+    const expectedOrigin = resolveDocsSite(SITE_URL_OVERRIDE || process.env.NEXT_PUBLIC_SITE_URL);
+    const wrongOrigin = parsedSitemapUrls
+      .filter((parsed) => parsed.origin !== expectedOrigin)
+      .map((parsed) => parsed.toString());
+    if (wrongOrigin.length) problems.push(`wrong origin (${expectedOrigin}): ${wrongOrigin.slice(0, 5).join(", ")}`);
+    const expectedDocsPaths = [...new Set(docPaths)].sort();
+    const missing = expectedDocsPaths.filter((p) => !localSitemapPaths.has(p));
+    if (missing.length) problems.push(`missing ${missing.join(", ")}`);
+    const foreign = [...localSitemapPaths].filter((p) => p !== "/docs" && !p.startsWith("/docs/"));
+    if (foreign.length) problems.push(`foreign entries ${foreign.join(", ")}`);
+    if (CHECK_LIVE) {
+      if (liveSitemapErrors.length) {
+        problems.push(`live sitemap errors: ${liveSitemapErrors.slice(0, 5).join(", ")}`);
+      }
+      const liveDocsPaths = liveOwnedPaths.filter((p) => p === "/docs" || p.startsWith("/docs/"));
+      const notLive = [...localSitemapPaths].filter((p) => (p === "/docs" || p.startsWith("/docs/")) && !liveDocsPaths.includes(p));
+      if (notLive.length) problems.push(`not in live sitemap: ${notLive.join(", ")}`);
+    }
+    record(
+      "sitemap",
+      "/docs/sitemap.xml",
+      problems.length === 0,
+      problems.join("; ") || `${localSitemapPaths.size} URLs on ${expectedOrigin}, covers all ${expectedDocsPaths.length} docs pages`,
+    );
+  }
+
   for (const p of allPages) {
-    await comparePage(p);
+    await comparePage(p, seoTitleOverrides);
   }
 
   // The permanent redirect. Next emits 308 for `permanent: true`; that is what
   // the live site returns today, so 308 is the parity target (not 301).
   {
-    const local = await request(`${LOCAL}/docs/agents`, { redirect: "manual" });
     const problems = [];
-    if (local.status !== 308) problems.push(`local status ${local.status} (expected 308)`);
-    if (pathOf(new URL(local.headers.location || "/", LOCAL).toString()) !== "/docs/mcp") {
-      problems.push(`local location ${local.headers.location}`);
-    }
-    if (CHECK_LIVE) {
-      const live = await request(`${LIVE}/docs/agents`, { redirect: "manual" });
-      if (live.status !== local.status) problems.push(`status ${local.status} vs live ${live.status}`);
-      if (pathOf(new URL(live.headers.location || "/", LIVE).toString()) !== "/docs/mcp") {
-        problems.push(`live location ${live.headers.location}`);
+    try {
+      const local = await request(`${LOCAL}/docs/agents`, { redirect: "manual" });
+      if (local.status !== 308) problems.push(`local status ${local.status} (expected 308)`);
+      let localLocPath = null;
+      try {
+        localLocPath = pathOf(new URL(local.headers.location || "/", LOCAL).toString());
+      } catch {
+        problems.push(`invalid local location ${local.headers.location}`);
       }
+      if (localLocPath !== null && localLocPath !== "/docs/mcp") {
+        problems.push(`local location ${local.headers.location}`);
+      }
+      if (CHECK_LIVE) {
+        try {
+          const live = await request(`${LIVE}/docs/agents`, { redirect: "manual" });
+          if (live.status !== local.status) problems.push(`status ${local.status} vs live ${live.status}`);
+          let liveLocPath = null;
+          try {
+            liveLocPath = pathOf(new URL(live.headers.location || "/", LIVE).toString());
+          } catch {
+            problems.push(`invalid live location ${live.headers.location}`);
+          }
+          if (liveLocPath !== null && liveLocPath !== "/docs/mcp") {
+            problems.push(`live location ${live.headers.location}`);
+          }
+        } catch (err) {
+          problems.push(`live request failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+    } catch (err) {
+      problems.push(`local request failed: ${err instanceof Error ? err.message : String(err)}`);
     }
     record("redirect", "/docs/agents", problems.length === 0, problems.join("; ") || "308 -> /docs/mcp");
   }
@@ -301,13 +762,19 @@ async function main() {
   // preserve the full path AND query string.
   {
     const target = "/docs/mcp?x=1&y=2";
-    const res = await request(`${LOCAL}${target}`, { host: "www.skysay.ai", redirect: "manual" });
     const problems = [];
-    if (res.status !== 301) problems.push(`status ${res.status} (expected 301)`);
-    if (res.headers.location !== `https://skysay.ai${target}`) {
-      problems.push(`location ${res.headers.location} (expected https://skysay.ai${target})`);
+    let detail = "";
+    try {
+      const res = await request(`${LOCAL}${target}`, { host: "www.skysay.ai", redirect: "manual" });
+      if (res.status !== 301) problems.push(`status ${res.status} (expected 301)`);
+      if (res.headers.location !== `https://skysay.ai${target}`) {
+        problems.push(`location ${res.headers.location} (expected https://skysay.ai${target})`);
+      }
+      detail = `301 -> ${res.headers.location}`;
+    } catch (err) {
+      problems.push(`local request failed: ${err instanceof Error ? err.message : String(err)}`);
     }
-    record("www-canonical", target, problems.length === 0, problems.join("; ") || `301 -> ${res.headers.location}`);
+    record("www-canonical", target, problems.length === 0, problems.join("; ") || detail);
   }
 
   // Per-page raw markdown, both corpora.
@@ -320,62 +787,55 @@ async function main() {
 
   // llms.txt / llms-full.txt. /llms-full.txt must carry BOTH corpora.
   await compareCorpus("/llms.txt", ["## Docs", "## Blog"]);
-  await compareCorpus("/llms-full.txt", ["# Documentation", "# Blog"]);
+  const full = await compareCorpus("/llms-full.txt", ["# Documentation", "# Blog"]);
   {
-    const full = await request(`${LOCAL}/llms-full.txt`);
-    const missing = [...docPaths, ...blogPaths].filter((p) => !full.body.includes(`URL: ${p}\n`));
-    record(
-      "corpus-coverage",
-      "/llms-full.txt",
-      missing.length === 0,
-      missing.length ? `missing ${missing.join(", ")}` : `all ${docPaths.length} docs + ${blogPaths.length} blog pages present`,
-    );
+    if (!full) {
+      record("corpus-coverage", "/llms-full.txt", false, "local /llms-full.txt request failed");
+    } else {
+      const missing = [...docPaths, ...blogPaths].filter((p) => !full.body.includes(`URL: ${p}\n`));
+      record(
+        "corpus-coverage",
+        "/llms-full.txt",
+        missing.length === 0,
+        missing.length ? `missing ${missing.join(", ")}` : `all ${docPaths.length} docs + ${blogPaths.length} blog pages present`,
+      );
+    }
   }
 
   // Search.
   {
-    const local = await request(`${LOCAL}/api/search?query=webhook`);
+    const problems = [];
     let hits = [];
     try {
-      hits = JSON.parse(local.body);
-    } catch {
-      /* handled below */
-    }
-    const problems = [];
-    if (local.status !== 200) problems.push(`local status ${local.status}`);
-    if (!Array.isArray(hits) || hits.length === 0) problems.push("local returned no results for 'webhook'");
-    if (CHECK_LIVE) {
-      const live = await request(`${LIVE}/api/search?query=webhook`);
-      let liveHits = [];
+      const local = await request(`${LOCAL}/api/search?query=webhook`);
       try {
-        liveHits = JSON.parse(live.body);
+        hits = JSON.parse(local.body);
       } catch {
         /* handled below */
       }
-      if (!Array.isArray(liveHits) || liveHits.length === 0) problems.push("live returned no results");
-      else if (Array.isArray(hits) && hits.length !== liveHits.length) {
-        problems.push(`${hits.length} results vs live ${liveHits.length}`);
+      if (local.status !== 200) problems.push(`local status ${local.status}`);
+      if (!Array.isArray(hits) || hits.length === 0) problems.push("local returned no results for 'webhook'");
+      if (CHECK_LIVE) {
+        try {
+          const live = await request(`${LIVE}/api/search?query=webhook`);
+          let liveHits = [];
+          try {
+            liveHits = JSON.parse(live.body);
+          } catch {
+            /* handled below */
+          }
+          if (!Array.isArray(liveHits) || liveHits.length === 0) problems.push("live returned no results");
+          else if (Array.isArray(hits) && hits.length !== liveHits.length) {
+            problems.push(`${hits.length} results vs live ${liveHits.length}`);
+          }
+        } catch (err) {
+          problems.push(`live request failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
       }
+    } catch (err) {
+      problems.push(`local request failed: ${err instanceof Error ? err.message : String(err)}`);
     }
     record("search", "/api/search?query=webhook", problems.length === 0, problems.join("; ") || `${hits.length} results`);
-  }
-
-  // Sitemap coverage: every page URL this app owns must be listed.
-  {
-    const problems = [];
-    if (localSitemap.status !== 200) problems.push(`status ${localSitemap.status}`);
-    const missing = allPages.filter((p) => !localSitemapPaths.has(p));
-    if (missing.length) problems.push(`missing ${missing.join(", ")}`);
-    if (CHECK_LIVE) {
-      const notLive = [...localSitemapPaths].filter((p) => isOwned(p) && !liveOwnedPaths.includes(p));
-      if (notLive.length) problems.push(`not in live sitemap: ${notLive.join(", ")}`);
-    }
-    record(
-      "sitemap",
-      "/docs/sitemap.xml",
-      problems.length === 0,
-      problems.join("; ") || `${localSitemapPaths.size} URLs, covers all ${allPages.length} pages`,
-    );
   }
 
   const failed = results.filter((r) => !r.ok);

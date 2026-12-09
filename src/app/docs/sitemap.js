@@ -1,45 +1,21 @@
-import { blogSource, source } from "@/lib/source";
+import { resolveDocsSite } from "@/lib/docs-structured-data";
+import { source } from "@/lib/source";
 
-// Sitemap for everything this app owns: every /docs page, the /blog index, and
-// every /blog post. It is published at /docs/sitemap.xml rather than
-// /sitemap.xml because only the docs prefixes are routed to this component on
-// skysay.ai — the site-root sitemap stays with the main app and links here
-// as a sitemap index entry.
-const SITE = (process.env.NEXT_PUBLIC_SITE_URL || "https://skysay.ai").replace(/\/$/, "");
-
-function absoluteUrl(pathname) {
-  return `${SITE}${pathname === "/" ? "" : pathname}`;
-}
-
-function blogLastModified(value) {
-  if (!value) {
-    return undefined;
-  }
-  const date = value instanceof Date ? value : new Date(value);
-  return Number.isNaN(date.getTime()) ? undefined : date;
+// Sitemap for /docs pages owned by this app, published at /docs/sitemap.xml
+// and referenced from the main app's /sitemap.xml index.
+//
+// skysay-blog now owns /blog and publishes /blog/sitemap.xml (including the
+// three migrated legacy posts), so this sitemap lists only /docs URLs to avoid
+// duplicate cross-sitemap submissions and respect sitemaps.org path scope.
+function absoluteUrl(site, pathname) {
+  return `${site}${pathname === "/" ? "" : pathname}`;
 }
 
 export default function sitemap() {
-  const docsPages = source.getPages().map((page) => ({
-    url: absoluteUrl(page.url),
+  const site = resolveDocsSite();
+  return source.getPages().map((page) => ({
+    url: absoluteUrl(site, page.url),
     changeFrequency: "weekly",
     priority: page.url === "/docs" ? 0.8 : 0.7,
   }));
-
-  const blogIndex = [
-    {
-      url: absoluteUrl("/blog"),
-      changeFrequency: "weekly",
-      priority: 0.8,
-    },
-  ];
-
-  const blogPages = blogSource.getPages().map((page) => ({
-    url: absoluteUrl(page.url),
-    lastModified: blogLastModified(page.data.date),
-    changeFrequency: "monthly",
-    priority: 0.7,
-  }));
-
-  return [...docsPages, ...blogIndex, ...blogPages];
 }
