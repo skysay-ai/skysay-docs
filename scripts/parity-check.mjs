@@ -19,6 +19,7 @@
  *   node scripts/parity-check.mjs --no-live      # local-only assertions
  *   node scripts/parity-check.mjs --json report.json
  */
+import { execFileSync } from "node:child_process";
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import http from "node:http";
 import https from "node:https";
@@ -92,22 +93,7 @@ function request(url, { host, method = "GET", redirect = "follow", depth = 0 } =
 // HTML helpers
 // --------------------------------------------------------------------------
 
-function safeFromCodePoint(cp, fallback) {
-  if (!Number.isInteger(cp) || cp < 0 || cp > 0x10ffff) return fallback;
-  return String.fromCodePoint(cp);
-}
-
-function decodeEntities(s) {
-  return s
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#(\d+);/g, (m, d) => safeFromCodePoint(Number(d), m))
-    .replace(/&#x([0-9a-f]+);/gi, (m, h) => safeFromCodePoint(parseInt(h, 16), m));
-}
-
-const XML_NAMED_ENTITIES = {
+const HTML_NAMED_ENTITIES = {
   amp: "&",
   lt: "<",
   gt: ">",
@@ -115,247 +101,145 @@ const XML_NAMED_ENTITIES = {
   apos: "'",
 };
 
-function isValidXml10CodePoint(cp) {
-  return (
-    cp === 0x09 ||
-    cp === 0x0a ||
-    cp === 0x0d ||
-    (cp >= 0x20 && cp <= 0xd7ff) ||
-    (cp >= 0xe000 && cp <= 0xfffd) ||
-    (cp >= 0x10000 && cp <= 0x10ffff)
-  );
+function safeFromCodePoint(cp, fallback) {
+  if (!Number.isInteger(cp) || cp < 0 || cp > 0x10ffff) return fallback;
+  return String.fromCodePoint(cp);
 }
 
-function assertValidXmlChars(raw) {
-  for (let i = 0; i < raw.length; ) {
-    const cp = raw.codePointAt(i);
-    if (!isValidXml10CodePoint(cp)) {
-      throw new Error(`forbidden XML character U+${cp.toString(16).toUpperCase()}`);
+// Single-pass HTML entity decoder so literal entity text like "&amp;lt;"
+// decodes once to "&lt;" rather than double-decoding to "<".
+function decodeEntities(s) {
+  return s.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (match, ref) => {
+    if (ref[0] === "#") {
+      const cp = ref[1] === "x" || ref[1] === "X"
+        ? parseInt(ref.slice(2), 16)
+        : Number(ref.slice(1));
+      return safeFromCodePoint(cp, match);
     }
-    i += cp > 0xffff ? 2 : 1;
-  }
-}
-
-function decodeXmlTextStrict(raw) {
-  assertValidXmlChars(raw);
-  return raw.replace(/&([^;\s&<]+);|&/g, (_, ref) => {
-    if (!ref) throw new Error("unescaped '&' in XML");
-    if (ref.startsWith("#x") || ref.startsWith("#X")) {
-      const hex = ref.slice(2);
-      if (!/^[0-9a-fA-F]+$/.test(hex)) throw new Error(`invalid hex char ref &${ref};`);
-      const cp = parseInt(hex, 16);
-      if (!isValidXml10CodePoint(cp)) throw new Error(`forbidden XML char ref &${ref};`);
-      return String.fromCodePoint(cp);
-    }
-    if (ref.startsWith("#")) {
-      const dec = ref.slice(1);
-      if (!/^[0-9]+$/.test(dec)) throw new Error(`invalid numeric char ref &${ref};`);
-      const cp = Number(dec);
-      if (!isValidXml10CodePoint(cp)) throw new Error(`forbidden XML char ref &${ref};`);
-      return String.fromCodePoint(cp);
-    }
-    if (Object.hasOwn(XML_NAMED_ENTITIES, ref)) {
-      return XML_NAMED_ENTITIES[ref];
-    }
-    throw new Error(`undefined XML entity &${ref};`);
+    return HTML_NAMED_ENTITIES[ref.toLowerCase()] ?? match;
   });
 }
 
-function validateXmlAttributes(attrText) {
-  let rest = attrText.trim();
-  while (rest.length > 0) {
-    const m = rest.match(/^([A-Za-z_][\w:.-]*)\s*=\s*(?:"([^"<]*)"|'([^'<]*)')(?:\s+|$)/);
-    if (!m) throw new Error(`malformed XML attributes: ${rest.slice(0, 40)}`);
-    decodeXmlTextStrict(m[2] ?? m[3] ?? "");
-    rest = rest.slice(m[0].length);
-  }
+function normalizeWhitespace(s) {
+  return String(s).replace(/\s+/g, " ").trim();
 }
 
+const SITEMAP_NS = "http://www.sitemaps.org/schemas/sitemap/0.9";
+const SITEMAP_XML_PARSER_PY = String.raw`
+import json, sys, xml.parsers.expat
+
+SITEMAP_NS = "http://www.sitemaps.org/schemas/sitemap/0.9"
+xml_text = sys.stdin.read()
+urls = []
+errors = []
+stack = []
+root_tag = None
+entry_tag = None
+loc_active = False
+loc_chunks = []
+loc_has_child = False
+loc_seen_in_entry = 0
+
+parser = xml.parsers.expat.ParserCreate(namespace_separator=" ")
+parser.buffer_text = True
+
+def on_doctype(*_args):
+    errors.append("DOCTYPE declarations are not allowed in sitemaps")
+
+def on_start(name, _attrs):
+    global root_tag, entry_tag, loc_active, loc_chunks, loc_has_child, loc_seen_in_entry
+    if root_tag is None:
+        root_tag = name
+        if name == f"{SITEMAP_NS} urlset":
+            entry_tag = f"{SITEMAP_NS} url"
+        elif name == f"{SITEMAP_NS} sitemapindex":
+            entry_tag = f"{SITEMAP_NS} sitemap"
+    if loc_active:
+        loc_has_child = True
+        errors.append(f"unexpected child element inside <loc>: {name}")
+    parent = stack[-1] if stack else None
+    if entry_tag and name == entry_tag and parent == root_tag:
+        loc_seen_in_entry = 0
+    if entry_tag and name == f"{SITEMAP_NS} loc":
+        if parent == entry_tag and len(stack) == 2:
+            loc_active = True
+            loc_chunks = []
+            loc_has_child = False
+            loc_seen_in_entry += 1
+            if loc_seen_in_entry > 1:
+                errors.append("duplicate <loc> inside sitemap entry")
+        else:
+            errors.append(f"<loc> must be a direct child of <{entry_tag.split()[-1]}>")
+    stack.append(name)
+
+def on_data(data):
+    if loc_active:
+        loc_chunks.append(data)
+
+def on_end(name):
+    global loc_active, loc_chunks, loc_has_child
+    stack.pop()
+    if loc_active and name == f"{SITEMAP_NS} loc":
+        if not loc_has_child:
+            trimmed = "".join(loc_chunks).strip()
+            if not trimmed:
+                errors.append("empty <loc>")
+            else:
+                urls.append(trimmed)
+        loc_active = False
+        loc_chunks = []
+        loc_has_child = False
+    elif entry_tag and name == entry_tag and len(stack) == 1 and loc_seen_in_entry == 0:
+        errors.append(f"<{entry_tag.split()[-1]}> missing required <loc>")
+
+parser.StartDoctypeDeclHandler = on_doctype
+parser.StartElementHandler = on_start
+parser.CharacterDataHandler = on_data
+parser.EndElementHandler = on_end
+
+try:
+    parser.Parse(xml_text, True)
+except xml.parsers.expat.ExpatError as exc:
+    errors.append(f"XML parse error: {exc}")
+
+print(json.dumps({"root": root_tag, "urls": urls, "errors": errors}))
+`;
+
 function parseSitemapXml(xmlText) {
-  const src = String(xmlText || "").replace(/^\uFEFF/, "");
+  let rawOut;
+  try {
+    rawOut = execFileSync("python3", ["-c", SITEMAP_XML_PARSER_PY], {
+      input: String(xmlText || ""),
+      encoding: "utf8",
+      maxBuffer: 16 * 1024 * 1024,
+    });
+  } catch (err) {
+    return {
+      root: null,
+      urls: [],
+      errors: [`XML parser invocation failed: ${err instanceof Error ? err.message : String(err)}`],
+    };
+  }
+  const parsedXml = JSON.parse(rawOut);
   const urls = [];
-  const errors = [];
-  const stack = [];
-  let rootLocalName = null;
-  let rootClosed = false;
-  let inLoc = false;
-  let locText = "";
-  let locFailed = false;
-  let pos = 0;
-
-  // Optional leading XML declaration.
-  if (src.startsWith("<?xml")) {
-    const endDecl = src.indexOf("?>", 5);
-    if (endDecl === -1) {
-      return { rootLocalName: null, urls, errors: ["unclosed XML declaration"] };
-    }
-    pos = endDecl + 2;
-  }
-
-  while (pos < src.length) {
-    if (src[pos] === "<") {
-      if (src.startsWith("<!--", pos)) {
-        const endComment = src.indexOf("-->", pos + 4);
-        if (endComment === -1) {
-          errors.push("unclosed XML comment");
-          break;
-        }
-        const commentBody = src.slice(pos + 4, endComment);
-        if (commentBody.includes("--")) {
-          errors.push("invalid '--' inside XML comment");
-        }
-        try {
-          assertValidXmlChars(commentBody);
-        } catch (err) {
-          errors.push(err.message);
-        }
-        pos = endComment + 3;
-        continue;
-      }
-
-      if (src.startsWith("<![CDATA[", pos)) {
-        const endCdata = src.indexOf("]]>", pos + 9);
-        if (endCdata === -1) {
-          errors.push("unclosed CDATA section");
-          break;
-        }
-        const cdataBody = src.slice(pos + 9, endCdata);
-        try {
-          assertValidXmlChars(cdataBody);
-          if (inLoc) locText += cdataBody;
-        } catch (err) {
-          if (inLoc) locFailed = true;
-          errors.push(err.message);
-        }
-        pos = endCdata + 3;
-        continue;
-      }
-
-      if (src.startsWith("<!", pos) || src.startsWith("<?", pos)) {
-        errors.push(`unsupported XML construct at offset ${pos}`);
-        break;
-      }
-
-      const endTag = src.indexOf(">", pos + 1);
-      if (endTag === -1) {
-        errors.push("unclosed XML tag");
-        break;
-      }
-      const rawTag = src.slice(pos + 1, endTag);
-      pos = endTag + 1;
-
-      if (rawTag.startsWith("/")) {
-        const closeName = rawTag.slice(1).trim();
-        if (!/^[A-Za-z_][\w:.-]*$/.test(closeName)) {
-          errors.push(`invalid closing tag </${closeName}>`);
-          break;
-        }
-        const expected = stack.pop();
-        if (expected !== closeName) {
-          errors.push(`mismatched closing tag </${closeName}> (expected </${expected || "none"}>)`);
-          break;
-        }
-        const localName = closeName.includes(":") ? closeName.split(":").pop() : closeName;
-        if (localName === "loc") {
-          if (!locFailed) {
-            const trimmed = locText.trim();
-            if (!trimmed) {
-              errors.push("empty <loc>");
-            } else if (/[\s\u0000-\u001f\u007f]/.test(trimmed)) {
-              errors.push(`invalid whitespace in <loc>: ${trimmed.slice(0, 60)}`);
-            } else {
-              try {
-                const parsed = new URL(trimmed);
-                if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-                  errors.push(`unsupported protocol in <loc>: ${trimmed}`);
-                } else {
-                  urls.push(parsed);
-                }
-              } catch {
-                errors.push(`invalid URL in <loc>: ${trimmed.slice(0, 60)}`);
-              }
-            }
-          }
-          inLoc = false;
-          locText = "";
-          locFailed = false;
-        }
-        if (stack.length === 0) rootClosed = true;
-        continue;
-      }
-
-      const selfClosing = rawTag.endsWith("/");
-      const tagContent = selfClosing ? rawTag.slice(0, -1) : rawTag;
-      const tagMatch = tagContent.match(/^([A-Za-z_][\w:.-]*)([\s\S]*)$/);
-      if (!tagMatch) {
-        errors.push(`invalid opening tag <${rawTag.slice(0, 40)}>`);
-        break;
-      }
-      const [, tagName, attrText] = tagMatch;
-      try {
-        validateXmlAttributes(attrText);
-      } catch (err) {
-        errors.push(err.message);
-      }
-      const localName = tagName.includes(":") ? tagName.split(":").pop() : tagName;
-
-      if (stack.length === 0) {
-        if (rootClosed) {
-          errors.push(`multiple root elements (<${tagName}>)`);
-          break;
-        }
-        rootLocalName = localName;
-      }
-
-      if (inLoc) {
-        locFailed = true;
-        errors.push(`unexpected child element <${tagName}> inside <loc>`);
-      }
-
-      if (selfClosing) {
-        if (localName === "loc") {
-          errors.push("empty <loc/>");
-        }
-        if (stack.length === 0) rootClosed = true;
-      } else {
-        stack.push(tagName);
-        if (localName === "loc") {
-          inLoc = true;
-          locText = "";
-          locFailed = false;
-        }
-      }
+  const errors = [...parsedXml.errors];
+  for (const rawUrl of parsedXml.urls) {
+    if (/[\s\u0000-\u001f\u007f]/.test(rawUrl)) {
+      errors.push(`invalid whitespace in <loc>: ${rawUrl.slice(0, 60)}`);
       continue;
     }
-
-    const nextTag = src.indexOf("<", pos);
-    const textChunk = nextTag === -1 ? src.slice(pos) : src.slice(pos, nextTag);
-    pos = nextTag === -1 ? src.length : nextTag;
-
-    if (stack.length === 0) {
-      if (textChunk.trim().length > 0) {
-        errors.push("unexpected text outside root XML element");
-      }
-      continue;
-    }
-
     try {
-      const decoded = decodeXmlTextStrict(textChunk);
-      if (inLoc) locText += decoded;
-    } catch (err) {
-      if (inLoc) locFailed = true;
-      errors.push(err.message);
+      const parsed = new URL(rawUrl);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        errors.push(`unsupported protocol in <loc>: ${rawUrl}`);
+      } else {
+        urls.push(parsed);
+      }
+    } catch {
+      errors.push(`invalid URL in <loc>: ${rawUrl.slice(0, 60)}`);
     }
   }
-
-  if (stack.length > 0) {
-    errors.push(`unclosed XML element <${stack[stack.length - 1]}>`);
-  }
-  if (!rootLocalName) {
-    errors.push("missing root XML element");
-  }
-
-  return { rootLocalName, urls, errors };
+  return { root: parsedXml.root, urls, errors };
 }
 
 async function readDocSeoTitleOverrides(dir) {
@@ -391,12 +275,12 @@ async function readDocSeoTitleOverrides(dir) {
 }
 
 function textOf(html) {
-  return decodeEntities(html.replace(/<[^>]*>/g, "")).replace(/\s+/g, " ").trim();
+  return normalizeWhitespace(decodeEntities(html.replace(/<[^>]*>/g, "")));
 }
 
 function titleOf(html) {
   const m = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-  return m ? textOf(m[1]) : null;
+  return m ? normalizeWhitespace(decodeEntities(m[1])) : null;
 }
 
 function firstHeadingOf(html) {
@@ -443,10 +327,13 @@ function sitemapUrls(xml) {
 async function livePageUrls(rootUrl) {
   const root = await request(rootUrl);
   if (root.status !== 200) return [];
-  if (!/<sitemapindex[\s>]/i.test(root.body)) return sitemapUrls(root.body);
+  const parsedRoot = parseSitemapXml(root.body);
+  if (parsedRoot.root !== `${SITEMAP_NS} sitemapindex`) {
+    return parsedRoot.urls.map((u) => u.toString());
+  }
   const pages = [];
-  for (const child of sitemapUrls(root.body)) {
-    const res = await request(child);
+  for (const child of parsedRoot.urls) {
+    const res = await request(child.toString());
     if (res.status === 200) pages.push(...sitemapUrls(res.body));
   }
   return pages;
@@ -484,7 +371,7 @@ async function comparePage(p, seoTitleOverrides) {
   }
 
   const override = seoTitleOverrides.get(p);
-  const expectedLocalSeoTitle = override ? `${override.seoTitle} - Skysay` : null;
+  const expectedLocalSeoTitle = override ? normalizeWhitespace(`${override.seoTitle} - Skysay`) : null;
   if (expectedLocalSeoTitle && localTitle !== expectedLocalSeoTitle) {
     record("page", p, false, `local title "${localTitle}" does not match configured seoTitle "${expectedLocalSeoTitle}"`);
     return;
@@ -501,7 +388,7 @@ async function comparePage(p, seoTitleOverrides) {
   const problems = [];
   if (live.status !== local.status) problems.push(`status ${local.status} vs live ${live.status}`);
   if (override) {
-    const previousLiveTitle = override.title ? `${override.title} - Skysay` : null;
+    const previousLiveTitle = override.title ? normalizeWhitespace(`${override.title} - Skysay`) : null;
     if (liveTitle !== localTitle && liveTitle !== previousLiveTitle) {
       problems.push(`title "${localTitle}" vs live "${liveTitle}" (expected "${localTitle}" or pre-deploy "${previousLiveTitle}")`);
     }
@@ -571,15 +458,16 @@ async function main() {
   const docPaths = docsSlugs.map((s) => (s.length ? `/docs/${s.join("/")}` : "/docs"));
   const blogPaths = blogSlugs.map((s) => `/blog/${s.join("/")}`);
 
-  // Local sitemap — parse as strict XML 1.0 so self-closing <loc/>, empty
-  // <loc></loc>, undefined XML entities, forbidden character references, and
-  // malformed URLs all fail the sitemap check cleanly.
+  // Local sitemap — parse with Python's Expat XML 1.0 + Namespaces parser so
+  // duplicate attributes, invalid declarations, non-sitemap namespaces, missing
+  // <url> wrappers, empty/self-closing <loc>, undefined entities, and forbidden
+  // character references all fail cleanly while valid PIs and <image:loc> pass.
   const localSitemap = await request(`${LOCAL}/docs/sitemap.xml`);
   const parsedLocalSitemap = parseSitemapXml(localSitemap.body);
   const parsedSitemapUrls = parsedLocalSitemap.urls;
   const malformedSitemapUrls = [...parsedLocalSitemap.errors];
-  if (parsedLocalSitemap.rootLocalName && parsedLocalSitemap.rootLocalName !== "urlset") {
-    malformedSitemapUrls.push(`unexpected root element <${parsedLocalSitemap.rootLocalName}>`);
+  if (parsedLocalSitemap.root !== `${SITEMAP_NS} urlset`) {
+    malformedSitemapUrls.push(`unexpected root element <${parsedLocalSitemap.root || "none"}>`);
   }
   const localSitemapPaths = new Set(
     parsedSitemapUrls.map((parsed) => parsed.pathname.replace(/\/$/, "") || "/"),
