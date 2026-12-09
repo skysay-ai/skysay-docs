@@ -19,10 +19,9 @@
  *   node scripts/parity-check.mjs --no-live      # local-only assertions
  *   node scripts/parity-check.mjs --json report.json
  */
-import { readdir } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import http from "node:http";
 import https from "node:https";
-import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import nextEnv from "@next/env";
@@ -91,14 +90,95 @@ function request(url, { host, method = "GET", redirect = "follow", depth = 0 } =
 // HTML helpers
 // --------------------------------------------------------------------------
 
+function safeFromCodePoint(cp, fallback) {
+  if (!Number.isInteger(cp) || cp < 0 || cp > 0x10ffff) return fallback;
+  return String.fromCodePoint(cp);
+}
+
 function decodeEntities(s) {
   return s
     .replace(/&amp;/g, "&")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
-    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)));
+    .replace(/&#(\d+);/g, (m, d) => safeFromCodePoint(Number(d), m))
+    .replace(/&#x([0-9a-f]+);/gi, (m, h) => safeFromCodePoint(parseInt(h, 16), m));
+}
+
+function decodeEntitiesStrict(s) {
+  return s
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#(\d+);/g, (_, d) => {
+      const cp = Number(d);
+      if (!Number.isInteger(cp) || cp < 0 || cp > 0x10ffff) {
+        throw new RangeError(`invalid numeric entity &#${d};`);
+      }
+      return String.fromCodePoint(cp);
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => {
+      const cp = parseInt(h, 16);
+      if (!Number.isInteger(cp) || cp < 0 || cp > 0x10ffff) {
+        throw new RangeError(`invalid hex entity &#x${h};`);
+      }
+      return String.fromCodePoint(cp);
+    });
+}
+
+function parseYamlScalar(raw) {
+  const s = raw.trim();
+  if (!s) return "";
+  if (s.startsWith('"') && s.endsWith('"') && s.length >= 2) {
+    try {
+      return JSON.parse(s);
+    } catch {
+      return s.slice(1, -1);
+    }
+  }
+  if (s.startsWith("'") && s.endsWith("'") && s.length >= 2) {
+    return s.slice(1, -1).replace(/''/g, "'");
+  }
+  return s;
+}
+
+async function readDocSeoTitleOverrides(dir) {
+  const out = new Map();
+  async function walk(current, prefix) {
+    let entries;
+    try {
+      entries = await readdir(current, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const full = path.join(current, entry.name);
+      if (entry.isDirectory()) {
+        await walk(full, [...prefix, entry.name]);
+      } else if (entry.name.endsWith(".mdx")) {
+        const base = entry.name.replace(/\.mdx$/, "");
+        const slug = base === "index" ? prefix : [...prefix, base];
+        const route = slug.length ? `/docs/${slug.join("/")}` : "/docs";
+        const src = await readFile(full, "utf8");
+        const fm = src.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+        if (!fm) continue;
+        let title = "";
+        let seoTitle = "";
+        for (const line of fm[1].split(/\r?\n/)) {
+          const m = line.match(/^(title|seoTitle)\s*:\s*(.*)$/);
+          if (!m) continue;
+          if (m[1] === "title") title = parseYamlScalar(m[2]);
+          if (m[1] === "seoTitle") seoTitle = parseYamlScalar(m[2]);
+        }
+        if (seoTitle) {
+          out.set(route, { title, seoTitle });
+        }
+      }
+    }
+  }
+  await walk(dir, []);
+  return out;
 }
 
 function textOf(html) {
@@ -141,8 +221,30 @@ async function mdxSlugs(dir) {
   return out;
 }
 
+function rawSitemapLocs(xml) {
+  return [...xml.matchAll(/<loc>([\s\S]*?)<\/loc>/gi)].map((m) => m[1]);
+}
+
+function decodeSitemapUrl(rawLoc) {
+  const decoded = decodeEntitiesStrict(rawLoc).trim();
+  if (!decoded) throw new Error("empty <loc>");
+  const parsed = new URL(decoded);
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error(`unsupported protocol ${parsed.protocol}`);
+  }
+  return parsed;
+}
+
 function sitemapUrls(xml) {
-  return [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => decodeEntities(m[1]));
+  const out = [];
+  for (const rawLoc of rawSitemapLocs(xml)) {
+    try {
+      out.push(decodeSitemapUrl(rawLoc).toString());
+    } catch {
+      // Ignored for remote/live sitemap discovery; local sitemap validation uses decodeSitemapUrl directly.
+    }
+  }
+  return out;
 }
 
 // The live root sitemap is a <urlset> today, but becomes a <sitemapindex> once
@@ -180,7 +282,7 @@ function isOwned(p) {
 // Checks
 // --------------------------------------------------------------------------
 
-async function comparePage(p) {
+async function comparePage(p, seoTitleOverrides) {
   const local = await request(`${LOCAL}${p}`);
   const localTitle = titleOf(local.body);
   const localHeading = firstHeadingOf(local.body);
@@ -194,6 +296,13 @@ async function comparePage(p) {
     return;
   }
 
+  const override = seoTitleOverrides.get(p);
+  const expectedLocalSeoTitle = override ? `${override.seoTitle} - Skysay` : null;
+  if (expectedLocalSeoTitle && localTitle !== expectedLocalSeoTitle) {
+    record("page", p, false, `local title "${localTitle}" does not match configured seoTitle "${expectedLocalSeoTitle}"`);
+    return;
+  }
+
   if (!CHECK_LIVE) {
     record("page", p, true, `title="${localTitle}" h1="${localHeading}"`);
     return;
@@ -204,7 +313,14 @@ async function comparePage(p) {
   const liveHeading = firstHeadingOf(live.body);
   const problems = [];
   if (live.status !== local.status) problems.push(`status ${local.status} vs live ${live.status}`);
-  if (liveTitle !== localTitle) problems.push(`title "${localTitle}" vs live "${liveTitle}"`);
+  if (override) {
+    const previousLiveTitle = override.title ? `${override.title} - Skysay` : null;
+    if (liveTitle !== localTitle && liveTitle !== previousLiveTitle) {
+      problems.push(`title "${localTitle}" vs live "${liveTitle}" (expected "${localTitle}" or pre-deploy "${previousLiveTitle}")`);
+    }
+  } else if (liveTitle !== localTitle) {
+    problems.push(`title "${localTitle}" vs live "${liveTitle}"`);
+  }
   if (liveHeading !== localHeading) problems.push(`h1 "${localHeading}" vs live "${liveHeading}"`);
   record("page", p, problems.length === 0, problems.join("; ") || `200 · "${localTitle}"`);
 }
@@ -260,28 +376,29 @@ async function compareCorpus(p, mustContain) {
 }
 
 async function main() {
-  const docsSlugs = await mdxSlugs(path.join(ROOT, "content/docs"));
+  const docsDir = path.join(ROOT, "content/docs");
+  const docsSlugs = await mdxSlugs(docsDir);
+  const seoTitleOverrides = await readDocSeoTitleOverrides(docsDir);
   const blogSlugs = await mdxSlugs(path.join(ROOT, "content/blog"));
 
   const docPaths = docsSlugs.map((s) => (s.length ? `/docs/${s.join("/")}` : "/docs"));
   const blogPaths = blogSlugs.map((s) => `/blog/${s.join("/")}`);
 
-  // Local sitemap — parse defensively so malformed <loc> entries fail the
-  // sitemap check rather than aborting main() with TypeError: Invalid URL.
+  // Local sitemap — decode and parse defensively so empty <loc>, invalid
+  // entities, unsupported schemes, and malformed URLs all fail the sitemap
+  // check rather than crashing or being silently skipped.
   const localSitemap = await request(`${LOCAL}/docs/sitemap.xml`);
-  const rawSitemapUrls = sitemapUrls(localSitemap.body);
+  const rawLocs = rawSitemapLocs(localSitemap.body);
   const malformedSitemapUrls = [];
+  const parsedSitemapUrls = [];
   const localSitemapPaths = new Set();
-  for (const rawUrl of rawSitemapUrls) {
+  for (const rawLoc of rawLocs) {
     try {
-      const parsed = new URL(rawUrl);
-      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-        malformedSitemapUrls.push(rawUrl);
-        continue;
-      }
+      const parsed = decodeSitemapUrl(rawLoc);
+      parsedSitemapUrls.push(parsed);
       localSitemapPaths.add(parsed.pathname.replace(/\/$/, "") || "/");
     } catch {
-      malformedSitemapUrls.push(rawUrl);
+      malformedSitemapUrls.push(rawLoc.trim() || "(empty)");
     }
   }
 
@@ -297,7 +414,7 @@ async function main() {
   process.stdout.write(`${allPages.length} page URLs under /docs and /blog\n\n`);
 
   for (const p of allPages) {
-    await comparePage(p);
+    await comparePage(p, seoTitleOverrides);
   }
 
   // The permanent redirect. Next emits 308 for `permanent: true`; that is what
@@ -391,15 +508,9 @@ async function main() {
       problems.push(`malformed URLs: ${malformedSitemapUrls.slice(0, 5).join(", ")}`);
     }
     const expectedOrigin = resolveDocsSite(SITE_URL_OVERRIDE || process.env.NEXT_PUBLIC_SITE_URL);
-    const wrongOrigin = rawSitemapUrls.filter((u) => {
-      try {
-        const parsed = new URL(u);
-        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
-        return parsed.origin !== expectedOrigin;
-      } catch {
-        return false;
-      }
-    });
+    const wrongOrigin = parsedSitemapUrls
+      .filter((parsed) => parsed.origin !== expectedOrigin)
+      .map((parsed) => parsed.toString());
     if (wrongOrigin.length) problems.push(`wrong origin (${expectedOrigin}): ${wrongOrigin.slice(0, 5).join(", ")}`);
     const expectedDocsPaths = [...new Set(docPaths)].sort();
     const missing = expectedDocsPaths.filter((p) => !localSitemapPaths.has(p));
