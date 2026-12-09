@@ -420,12 +420,14 @@ function decompressSitemapBody(res) {
   }
 
   // Peel HTTP Content-Encoding layers in reverse application order (RFC 9110 §8.4).
+  let decodedHttpGzip = false;
   for (let i = ceList.length - 1; i >= 0; i -= 1) {
     const enc = ceList[i];
     if (enc === "identity") continue;
     if (enc === "gzip" || enc === "x-gzip") {
       try {
         buf = gunzipSync(buf);
+        decodedHttpGzip = true;
       } catch (err) {
         return { buf: null, error: `gzip content-encoding decode failed: ${err instanceof Error ? err.message : String(err)}` };
       }
@@ -437,9 +439,10 @@ function decompressSitemapBody(res) {
   // Then peel the .xml.gz file layer only when the resource itself is declared
   // as a gzipped sitemap (.gz path or explicit gzip media type), never blindly
   // peeling an unadvertised extra gzip layer from plain XML or media-type params.
+  // Content-Encoding: identity is a no-op and must not satisfy gzip file decoding.
   const isGzipFileResource = isGzPath || mediaType === "application/gzip" || mediaType === "application/x-gzip";
   const hasGzipMagic = buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b;
-  if (isGzipFileResource && (hasGzipMagic || ceList.length === 0)) {
+  if (isGzipFileResource && (hasGzipMagic || !decodedHttpGzip)) {
     try {
       buf = gunzipSync(buf);
     } catch (err) {
@@ -481,8 +484,17 @@ function skipRawTextElement(html, startAfterOpen, tagName) {
   return m ? scanTagEnd(html, startAfterOpen + m.index) : html.length;
 }
 
+function isForeignSelfClosing(tagText) {
+  const trimmed = tagText.trimEnd();
+  if (!trimmed.endsWith("/")) return false;
+  const beforeSlash = trimmed.slice(0, -1);
+  // Genuine XML self-closing syntax: <tag/>, <tag />, or <tag a="b"/> — never an unquoted attr value like data-path=/docs/
+  return /^[A-Za-z][\w:-]*$/.test(beforeSlash) || /[\s"']$/.test(beforeSlash);
+}
+
 function titleOf(html) {
   let i = 0;
+  let foreignDepth = 0;
   while (i < html.length) {
     const lt = html.indexOf("<", i);
     if (lt === -1) return null;
@@ -497,15 +509,27 @@ function titleOf(html) {
     }
     const end = scanTagEnd(html, lt);
     const tagText = html.slice(lt + 1, end - 1);
-    const rawElem = tagText.match(/^(script|style|textarea|xmp|iframe|noembed|noframes)(?:[\s/>]|$)/i);
-    if (rawElem) {
-      i = skipRawTextElement(html, end, rawElem[1]);
+    if (/^(?:svg|math)(?:[\s/>]|$)/i.test(tagText)) {
+      if (!isForeignSelfClosing(tagText)) foreignDepth += 1;
+      i = end;
       continue;
     }
-    if (/^title(?:[\s/>]|$)/i.test(tagText)) {
-      const closeM = /<\/title(?=[\s/>]|$)/i.exec(html.slice(end));
-      const inner = closeM ? html.slice(end, end + closeM.index) : html.slice(end);
-      return normalizeWhitespace(decodeEntities(inner));
+    if (/^\/\s*(?:svg|math)(?:\s|$)/i.test(tagText)) {
+      if (foreignDepth > 0) foreignDepth -= 1;
+      i = end;
+      continue;
+    }
+    if (foreignDepth === 0) {
+      const rawElem = tagText.match(/^(script|style|textarea|xmp|iframe|noembed|noframes)(?:[\s/>]|$)/i);
+      if (rawElem) {
+        i = skipRawTextElement(html, end, rawElem[1]);
+        continue;
+      }
+      if (/^title(?:[\s/>]|$)/i.test(tagText)) {
+        const closeM = /<\/title(?=[\s/>]|$)/i.exec(html.slice(end));
+        const inner = closeM ? html.slice(end, end + closeM.index) : html.slice(end);
+        return normalizeWhitespace(decodeEntities(inner));
+      }
     }
     i = end;
   }
@@ -514,11 +538,12 @@ function titleOf(html) {
 
 // Quote- and comment-aware <h1> text extractor: locates both <h1> and its
 // matching </h1> while respecting quoted attributes (including </h1> or >
-// inside attribute values), unquoted attribute slashes, raw-text elements
-// (<script>, <style>, etc.), and decodes each text node independently so
-// character references cannot cross element boundaries.
+// inside attribute values), unquoted attribute slashes, foreign <svg>/<math>
+// namespaces, HTML raw-text elements (<script>, <style>, etc.), and decodes
+// each text node independently so character references cannot cross elements.
 function firstHeadingOf(html) {
   let i = 0;
+  let outerForeignDepth = 0;
   while (i < html.length) {
     const lt = html.indexOf("<", i);
     if (lt === -1) return null;
@@ -533,46 +558,71 @@ function firstHeadingOf(html) {
     }
     const end = scanTagEnd(html, lt);
     const tagText = html.slice(lt + 1, end - 1);
-    const rawElem = tagText.match(/^(script|style|title|textarea|xmp|iframe|noembed|noframes)(?:[\s/>]|$)/i);
-    if (rawElem) {
-      i = skipRawTextElement(html, end, rawElem[1]);
+    if (/^(?:svg|math)(?:[\s/>]|$)/i.test(tagText)) {
+      if (!isForeignSelfClosing(tagText)) outerForeignDepth += 1;
+      i = end;
       continue;
     }
-    if (/^h1(?:[\s/>]|$)/i.test(tagText)) {
-      const parts = [];
-      let k = end;
-      while (k < html.length) {
-        const nextLt = html.indexOf("<", k);
-        if (nextLt === -1) {
-          parts.push(decodeEntities(html.slice(k)));
-          break;
-        }
-        if (nextLt > k) {
-          parts.push(decodeEntities(html.slice(k, nextLt)));
-        }
-        if (html.startsWith("<!--", nextLt)) {
-          const endComment = html.indexOf("-->", nextLt + 4);
-          k = endComment === -1 ? html.length : endComment + 3;
-          continue;
-        }
-        if (!/[A-Za-z/?!]/.test(html[nextLt + 1] || "")) {
-          parts.push("<");
-          k = nextLt + 1;
-          continue;
-        }
-        const innerEnd = scanTagEnd(html, nextLt);
-        const innerTag = html.slice(nextLt + 1, innerEnd - 1);
-        const innerRaw = innerTag.match(/^(script|style|title|textarea|xmp|iframe|noembed|noframes)(?:[\s/>]|$)/i);
-        if (innerRaw) {
-          k = skipRawTextElement(html, innerEnd, innerRaw[1]);
-          continue;
-        }
-        if (/^\/\s*h1(?:\s|$)/i.test(innerTag)) {
-          break;
-        }
-        k = innerEnd;
+    if (/^\/\s*(?:svg|math)(?:\s|$)/i.test(tagText)) {
+      if (outerForeignDepth > 0) outerForeignDepth -= 1;
+      i = end;
+      continue;
+    }
+    if (outerForeignDepth === 0) {
+      const rawElem = tagText.match(/^(script|style|title|textarea|xmp|iframe|noembed|noframes)(?:[\s/>]|$)/i);
+      if (rawElem) {
+        i = skipRawTextElement(html, end, rawElem[1]);
+        continue;
       }
-      return normalizeWhitespace(parts.join(""));
+      if (/^h1(?:[\s/>]|$)/i.test(tagText)) {
+        const parts = [];
+        let k = end;
+        let innerForeignDepth = 0;
+        while (k < html.length) {
+          const nextLt = html.indexOf("<", k);
+          if (nextLt === -1) {
+            parts.push(decodeEntities(html.slice(k)));
+            break;
+          }
+          if (nextLt > k) {
+            parts.push(decodeEntities(html.slice(k, nextLt)));
+          }
+          if (html.startsWith("<!--", nextLt)) {
+            const endComment = html.indexOf("-->", nextLt + 4);
+            k = endComment === -1 ? html.length : endComment + 3;
+            continue;
+          }
+          if (!/[A-Za-z/?!]/.test(html[nextLt + 1] || "")) {
+            parts.push("<");
+            k = nextLt + 1;
+            continue;
+          }
+          const innerEnd = scanTagEnd(html, nextLt);
+          const innerTag = html.slice(nextLt + 1, innerEnd - 1);
+          if (/^(?:svg|math)(?:[\s/>]|$)/i.test(innerTag)) {
+            if (!isForeignSelfClosing(innerTag)) innerForeignDepth += 1;
+            k = innerEnd;
+            continue;
+          }
+          if (/^\/\s*(?:svg|math)(?:\s|$)/i.test(innerTag)) {
+            if (innerForeignDepth > 0) innerForeignDepth -= 1;
+            k = innerEnd;
+            continue;
+          }
+          if (innerForeignDepth === 0) {
+            const innerRaw = innerTag.match(/^(script|style|title|textarea|xmp|iframe|noembed|noframes)(?:[\s/>]|$)/i);
+            if (innerRaw) {
+              k = skipRawTextElement(html, innerEnd, innerRaw[1]);
+              continue;
+            }
+            if (/^\/\s*h1(?:\s|$)/i.test(innerTag)) {
+              break;
+            }
+          }
+          k = innerEnd;
+        }
+        return normalizeWhitespace(parts.join(""));
+      }
     }
     i = end;
   }
