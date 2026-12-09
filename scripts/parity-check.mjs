@@ -406,8 +406,11 @@ async function readDocSeoTitleOverrides(dir) {
 }
 
 function decompressSitemapBody(res) {
-  const buf = res.rawBody ?? Buffer.from(String(res.body || ""), "utf8");
-  const ce = String(res.headers?.["content-encoding"] || "").toLowerCase();
+  let buf = res.rawBody ?? Buffer.from(String(res.body || ""), "utf8");
+  const ceList = String(res.headers?.["content-encoding"] || "")
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
   const ct = String(res.headers?.["content-type"] || "").toLowerCase();
   let isGzPath = false;
   try {
@@ -415,14 +418,32 @@ function decompressSitemapBody(res) {
   } catch {
     isGzPath = false;
   }
-  const hasGzipMagic = buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b;
-  if (ce.includes("gzip") || hasGzipMagic || (isGzPath && ct.includes("gzip"))) {
-    try {
-      return { buf: gunzipSync(buf), error: null };
-    } catch (err) {
-      return { buf: null, error: `gzip decompression failed: ${err instanceof Error ? err.message : String(err)}` };
+
+  // Peel HTTP Content-Encoding layers in reverse application order (RFC 9110 §8.4).
+  for (let i = ceList.length - 1; i >= 0; i -= 1) {
+    const enc = ceList[i];
+    if (enc === "identity") continue;
+    if (enc === "gzip" || enc === "x-gzip") {
+      try {
+        buf = gunzipSync(buf);
+      } catch (err) {
+        return { buf: null, error: `gzip content-encoding decode failed: ${err instanceof Error ? err.message : String(err)}` };
+      }
+    } else {
+      return { buf: null, error: `unsupported sitemap content-encoding: ${enc}` };
     }
   }
+
+  // Then peel the .xml.gz file layer when the payload itself is gzipped.
+  const hasGzipMagic = buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b;
+  if (hasGzipMagic || ((isGzPath || ct.includes("gzip")) && ceList.length === 0)) {
+    try {
+      buf = gunzipSync(buf);
+    } catch (err) {
+      return { buf: null, error: `gzip sitemap file decode failed: ${err instanceof Error ? err.message : String(err)}` };
+    }
+  }
+
   return { buf, error: null };
 }
 
@@ -434,22 +455,52 @@ function parseSitemapResponse(res) {
   return parseSitemapXml(buf);
 }
 
+// Quote-aware HTML text extractor that respects attribute quotes containing ">"
+// (e.g. <em title="5 > 3">py</em>) and decodes each text node independently so
+// character references cannot span across element boundaries.
 function textOf(html) {
-  return normalizeWhitespace(
-    html
-      .split(/<[^>]*>/)
-      .map(decodeEntities)
-      .join(""),
-  );
+  const parts = [];
+  let i = 0;
+  while (i < html.length) {
+    const lt = html.indexOf("<", i);
+    if (lt === -1) {
+      parts.push(decodeEntities(html.slice(i)));
+      break;
+    }
+    if (lt > i) {
+      parts.push(decodeEntities(html.slice(i, lt)));
+    }
+    if (html.startsWith("<!--", lt)) {
+      const endComment = html.indexOf("-->", lt + 4);
+      i = endComment === -1 ? html.length : endComment + 3;
+      continue;
+    }
+    let j = lt + 1;
+    let quote = null;
+    while (j < html.length) {
+      const ch = html[j];
+      if (quote) {
+        if (ch === quote) quote = null;
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (ch === ">") {
+        j += 1;
+        break;
+      }
+      j += 1;
+    }
+    i = j;
+  }
+  return normalizeWhitespace(parts.join(""));
 }
 
 function titleOf(html) {
-  const m = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  const m = html.match(/<title(?:\s+(?:"[^"]*"|'[^']*'|[^>"'])*)?>([\s\S]*?)<\/title\s*>/i);
   return m ? normalizeWhitespace(decodeEntities(m[1])) : null;
 }
 
 function firstHeadingOf(html) {
-  const m = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
+  const m = html.match(/<h1(?:\s+(?:"[^"]*"|'[^']*'|[^>"'])*)?>([\s\S]*?)<\/h1\s*>/i);
   return m ? textOf(m[1]) : null;
 }
 
@@ -676,6 +727,7 @@ async function compareCorpus(p, mustContain) {
     }
   }
   record("corpus", p, problems.length === 0, problems.join("; ") || detail);
+  return local;
 }
 
 async function main() {
@@ -765,18 +817,38 @@ async function main() {
   // The permanent redirect. Next emits 308 for `permanent: true`; that is what
   // the live site returns today, so 308 is the parity target (not 301).
   {
-    const local = await request(`${LOCAL}/docs/agents`, { redirect: "manual" });
     const problems = [];
-    if (local.status !== 308) problems.push(`local status ${local.status} (expected 308)`);
-    if (pathOf(new URL(local.headers.location || "/", LOCAL).toString()) !== "/docs/mcp") {
-      problems.push(`local location ${local.headers.location}`);
-    }
-    if (CHECK_LIVE) {
-      const live = await request(`${LIVE}/docs/agents`, { redirect: "manual" });
-      if (live.status !== local.status) problems.push(`status ${local.status} vs live ${live.status}`);
-      if (pathOf(new URL(live.headers.location || "/", LIVE).toString()) !== "/docs/mcp") {
-        problems.push(`live location ${live.headers.location}`);
+    try {
+      const local = await request(`${LOCAL}/docs/agents`, { redirect: "manual" });
+      if (local.status !== 308) problems.push(`local status ${local.status} (expected 308)`);
+      let localLocPath = null;
+      try {
+        localLocPath = pathOf(new URL(local.headers.location || "/", LOCAL).toString());
+      } catch {
+        problems.push(`invalid local location ${local.headers.location}`);
       }
+      if (localLocPath !== null && localLocPath !== "/docs/mcp") {
+        problems.push(`local location ${local.headers.location}`);
+      }
+      if (CHECK_LIVE) {
+        try {
+          const live = await request(`${LIVE}/docs/agents`, { redirect: "manual" });
+          if (live.status !== local.status) problems.push(`status ${local.status} vs live ${live.status}`);
+          let liveLocPath = null;
+          try {
+            liveLocPath = pathOf(new URL(live.headers.location || "/", LIVE).toString());
+          } catch {
+            problems.push(`invalid live location ${live.headers.location}`);
+          }
+          if (liveLocPath !== null && liveLocPath !== "/docs/mcp") {
+            problems.push(`live location ${live.headers.location}`);
+          }
+        } catch (err) {
+          problems.push(`live request failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+    } catch (err) {
+      problems.push(`local request failed: ${err instanceof Error ? err.message : String(err)}`);
     }
     record("redirect", "/docs/agents", problems.length === 0, problems.join("; ") || "308 -> /docs/mcp");
   }
@@ -785,13 +857,19 @@ async function main() {
   // preserve the full path AND query string.
   {
     const target = "/docs/mcp?x=1&y=2";
-    const res = await request(`${LOCAL}${target}`, { host: "www.skysay.ai", redirect: "manual" });
     const problems = [];
-    if (res.status !== 301) problems.push(`status ${res.status} (expected 301)`);
-    if (res.headers.location !== `https://skysay.ai${target}`) {
-      problems.push(`location ${res.headers.location} (expected https://skysay.ai${target})`);
+    let detail = "";
+    try {
+      const res = await request(`${LOCAL}${target}`, { host: "www.skysay.ai", redirect: "manual" });
+      if (res.status !== 301) problems.push(`status ${res.status} (expected 301)`);
+      if (res.headers.location !== `https://skysay.ai${target}`) {
+        problems.push(`location ${res.headers.location} (expected https://skysay.ai${target})`);
+      }
+      detail = `301 -> ${res.headers.location}`;
+    } catch (err) {
+      problems.push(`local request failed: ${err instanceof Error ? err.message : String(err)}`);
     }
-    record("www-canonical", target, problems.length === 0, problems.join("; ") || `301 -> ${res.headers.location}`);
+    record("www-canonical", target, problems.length === 0, problems.join("; ") || detail);
   }
 
   // Per-page raw markdown, both corpora.
@@ -804,42 +882,53 @@ async function main() {
 
   // llms.txt / llms-full.txt. /llms-full.txt must carry BOTH corpora.
   await compareCorpus("/llms.txt", ["## Docs", "## Blog"]);
-  await compareCorpus("/llms-full.txt", ["# Documentation", "# Blog"]);
+  const full = await compareCorpus("/llms-full.txt", ["# Documentation", "# Blog"]);
   {
-    const full = await request(`${LOCAL}/llms-full.txt`);
-    const missing = [...docPaths, ...blogPaths].filter((p) => !full.body.includes(`URL: ${p}\n`));
-    record(
-      "corpus-coverage",
-      "/llms-full.txt",
-      missing.length === 0,
-      missing.length ? `missing ${missing.join(", ")}` : `all ${docPaths.length} docs + ${blogPaths.length} blog pages present`,
-    );
+    if (!full) {
+      record("corpus-coverage", "/llms-full.txt", false, "local /llms-full.txt request failed");
+    } else {
+      const missing = [...docPaths, ...blogPaths].filter((p) => !full.body.includes(`URL: ${p}\n`));
+      record(
+        "corpus-coverage",
+        "/llms-full.txt",
+        missing.length === 0,
+        missing.length ? `missing ${missing.join(", ")}` : `all ${docPaths.length} docs + ${blogPaths.length} blog pages present`,
+      );
+    }
   }
 
   // Search.
   {
-    const local = await request(`${LOCAL}/api/search?query=webhook`);
+    const problems = [];
     let hits = [];
     try {
-      hits = JSON.parse(local.body);
-    } catch {
-      /* handled below */
-    }
-    const problems = [];
-    if (local.status !== 200) problems.push(`local status ${local.status}`);
-    if (!Array.isArray(hits) || hits.length === 0) problems.push("local returned no results for 'webhook'");
-    if (CHECK_LIVE) {
-      const live = await request(`${LIVE}/api/search?query=webhook`);
-      let liveHits = [];
+      const local = await request(`${LOCAL}/api/search?query=webhook`);
       try {
-        liveHits = JSON.parse(live.body);
+        hits = JSON.parse(local.body);
       } catch {
         /* handled below */
       }
-      if (!Array.isArray(liveHits) || liveHits.length === 0) problems.push("live returned no results");
-      else if (Array.isArray(hits) && hits.length !== liveHits.length) {
-        problems.push(`${hits.length} results vs live ${liveHits.length}`);
+      if (local.status !== 200) problems.push(`local status ${local.status}`);
+      if (!Array.isArray(hits) || hits.length === 0) problems.push("local returned no results for 'webhook'");
+      if (CHECK_LIVE) {
+        try {
+          const live = await request(`${LIVE}/api/search?query=webhook`);
+          let liveHits = [];
+          try {
+            liveHits = JSON.parse(live.body);
+          } catch {
+            /* handled below */
+          }
+          if (!Array.isArray(liveHits) || liveHits.length === 0) problems.push("live returned no results");
+          else if (Array.isArray(hits) && hits.length !== liveHits.length) {
+            problems.push(`${hits.length} results vs live ${liveHits.length}`);
+          }
+        } catch (err) {
+          problems.push(`live request failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
       }
+    } catch (err) {
+      problems.push(`local request failed: ${err instanceof Error ? err.message : String(err)}`);
     }
     record("search", "/api/search?query=webhook", problems.length === 0, problems.join("; ") || `${hits.length} results`);
   }
