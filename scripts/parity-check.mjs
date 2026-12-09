@@ -61,6 +61,12 @@ function record(check, target, ok, detail) {
 /** Raw request so we can set a Host header (undici forbids overriding it). */
 function request(url, { host, method = "GET", redirect = "follow", depth = 0 } = {}) {
   return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (fn, value) => {
+      if (settled) return;
+      settled = true;
+      fn(value);
+    };
     const u = new URL(url);
     const mod = u.protocol === "https:" ? https : http;
     const headers = { "user-agent": "skysay-docs-parity/1.0", accept: "*/*" };
@@ -70,21 +76,32 @@ function request(url, { host, method = "GET", redirect = "follow", depth = 0 } =
       (res) => {
         const chunks = [];
         res.on("data", (c) => chunks.push(c));
+        res.on("aborted", () => finish(reject, new Error(`response aborted for ${url}`)));
+        res.on("error", (err) => finish(reject, err));
+        res.on("close", () => {
+          if (!settled && res.complete === false) {
+            finish(reject, new Error(`truncated response for ${url}`));
+          }
+        });
         res.on("end", () => {
+          if (res.complete === false) {
+            finish(reject, new Error(`incomplete response for ${url}`));
+            return;
+          }
           const rawBody = Buffer.concat(chunks);
           const body = rawBody.toString("utf8");
           const status = res.statusCode;
           const location = res.headers.location ?? null;
           if (redirect === "follow" && location && status >= 300 && status < 400 && depth < 5) {
             const next = new URL(location, url).toString();
-            resolve(request(next, { host, method, redirect, depth: depth + 1 }));
+            finish(resolve, request(next, { host, method, redirect, depth: depth + 1 }));
             return;
           }
-          resolve({ status, headers: res.headers, body, rawBody, url });
+          finish(resolve, { status, headers: res.headers, body, rawBody, url });
         });
       },
     );
-    req.on("error", reject);
+    req.on("error", (err) => finish(reject, err));
     req.setTimeout(30000, () => req.destroy(new Error("timeout")));
     req.end();
   });
@@ -94,31 +111,53 @@ function request(url, { host, method = "GET", redirect = "follow", depth = 0 } =
 // HTML helpers
 // --------------------------------------------------------------------------
 
-const HTML_NAMED_ENTITIES = {
-  amp: "&",
-  lt: "<",
-  gt: ">",
-  quot: '"',
-  apos: "'",
+const FALLBACK_HTML_ENTITIES = {
+  "amp;": "&",
+  "AMP;": "&",
+  "lt;": "<",
+  "LT;": "<",
+  "gt;": ">",
+  "GT;": ">",
+  "quot;": '"',
+  "QUOT;": '"',
+  "apos;": "'",
 };
+
+let html5EntitiesCache = null;
+function getHtml5Entities() {
+  if (html5EntitiesCache) return html5EntitiesCache;
+  try {
+    const raw = execFileSync("python3", ["-c", "import html.entities, json; print(json.dumps(html.entities.html5))"], {
+      encoding: "utf8",
+      maxBuffer: 4 * 1024 * 1024,
+    });
+    html5EntitiesCache = JSON.parse(raw);
+  } catch {
+    html5EntitiesCache = FALLBACK_HTML_ENTITIES;
+  }
+  return html5EntitiesCache;
+}
 
 function safeFromCodePoint(cp, fallback) {
   if (!Number.isInteger(cp) || cp < 0 || cp > 0x10ffff) return fallback;
   return String.fromCodePoint(cp);
 }
 
-// Single-pass, case-sensitive HTML entity decoder so literal entity text like
-// "&amp;lt;" decodes once to "&lt;" and distinct case-sensitive entities like
-// "&Lt;" (U+226A) never collapse onto "&lt;" ("<").
+// Single-pass WHATWG HTML5 character-reference decoder so literal entity text
+// like "&amp;Lt;" decodes once to "&Lt;" while "&Lt;" decodes to "≪" and
+// "&LT;" / "&lt;" both decode to "<", matching browser title rendering.
 function decodeEntities(s) {
-  return s.replace(/&(#(?:x|X)[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g, (match, ref) => {
+  if (!s.includes("&")) return s;
+  const entities = getHtml5Entities();
+  return s.replace(/&(#(?:x|X)[0-9a-fA-F]+|#\d+|[A-Za-z][A-Za-z0-9]+);/g, (match, ref) => {
     if (ref[0] === "#") {
       const cp = ref[1] === "x" || ref[1] === "X"
         ? parseInt(ref.slice(2), 16)
         : Number(ref.slice(1));
       return safeFromCodePoint(cp, match);
     }
-    return Object.hasOwn(HTML_NAMED_ENTITIES, ref) ? HTML_NAMED_ENTITIES[ref] : match;
+    const key = `${ref};`;
+    return Object.hasOwn(entities, key) ? entities[key] : match;
   });
 }
 
@@ -142,12 +181,14 @@ loc_chunks = []
 loc_has_child = False
 loc_seen_in_entry = 0
 
-parser = xml.parsers.expat.ParserCreate(namespace_separator=" ")
+parser = xml.parsers.expat.ParserCreate(encoding="UTF-8", namespace_separator=" ")
 parser.buffer_text = True
 
-def on_xml_decl(version, _encoding, _standalone):
+def on_xml_decl(version, encoding, _standalone):
     if version != "1.0":
         errors.append(f"invalid XML declaration version: {version!r}")
+    if encoding is not None and encoding.lower() != "utf-8":
+        errors.append(f"non-UTF-8 XML declaration encoding: {encoding!r}")
 
 def on_doctype(*_args):
     errors.append("DOCTYPE declarations are not allowed in sitemaps")
@@ -203,6 +244,11 @@ parser.StartDoctypeDeclHandler = on_doctype
 parser.StartElementHandler = on_start
 parser.CharacterDataHandler = on_data
 parser.EndElementHandler = on_end
+
+try:
+    raw_bytes.decode("utf-8")
+except UnicodeDecodeError as exc:
+    errors.append(f"sitemap response is not valid UTF-8: {exc}")
 
 try:
     parser.Parse(raw_bytes, True)
@@ -330,7 +376,13 @@ async function mdxSlugs(dir) {
 // would report every docs page as "not in live sitemap".
 async function livePageUrls(rootUrl) {
   const errors = [];
-  const root = await request(rootUrl);
+  let root;
+  try {
+    root = await request(rootUrl);
+  } catch (err) {
+    errors.push(`live sitemap ${rootUrl} request failed: ${err instanceof Error ? err.message : String(err)}`);
+    return { urls: [], errors };
+  }
   if (root.status !== 200) {
     errors.push(`live sitemap ${rootUrl} returned status ${root.status}`);
     return { urls: [], errors };
@@ -349,7 +401,13 @@ async function livePageUrls(rootUrl) {
   const pages = [];
   for (const child of parsedRoot.urls) {
     const childUrl = child.toString();
-    const res = await request(childUrl);
+    let res;
+    try {
+      res = await request(childUrl);
+    } catch (err) {
+      errors.push(`live child sitemap ${childUrl} request failed: ${err instanceof Error ? err.message : String(err)}`);
+      continue;
+    }
     if (res.status !== 200) {
       errors.push(`live child sitemap ${childUrl} returned status ${res.status}`);
       continue;
@@ -490,12 +548,20 @@ async function main() {
   // duplicate attributes, invalid declarations, non-sitemap namespaces, missing
   // <url> wrappers, empty/self-closing <loc>, undefined entities, and forbidden
   // character references all fail cleanly while valid PIs and <image:loc> pass.
-  const localSitemap = await request(`${LOCAL}/docs/sitemap.xml`);
-  const parsedLocalSitemap = parseSitemapXml(localSitemap.rawBody ?? localSitemap.body);
-  const parsedSitemapUrls = parsedLocalSitemap.urls;
-  const malformedSitemapUrls = [...parsedLocalSitemap.errors];
-  if (parsedLocalSitemap.root !== `${SITEMAP_NS} urlset`) {
-    malformedSitemapUrls.push(`unexpected root element <${parsedLocalSitemap.root || "none"}>`);
+  let localSitemap;
+  let parsedSitemapUrls = [];
+  let malformedSitemapUrls = [];
+  try {
+    localSitemap = await request(`${LOCAL}/docs/sitemap.xml`);
+    const parsedLocalSitemap = parseSitemapXml(localSitemap.rawBody ?? localSitemap.body);
+    parsedSitemapUrls = parsedLocalSitemap.urls;
+    malformedSitemapUrls = [...parsedLocalSitemap.errors];
+    if (parsedLocalSitemap.root !== `${SITEMAP_NS} urlset`) {
+      malformedSitemapUrls.push(`unexpected root element <${parsedLocalSitemap.root || "none"}>`);
+    }
+  } catch (err) {
+    localSitemap = { status: 0, body: "", rawBody: Buffer.alloc(0) };
+    malformedSitemapUrls = [`local sitemap request failed: ${err instanceof Error ? err.message : String(err)}`];
   }
   const localSitemapPaths = new Set(
     parsedSitemapUrls.map((parsed) => parsed.pathname.replace(/\/$/, "") || "/"),
