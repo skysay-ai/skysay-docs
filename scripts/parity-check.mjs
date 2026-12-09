@@ -28,6 +28,7 @@ import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 import nextEnv from "@next/env";
 import { frontmatter } from "fumadocs-core/content/md/frontmatter";
+import { parse as parseHtml } from "parse5";
 import { docsPageMetadata } from "../src/lib/docs-social-card.js";
 import { resolveDocsSite } from "../src/lib/docs-structured-data.js";
 
@@ -127,109 +128,6 @@ function request(url, { host, method = "GET", redirect = "follow", depth = 0 } =
 // --------------------------------------------------------------------------
 // HTML helpers
 // --------------------------------------------------------------------------
-
-// WHATWG HTML5 §13.2.5.80 numeric character reference replacement table (0x00 and C1 controls).
-const HTML5_NUMERIC_REPLACEMENTS = {
-  0x00: "\uFFFD",
-  0x80: "\u20AC",
-  0x82: "\u201A",
-  0x83: "\u0192",
-  0x84: "\u201E",
-  0x85: "\u2026",
-  0x86: "\u2020",
-  0x87: "\u2021",
-  0x88: "\u02C6",
-  0x89: "\u2030",
-  0x8A: "\u0160",
-  0x8B: "\u2039",
-  0x8C: "\u0152",
-  0x8E: "\u017D",
-  0x91: "\u2018",
-  0x92: "\u2019",
-  0x93: "\u201C",
-  0x94: "\u201D",
-  0x95: "\u2022",
-  0x96: "\u2013",
-  0x97: "\u2014",
-  0x98: "\u02DC",
-  0x99: "\u2122",
-  0x9A: "\u0161",
-  0x9B: "\u203A",
-  0x9C: "\u0153",
-  0x9E: "\u017E",
-  0x9F: "\u0178",
-};
-
-const FALLBACK_HTML_ENTITIES = {
-  "amp;": "&",
-  amp: "&",
-  "AMP;": "&",
-  AMP: "&",
-  "lt;": "<",
-  lt: "<",
-  "LT;": "<",
-  LT: "<",
-  "gt;": ">",
-  gt: ">",
-  "GT;": ">",
-  GT: ">",
-  "quot;": '"',
-  quot: '"',
-  "QUOT;": '"',
-  QUOT: '"',
-  "apos;": "'",
-  "copy;": "\u00A9",
-  copy: "\u00A9",
-};
-
-let html5EntitiesCache = null;
-function getHtml5Entities() {
-  if (html5EntitiesCache) return html5EntitiesCache;
-  try {
-    const raw = execFileSync("python3", ["-c", "import html.entities, json; print(json.dumps(html.entities.html5))"], {
-      encoding: "utf8",
-      maxBuffer: 4 * 1024 * 1024,
-    });
-    html5EntitiesCache = JSON.parse(raw);
-  } catch {
-    html5EntitiesCache = FALLBACK_HTML_ENTITIES;
-  }
-  return html5EntitiesCache;
-}
-
-// Single-pass WHATWG HTML5 text character-reference decoder implementing
-// longest-prefix named reference matching (including legacy semicolon-less
-// references like "&copy 2026" and "&notit;"), case-accurate HTML5 entities,
-// and WHATWG numeric character reference replacement rules.
-function decodeEntities(s) {
-  if (!s.includes("&")) return s;
-  const entities = getHtml5Entities();
-  return s.replace(/&(#[0-9]+;?|#[xX][0-9a-fA-F]+;?|[^\t\n\f <&#;]{1,32};?)/g, (_, ref) => {
-    if (ref[0] === "#") {
-      const digits = ref.endsWith(";") ? ref.slice(1, -1) : ref.slice(1);
-      const cp = digits[0] === "x" || digits[0] === "X"
-        ? parseInt(digits.slice(1), 16)
-        : Number(digits);
-      if (Object.hasOwn(HTML5_NUMERIC_REPLACEMENTS, cp)) {
-        return HTML5_NUMERIC_REPLACEMENTS[cp];
-      }
-      if (!Number.isInteger(cp) || cp < 0 || (cp >= 0xd800 && cp <= 0xdfff) || cp > 0x10ffff) {
-        return "\uFFFD";
-      }
-      return String.fromCodePoint(cp);
-    }
-    if (Object.hasOwn(entities, ref)) {
-      return entities[ref];
-    }
-    for (let len = ref.length - 1; len >= 2; len -= 1) {
-      const prefix = ref.slice(0, len);
-      if (Object.hasOwn(entities, prefix)) {
-        return entities[prefix] + ref.slice(len);
-      }
-    }
-    return `&${ref}`;
-  });
-}
 
 function normalizeWhitespace(s) {
   return String(s).replace(/\s+/g, " ").trim();
@@ -461,172 +359,40 @@ function parseSitemapResponse(res) {
   return parseSitemapXml(buf);
 }
 
-function scanTagEnd(html, startLt) {
-  let j = startLt + 1;
-  let quote = null;
-  while (j < html.length) {
-    const ch = html[j];
-    if (quote) {
-      if (ch === quote) quote = null;
-    } else if (ch === '"' || ch === "'") {
-      quote = ch;
-    } else if (ch === ">") {
-      return j + 1;
-    }
-    j += 1;
+const HTML_NS = "http://www.w3.org/1999/xhtml";
+
+function findFirstHtmlElement(node, tagName) {
+  if (node.tagName === tagName && node.namespaceURI === HTML_NS) {
+    return node;
   }
-  return html.length;
+  if (Array.isArray(node.childNodes)) {
+    for (const child of node.childNodes) {
+      const found = findFirstHtmlElement(child, tagName);
+      if (found) return found;
+    }
+  }
+  return null;
 }
 
-function skipRawTextElement(html, startAfterOpen, tagName) {
-  const closeRe = new RegExp(`</${tagName}(?=[\\s/>]|$)`, "i");
-  const m = closeRe.exec(html.slice(startAfterOpen));
-  return m ? scanTagEnd(html, startAfterOpen + m.index) : html.length;
-}
-
-function isForeignSelfClosing(tagText) {
-  const trimmed = tagText.trimEnd();
-  if (!trimmed.endsWith("/")) return false;
-  const beforeSlash = trimmed.slice(0, -1);
-  // Genuine XML self-closing syntax: <tag/>, <tag />, or <tag a="b"/> — never an unquoted attr value like data-path=/docs/
-  return /^[A-Za-z][\w:-]*$/.test(beforeSlash) || /[\s"']$/.test(beforeSlash);
+function visibleTextOfNode(node) {
+  if (node.nodeName === "#text") return node.value || "";
+  if (node.namespaceURI === HTML_NS && (node.tagName === "script" || node.tagName === "style")) {
+    return "";
+  }
+  if (!Array.isArray(node.childNodes)) return "";
+  return node.childNodes.map(visibleTextOfNode).join("");
 }
 
 function titleOf(html) {
-  let i = 0;
-  let foreignDepth = 0;
-  while (i < html.length) {
-    const lt = html.indexOf("<", i);
-    if (lt === -1) return null;
-    if (html.startsWith("<!--", lt)) {
-      const endComment = html.indexOf("-->", lt + 4);
-      i = endComment === -1 ? html.length : endComment + 3;
-      continue;
-    }
-    if (!/[A-Za-z/?!]/.test(html[lt + 1] || "")) {
-      i = lt + 1;
-      continue;
-    }
-    const end = scanTagEnd(html, lt);
-    const tagText = html.slice(lt + 1, end - 1);
-    if (/^(?:svg|math)(?:[\s/>]|$)/i.test(tagText)) {
-      if (!isForeignSelfClosing(tagText)) foreignDepth += 1;
-      i = end;
-      continue;
-    }
-    if (/^\/\s*(?:svg|math)(?:\s|$)/i.test(tagText)) {
-      if (foreignDepth > 0) foreignDepth -= 1;
-      i = end;
-      continue;
-    }
-    if (foreignDepth === 0) {
-      const rawElem = tagText.match(/^(script|style|textarea|xmp|iframe|noembed|noframes)(?:[\s/>]|$)/i);
-      if (rawElem) {
-        i = skipRawTextElement(html, end, rawElem[1]);
-        continue;
-      }
-      if (/^title(?:[\s/>]|$)/i.test(tagText)) {
-        const closeM = /<\/title(?=[\s/>]|$)/i.exec(html.slice(end));
-        const inner = closeM ? html.slice(end, end + closeM.index) : html.slice(end);
-        return normalizeWhitespace(decodeEntities(inner));
-      }
-    }
-    i = end;
-  }
-  return null;
+  const doc = parseHtml(String(html || ""));
+  const el = findFirstHtmlElement(doc, "title");
+  return el ? normalizeWhitespace(visibleTextOfNode(el)) : null;
 }
 
-// Quote- and comment-aware <h1> text extractor: locates both <h1> and its
-// matching </h1> while respecting quoted attributes (including </h1> or >
-// inside attribute values), unquoted attribute slashes, foreign <svg>/<math>
-// namespaces, HTML raw-text elements (<script>, <style>, etc.), and decodes
-// each text node independently so character references cannot cross elements.
 function firstHeadingOf(html) {
-  let i = 0;
-  let outerForeignDepth = 0;
-  while (i < html.length) {
-    const lt = html.indexOf("<", i);
-    if (lt === -1) return null;
-    if (html.startsWith("<!--", lt)) {
-      const endComment = html.indexOf("-->", lt + 4);
-      i = endComment === -1 ? html.length : endComment + 3;
-      continue;
-    }
-    if (!/[A-Za-z/?!]/.test(html[lt + 1] || "")) {
-      i = lt + 1;
-      continue;
-    }
-    const end = scanTagEnd(html, lt);
-    const tagText = html.slice(lt + 1, end - 1);
-    if (/^(?:svg|math)(?:[\s/>]|$)/i.test(tagText)) {
-      if (!isForeignSelfClosing(tagText)) outerForeignDepth += 1;
-      i = end;
-      continue;
-    }
-    if (/^\/\s*(?:svg|math)(?:\s|$)/i.test(tagText)) {
-      if (outerForeignDepth > 0) outerForeignDepth -= 1;
-      i = end;
-      continue;
-    }
-    if (outerForeignDepth === 0) {
-      const rawElem = tagText.match(/^(script|style|title|textarea|xmp|iframe|noembed|noframes)(?:[\s/>]|$)/i);
-      if (rawElem) {
-        i = skipRawTextElement(html, end, rawElem[1]);
-        continue;
-      }
-      if (/^h1(?:[\s/>]|$)/i.test(tagText)) {
-        const parts = [];
-        let k = end;
-        let innerForeignDepth = 0;
-        while (k < html.length) {
-          const nextLt = html.indexOf("<", k);
-          if (nextLt === -1) {
-            parts.push(decodeEntities(html.slice(k)));
-            break;
-          }
-          if (nextLt > k) {
-            parts.push(decodeEntities(html.slice(k, nextLt)));
-          }
-          if (html.startsWith("<!--", nextLt)) {
-            const endComment = html.indexOf("-->", nextLt + 4);
-            k = endComment === -1 ? html.length : endComment + 3;
-            continue;
-          }
-          if (!/[A-Za-z/?!]/.test(html[nextLt + 1] || "")) {
-            parts.push("<");
-            k = nextLt + 1;
-            continue;
-          }
-          const innerEnd = scanTagEnd(html, nextLt);
-          const innerTag = html.slice(nextLt + 1, innerEnd - 1);
-          if (/^(?:svg|math)(?:[\s/>]|$)/i.test(innerTag)) {
-            if (!isForeignSelfClosing(innerTag)) innerForeignDepth += 1;
-            k = innerEnd;
-            continue;
-          }
-          if (/^\/\s*(?:svg|math)(?:\s|$)/i.test(innerTag)) {
-            if (innerForeignDepth > 0) innerForeignDepth -= 1;
-            k = innerEnd;
-            continue;
-          }
-          if (innerForeignDepth === 0) {
-            const innerRaw = innerTag.match(/^(script|style|title|textarea|xmp|iframe|noembed|noframes)(?:[\s/>]|$)/i);
-            if (innerRaw) {
-              k = skipRawTextElement(html, innerEnd, innerRaw[1]);
-              continue;
-            }
-            if (/^\/\s*h1(?:\s|$)/i.test(innerTag)) {
-              break;
-            }
-          }
-          k = innerEnd;
-        }
-        return normalizeWhitespace(parts.join(""));
-      }
-    }
-    i = end;
-  }
-  return null;
+  const doc = parseHtml(String(html || ""));
+  const el = findFirstHtmlElement(doc, "h1");
+  return el ? normalizeWhitespace(visibleTextOfNode(el)) : null;
 }
 
 // --------------------------------------------------------------------------
