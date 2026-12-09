@@ -4,7 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { ORGANIZATION_ID, SITE, docsPageJsonLd, jsonLd } from "../src/lib/docs-structured-data.js";
+import { ORGANIZATION_ID, SITE, docsPageJsonLd, jsonLd, resolveDocsSite } from "../src/lib/docs-structured-data.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -96,6 +96,20 @@ test("docsPageJsonLd derives page URL, publisher, and breadcrumbs from NEXT_PUBL
       "https://preview.example.com/docs/mcp",
     ],
   );
+});
+
+test("resolveDocsSite normalizes valid HTTP(S) origins and falls back on malformed values", () => {
+  assert.equal(resolveDocsSite("https://preview.example.com//"), "https://preview.example.com");
+  assert.equal(resolveDocsSite("https://preview.example.com:8443/sub?x=1#frag"), "https://preview.example.com:8443");
+  assert.equal(resolveDocsSite("http://127.0.0.1:3113/"), "http://127.0.0.1:3113");
+  assert.equal(resolveDocsSite("javascript:alert(1)"), "https://skysay.ai");
+  assert.equal(resolveDocsSite("not-a-url"), "https://skysay.ai");
+  assert.equal(resolveDocsSite(""), "https://skysay.ai");
+
+  const layoutSource = fs.readFileSync(path.join(ROOT, "src/app/layout.jsx"), "utf8");
+  const sitemapSource = fs.readFileSync(path.join(ROOT, "src/app/docs/sitemap.js"), "utf8");
+  assert.match(layoutSource, /resolveDocsSite/);
+  assert.match(sitemapSource, /resolveDocsSite/);
 });
 
 test("docs route renders the JSON-LD script inside its main DocsPage landmark", () => {

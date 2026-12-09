@@ -25,8 +25,14 @@ import https from "node:https";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import nextEnv from "@next/env";
+import { resolveDocsSite } from "../src/lib/docs-structured-data.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const loadEnvConfig = nextEnv.loadEnvConfig || nextEnv.default?.loadEnvConfig;
+if (typeof loadEnvConfig === "function") {
+  loadEnvConfig(ROOT, false, { info() {}, error() {} });
+}
 
 const args = process.argv.slice(2);
 function flag(name, fallback) {
@@ -37,6 +43,7 @@ const LOCAL = (flag("local", "http://127.0.0.1:3000") || "").replace(/\/$/, "");
 const LIVE = (flag("live", "https://skysay.ai") || "").replace(/\/$/, "");
 const CHECK_LIVE = !args.includes("--no-live");
 const JSON_OUT = flag("json", null);
+const SITE_URL_OVERRIDE = flag("site-url", null);
 
 const results = [];
 function record(check, target, ok, detail) {
@@ -259,9 +266,24 @@ async function main() {
   const docPaths = docsSlugs.map((s) => (s.length ? `/docs/${s.join("/")}` : "/docs"));
   const blogPaths = blogSlugs.map((s) => `/blog/${s.join("/")}`);
 
-  // Local sitemap
+  // Local sitemap — parse defensively so malformed <loc> entries fail the
+  // sitemap check rather than aborting main() with TypeError: Invalid URL.
   const localSitemap = await request(`${LOCAL}/docs/sitemap.xml`);
-  const localSitemapPaths = new Set(sitemapUrls(localSitemap.body).map(pathOf));
+  const rawSitemapUrls = sitemapUrls(localSitemap.body);
+  const malformedSitemapUrls = [];
+  const localSitemapPaths = new Set();
+  for (const rawUrl of rawSitemapUrls) {
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        malformedSitemapUrls.push(rawUrl);
+        continue;
+      }
+      localSitemapPaths.add(parsed.pathname.replace(/\/$/, "") || "/");
+    } catch {
+      malformedSitemapUrls.push(rawUrl);
+    }
+  }
 
   // Live sitemap, filtered to the prefixes this app serves.
   let liveOwnedPaths = [];
@@ -365,13 +387,17 @@ async function main() {
   {
     const problems = [];
     if (localSitemap.status !== 200) problems.push(`status ${localSitemap.status}`);
-    const expectedOrigin = new URL((process.env.NEXT_PUBLIC_SITE_URL || "https://skysay.ai").replace(/\/$/, "")).origin;
-    const rawSitemapUrls = sitemapUrls(localSitemap.body);
+    if (malformedSitemapUrls.length) {
+      problems.push(`malformed URLs: ${malformedSitemapUrls.slice(0, 5).join(", ")}`);
+    }
+    const expectedOrigin = resolveDocsSite(SITE_URL_OVERRIDE || process.env.NEXT_PUBLIC_SITE_URL);
     const wrongOrigin = rawSitemapUrls.filter((u) => {
       try {
-        return new URL(u).origin !== expectedOrigin;
+        const parsed = new URL(u);
+        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+        return parsed.origin !== expectedOrigin;
       } catch {
-        return true;
+        return false;
       }
     });
     if (wrongOrigin.length) problems.push(`wrong origin (${expectedOrigin}): ${wrongOrigin.slice(0, 5).join(", ")}`);

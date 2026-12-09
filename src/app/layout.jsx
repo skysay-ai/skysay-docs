@@ -2,6 +2,7 @@ import "./globals.css";
 
 import { DocsAnalytics } from "@/components/docs-analytics";
 import { FALLBACK_SITE_SOCIAL_CARD } from "@/lib/docs-social-card";
+import { resolveDocsSite } from "@/lib/docs-structured-data";
 
 // Dimensions are declared because several scrapers (LinkedIn among them) skip
 // an image they would otherwise have to fetch and measure first. The card is
@@ -20,7 +21,7 @@ export const metadata = {
     template: "%s - Skysay",
   },
   description: "Phone numbers, calls, SMS, recordings, transcripts, and compliance-aware onboarding for AI agents.",
-  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "https://skysay.ai"),
+  metadataBase: new URL(resolveDocsSite()),
   openGraph: {
     title: "Skysay - Telephony for AI Agents",
     description: "Phone numbers, calls, SMS, recordings, transcripts, and compliance-aware onboarding for AI agents.",
