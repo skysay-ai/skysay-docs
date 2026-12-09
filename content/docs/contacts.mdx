@@ -4,12 +4,21 @@ description: The workspace Contacts page — your contact lists, a search for on
 icon: Group
 ---
 
-The **Contacts** page holds the people your campaigns call. It sits under
-**Tools & Operations**, next to **Campaigns**, and has three tabs:
+Open **Workspace → Contacts** to manage the people your campaigns call. The page has three tabs.
 
 - **Lists** — every contact list, and each list's contacts.
 - **All contacts** — find one person by number or name across every list.
 - **Do-not-call** — the workspace's [do-not-call register](#do-not-call).
+
+To call a few people, open a list or search **All contacts**, select the rows
+you want, and choose **Create campaign from selected contacts**. Select up to
+100 contacts. When the same number appears in two lists, select the record
+whose details you want the AI agent to use.
+
+Expand **Selected contacts** in the wizard to review the recipients. Saving
+the draft creates a separate audience list with their details, including
+consent and custom values. Canceling leaves your lists unchanged. For a whole
+list or a new upload, choose **Create outbound campaign** on the Contacts page.
 
 The routes for editing, exporting and searching contacts are listed under
 [The API](#the-api) below.
@@ -214,3 +223,32 @@ and response shape. All of them need the `calls:read` or `calls:write` scope.
   in a stable order, with `has_more`. An empty search returns nothing.
 - `POST /v1/do-not-call` accepts an optional `source`: `api` (the default),
   `csv`, `mcp` or `dashboard`.
+
+## Canonical messaging identities and two-level opt-outs
+
+Every workspace maintains canonical person records with cross-channel identities
+(`phone_e164`, `telegram`, `web_chat`, `email`) and two-level
+messaging suppressions alongside the voice do-not-call register:
+
+- `channel_opt_out`: stops business-initiated outbound messages on one named
+  channel (`sms`, `telegram`, `web_chat`) while keeping customer-initiated
+  replies open. An inbound SMS `STOP` keyword sets `channel_opt_out` on `sms`,
+  and an inbound `START` keyword revokes it.
+- `do_not_contact`: stops all outbound and automated messages across every
+  channel until explicitly revoked through the workspace, API, or MCP. Inbound
+  `START` keywords never clear `do_not_contact`.
+
+On **Contacts** -> **All contacts**, selecting a person displays their canonical
+messaging identities and active opt-out badges with controls to opt out/resume
+SMS or apply/remove a global block across all channels.
+
+The same records are available through the customer REST API and matching MCP
+tools (`sms:read` for reads, `sms:send` for mutations):
+
+- `GET /v1/messaging/transports` (`list_messaging_transports`)
+- `GET` / `POST /v1/messaging/channel-accounts` (`list_channel_accounts`, `create_channel_account`)
+- `GET /v1/messaging/people` and `GET /v1/messaging/people/{person_id}` (`list_messaging_people`, `get_messaging_person`)
+- `POST /v1/messaging/people/{person_id}/suppressions` (`set_person_suppression`)
+- `DELETE /v1/messaging/people/{person_id}/suppressions/{suppression_id}` (`revoke_person_suppression`)
+- `GET /v1/messaging/conversations` (`list_messaging_conversations`)
+- `GET /v1/messaging/conversations/{conversation_id}/messages` (`list_messaging_messages`, ordered by monotonic `seq` with `after_seq` and cursor pagination)

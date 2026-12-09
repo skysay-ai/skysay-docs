@@ -161,8 +161,11 @@ reply can contain text that was not heard in full; check its playback evidence
 and the recording. On a workflow call spoken in its configured voice, a line
 the caller cut off is shown as written, marked as interrupted, with the audio
 that played; a line cut before any of it played is not shown. Text prepared
-for speech that never played is not proof the caller heard it. This applies
-to newly recorded calls, not a repair of old transcripts.
+for speech that never played is not proof the caller heard it. A reply the AI
+agent prepared that was never played on the call is left out of the
+transcript, with a note where it would have been: see
+[When the AI agent prepared a reply that was not played](#when-the-ai-agent-prepared-a-reply-that-was-not-played).
+This applies to newly recorded calls, not a repair of old transcripts.
 
 A `recording` is the call's audio metadata plus:
 
@@ -285,6 +288,46 @@ This event is readable here but is **not** part of the webhook catalogue, so it
 is never delivered to a webhook endpoint. Poll the events endpoint for it, or
 read it alongside the rest of a call's evidence.
 
+### `browser.media_stats`
+
+Written for a browser call (a [public link](/docs/public-link) or
+[embedded](/docs/embed-an-agent) conversation, a workspace
+[browser test](/docs/trial-calls), or a homepage demo) when the visitor's page
+ends the call. It is what the visitor's browser counted on the call's audio,
+so you can check whether a call that "sounded choppy" lost audio on its way to
+the visitor. The page reads the counters every few seconds and sends its
+latest reading with the request that ends the call; it never waits for a
+reading before ending the call.
+
+| Field | Meaning |
+| --- | --- |
+| `received.packets_received` | Packets of the AI agent's audio the browser received. |
+| `received.packets_lost` | Packets of the AI agent's audio that never arrived. |
+| `received.jitter_ms` | How unevenly the AI agent's audio arrived, in milliseconds (the browser's latest figure). |
+| `received.concealed_samples` | Audio samples the browser had to invent to cover missing audio. Compare with `total_samples_received`. |
+| `received.concealment_events` | How many times the browser started covering missing audio. |
+| `received.total_samples_received` | Audio samples received in total. |
+| `received.jitter_buffer_delay_ms` | Average time the AI agent's audio waited in the browser before playing, in milliseconds. |
+| `sent.packets_sent` | Packets of the visitor's microphone audio the browser sent. |
+| `sent.packets_lost` | Packets of the visitor's audio the media server reported lost. |
+| `sent.round_trip_time_ms` | Average round trip between the browser and the media server, in milliseconds. |
+| `reading_age_ms` | How old the counters were when sent, in milliseconds: usually a few seconds at most. |
+
+Every field is optional: a figure the browser does not report is left out,
+never written as `0`. The last few seconds of a call may not be in the
+counters, and a page that was in the background or failed to read can send an
+older reading (`reading_age_ms` says how old); a workspace browser test whose
+tab is closed sends nothing. The first valid
+report for a call is kept; a report with an unknown field or an impossible
+number is dropped whole. It holds numbers only: no network addresses, device
+names or browser details.
+
+These are the browser's own counters. They show that audio went missing or
+arrived late on its way to the visitor, not where: the network, the visitor's
+device and the media server look the same from here. They decide nothing
+about the call and are never billed. Like the events above, this event is
+never delivered to a webhook endpoint.
+
 ## Play a recording in Calls
 
 The recording player in a call in **Calls** has play and pause, a speed button
@@ -362,7 +405,10 @@ a plain explanation:
   agent starting to answer.
 - **Longest gap**: the longest such pause, with the tools that ran in it.
 - **Replies cut off**: how often the AI agent stopped mid-sentence, usually
-  because the caller started talking.
+  because the caller started talking. A reply counts as cut off when its
+  playback was stopped before its end. Where Skysay has the audio output's own
+  record of a reply, a sound from the other person while the reply played to
+  its end does not make it cut off.
 - **Talk %**: how the speaking time split between the AI agent and the caller,
   with how many turns it counts.
 
@@ -379,7 +425,31 @@ The transcript API, `GET /v1/calls/{call_id}/transcript`, carries the same
 per-turn evidence: each turn has `timing` (`measured`, `ambiguous`,
 `reconstructed`, `unmeasured` or `unknown`), and an AI agent turn has
 `output_cut_off` (`yes`, `no` or `unknown`) with `output_cut_off_at_ms` when
-the cut-off can be placed.
+the cut-off can be placed. Where the audio output recorded what it did with a
+reply, `output_cut_off` follows that record: `yes` when playback of the reply
+was stopped, `no` when it played to its end, even if the other person made a
+sound meanwhile. The closing line Skysay itself speaks at the end of a call
+is the one exception: it is `yes` whenever Skysay recorded that line as not
+completed.
+
+An AI agent turn's `metadata.actually_spoken` says two more things.
+`playout_completed` is whether the reply played to its end.
+`verbatim_text_confirmed` is whether Skysay can also confirm it word for word:
+the reply played to its end and was never paused on the way. When the other
+person makes a sound, the AI agent can pause for a moment and then carry on;
+a fraction of a word can be lost where it paused. Where the audio output
+recorded what it did with such a reply, the reply has `playout_completed: true`
+and `verbatim_text_confirmed: false`. It is not cut off, and Calls shows it as
+an ordinary reply:
+
+- Dana: "Hi."
+- AI agent: starts a 21-second reply. Dana coughs two seconds in; the agent
+  pauses for a moment, then speaks to the end.
+- Calls: the whole reply, not cut off. In the API, `output_cut_off` is `no`,
+  `playout_completed` is `true` and `verbatim_text_confirmed` is `false`.
+
+Where the audio output has no record of the reply, and on workflow calls, a
+reply that paused this way can still be shown as cut off, as before.
 
 ## Listen turn by turn in Calls
 
@@ -454,8 +524,13 @@ finished and each language switch it made, in the order they happened on the
 call. The caller's own turns always stay in the order they were spoken, even on
 a call where only some of them have a measured start.
 
-A tool row shows the tool's name, whether it succeeded or failed, how long it
-took, and its offset into the call. A language switch shows the language the
+A tool row shows the tool's name when Skysay can identify it, whether it
+succeeded or failed, how long it took, and its offset into the call. Phone-menu
+actions show their names: `press_digits`, `wait_on_hold` and
+`abandon_navigation`. When the recording evidence cannot identify the tool,
+the row uses a generic label. Calls recorded before the 18 November 2026
+release keep the generic label for these phone-menu actions. Shared recordings
+on an AI agent's public `/talk/` page use the same names on the waveform. A language switch shows the language the
 agent moved to and why. Both sit inline with the turns, so you can see that the
 agent looked something up before it answered, or that it changed language after
 the caller did.
@@ -623,6 +698,91 @@ without it does not mean the other party was silent.** A call whose captions
 were all missing can have a transcript made only of the agent's turns. That
 transcript counts as available, like any transcript that has turns.
 
+### When the AI agent's opening has no transcript
+
+On a GPT-Live or Gemini Live call, the engine can speak the agent's opening
+without sending a transcript of it. The caller hears the greeting, but the
+transcript then starts with the caller, as if the AI agent never greeted:
+
+- AI agent: "Namaste, this is Priya from Acme. How can I help?" The caller
+  hears it in full.
+- Caller: "I'd like to change my booking."
+- Without the note, the transcript's first line would be the caller's
+  question.
+
+So the transcript shows a note where the opening would be, under **AI agent**:
+**"The AI agent spoke here. No transcript is available for this speech."**,
+with when it started and stopped. It carries no words of what was said.
+
+When the agent's first message is a fixed line, the note also shows that line
+under **"First message as configured, not a transcript"**. It is what the agent
+was set up to say, not a record of what was said: the engine may have said it
+differently. A generated opening has no fixed line, so it shows only the note.
+
+The note appears only when the opening was heard and the transcript has no text
+for any of it. If any part of the opening has a transcript, the transcript
+shows that text and there is no note. Speech later in the call that has no
+transcript does not get a note. As before, the transcript then counts as
+partial.
+
+Three cases show no note:
+
+- **The opening is first heard late.** Skysay stops holding the caller back
+  when the opening has made no sound for 12 seconds, or, on a phone call, when
+  the caller has kept talking for more than about a second (see
+  [Calls where the agent speaks first](/docs/conversation-engines#calls-where-the-agent-speaks-first)).
+  If the opening only becomes audible after that, there is no note, and the
+  transcript starts with the caller as before.
+- **The call has no transcript at all.** For example, the agent greets
+  without a transcript and the caller hangs up without a word. The call
+  shows no transcript, and no note.
+- **Workflow calls** never show the note.
+
+Live captions during a test call or on the website demo do not show the note.
+Only the transcript of the finished call does.
+
+### When the AI agent prepared a reply that was not played
+
+The AI agent's voice is sometimes held back on purpose: while a phone menu is
+being answered on the keypad, while Skysay checks whether a person or a
+voicemail picked up, or before the other party has answered. If the agent
+prepares a spoken reply in that moment, nothing of it is played. The
+transcript used to show such a reply as if it had been said:
+
+- Phone menu: "Please enter your order number using your keypad."
+- AI agent: prepares "K0481207" as a spoken answer. Nothing is played; the
+  menu hears silence.
+- Before: the transcript showed the AI agent saying "K0481207".
+
+Now the reply's words are left out, and a note stands where the reply would
+have been, under **AI agent**: **"The AI agent prepared a reply here. It was
+not played on the call."**, with the time. The note carries no words of the
+reply, and they are not in the transcript's turns or text, in Calls or in the
+API.
+
+The note appears only when Skysay can establish that nothing of the reply was
+played: the audio output recorded no playback for it, and the call recording
+is silent on the AI agent's side at that moment. When that cannot be
+established, the transcript shows the reply as before. So a missing note does
+not prove a reply was heard; listen to the recording when it matters.
+
+A reply that was played in part is different: its words stay in the
+transcript, marked as cut off. So is the closing line Skysay itself speaks at
+the end of a call: when it was not played, it stays in the transcript as the
+line that was prepared, not marked as heard, and gets no note.
+
+Three cases show no note:
+
+- **Workflow calls** never show the note.
+- **The call has no transcript at all**, for example when no reply was played
+  and the other party said nothing that was transcribed.
+- **A shared recording page** shows the transcript's turns, tool calls and
+  language switches only. The unplayed reply's words are absent there too, and
+  no note stands in.
+
+Live captions during a test call do not show the note. Only the transcript of
+the finished call does.
+
 ### What reaches the API and post-call analysis
 
 Tool rows and language switches are shown in the Calls workspace only. The
@@ -635,11 +795,22 @@ was. They are added to the transcript API beside the turns, never among them:
   adds an `events` list with one entry per moment:
   `{"type": "caller_spoke_no_transcript", "speaker": "caller", "start_ms": ...}`.
   There is no text, because none exists.
+- The AI agent's opening note is one more `events` entry,
+  `{"type": "agent_opening_no_transcript", "speaker": "agent", "start_ms": ...}`,
+  at most one per call. Its `timeline` entry also has `end_ms` and
+  `configured_text`: the agent's fixed first message, or `""` for a generated
+  opening. `configured_text` is configuration, not a transcript, and is never
+  part of `text`.
+- A reply the AI agent prepared that was not played is one `events` entry per
+  reply, `{"type": "agent_reply_not_played", "speaker": "agent", "start_ms": ...}`.
+  It has no text: the reply's words are in no turn and not in `text`.
 - The transcript stream places the same entries between the turns, in reading
   order, under their own `type`, beside the existing `turn` entries. A client
   that reads stream entries should check `type` before reading turn fields
   such as `data.text`: a `caller_spoke_no_transcript` entry's `data` holds only
-  `speaker` and `start_ms`.
+  `speaker` and `start_ms`, an `agent_opening_no_transcript` entry's `data`
+  holds `speaker`, `start_ms`, `end_ms` and `configured_text`, and an
+  `agent_reply_not_played` entry's `data` holds only `speaker` and `start_ms`.
 - Post-call extraction reads a `[spoke, no transcript]` line for the caller at
   that point, and is told the line carries no content. It can then see that
   the person answered without inventing what they said.
@@ -652,7 +823,8 @@ the call can therefore come before the agent reply it was answered with, so
 `turns` is not always in `sequence` order. Sort by `sequence` if you need the
 order the turns were stored in.
 
-An integration that reads only `turns` sees no new entries. The `call.completed`,
+An integration that reads only `turns` sees no new entries; it no longer sees
+a turn for a reply that was not played. The `call.completed`,
 `call.transcript.ready` and `call.recording.ready` webhooks carry a pointer to
 the transcript rather than its turns, so they are unchanged. Turn counts, and
 campaign and call-group readiness, count transcript turns only.

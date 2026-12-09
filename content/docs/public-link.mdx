@@ -22,7 +22,8 @@ You need permission to edit AI agents. You can manage the link in the
 workspace, through the REST API, or with MCP.
 
 1. Open **Agents**, select the AI agent, and open **Share**.
-2. The **Address** field starts with an address made from the agent's name.
+2. The field after `skysay.ai/talk/` starts with an address made from the
+   agent's name.
    Keep it or type another: 3 to 40 lowercase letters, digits and hyphens,
    with no hyphen at the start or end and no two hyphens in a row. Capitals
    become lowercase and spaces become hyphens as you type. From the third
@@ -37,6 +38,9 @@ the switch off and on again keeps the saved address.
 and **Telegram** buttons open each network's own share page with the link.
 While the link is off they are disabled. **Preview as visitor** opens the
 public page in a new tab; it appears once the link is saved and on.
+Under **Advanced → Embed on a website**, choose **Copy the line** to place the same voice
+panel directly on your own site — see
+[Embed an AI agent on your website](/docs/embed-an-agent).
 
 Each address belongs to one AI agent across all of Skysay, and an AI agent
 has one address. Turning the link off keeps the address for you: the page
@@ -46,6 +50,37 @@ reserved.
 
 Only an AI agent that Skysay hosts can have a public link. A webhook agent or
 a realtime audio agent cannot.
+
+## Social preview card
+
+When someone shares your public link on X, LinkedIn, Slack, WhatsApp or
+Telegram, Skysay generates a preview card for that AI agent featuring the
+Skysay voice orb. By default it uses the **Light** style, the headline
+`Talk to <AI agent name>`, and a short browser-call prompt.
+
+To customize it in **Share**, open **Advanced** and go to **Social preview card**:
+
+1. Pick a **Card style**: **Light** (default), **Dark**, or **Blue**.
+2. Optionally set a custom **Headline** (up to 60 characters) and **Subtitle**
+   (up to 100 characters). The live preview updates as you type.
+3. Choose **Save card**. Choose **Reset to default** at any time to clear your
+   custom text and return to the Light style.
+
+Each save refreshes the card's image URL version so social platforms fetch your
+updated preview instead of a cached image. Disabling the public link stops the
+preview image from being served as well.
+
+## Offer a phone call
+
+In **Share**, turn on **Show phone number** next to an eligible inbound number.
+If several numbers already route to the AI agent, **Show phone numbers** gives
+each number its own switch. You can share any combination of those numbers.
+
+Visitors can choose **Talk in browser** or pick a number under **Call by phone**.
+Each shared number has its country flag and opens the visitor's dialer.
+A number disappears when it stops routing to the AI agent. Turning off the
+public link or live conversations hides the phone options. Calls use the
+number's existing routing, policies and billing.
 
 ## Shared conversations
 
@@ -96,8 +131,8 @@ on. Existing links have it on.
 
 | Action | REST | MCP | Scope |
 | --- | --- | --- | --- |
-| Read the current link or check a proposed address | `GET /v1/agents/{agent_id}/public-link` | `get_agent_public_link` | `agents:read`, and `recordings:read` to see the shared conversations |
-| Publish, turn off, or rename the link, change its limits, turn live conversations on or off, or replace the shared conversations | `PATCH /v1/agents/{agent_id}/public-link` | `set_agent_public_link` | `agents:write`, and `recordings:read` to send or see `recordings` |
+| Read the current link or check a proposed address | `GET /v1/agents/{agent_id}/public-link` | `get_agent_public_link` | `agents:read`, and `recordings:read` to see the shared conversations or `numbers:read` to see the selected phone number IDs |
+| Publish, turn off, or rename the link, customize its social preview card, change its limits, turn live conversations on or off, select inbound numbers, or replace the shared conversations | `PATCH /v1/agents/{agent_id}/public-link` | `set_agent_public_link` | `agents:write`, and `recordings:read` to send or see `recordings`, or `numbers:read` to select numbers |
 | List this AI agent's calls to choose conversations to share from | `GET /v1/agents/{agent_id}/public-link/recording-candidates` | `list_agent_public_link_recording_candidates` | `agents:read` and `recordings:read` |
 
 Use a credential for the AI agent's workspace. MCP takes `agent_id` in
@@ -108,7 +143,7 @@ Use the same fields in the PATCH body or MCP write arguments:
 
 - To publish for the first time, send `{"slug":"front-desk","enabled":true}`.
 - To make the link private, send `{"enabled":false}`. This keeps the address
-  reserved and affects public browser access only.
+  reserved and hides the public page. The telephone line keeps its existing routing.
 - To rename, send `{"slug":"new-address"}`. The link stays public or private
   as it was, and another workspace can claim the previous address.
 - To publish again at a saved address, send `{"enabled":true}`.
@@ -120,6 +155,17 @@ Use the same fields in the PATCH body or MCP write arguments:
   needs an address before its limits can be set.
 
 - To turn live conversations off and keep the page, send `{"live_enabled":false}`.
+- To customize the [social preview card](#social-preview-card), send any of
+  `social_title` (single-line plain text up to 60 characters, or `null` to
+  reset), `social_subtitle` (single-line plain text up to 100 characters, or
+  `null` to reset), and `social_theme` (`"light"`, `"dark"`, or `"blue"`):
+  `{"social_title":"Talk to our front desk","social_subtitle":"Get answers in your browser.","social_theme":"light"}`.
+  The response includes `link.social_image_version`, which updates whenever the
+  card changes.
+- To show phone numbers, send the whole list in the order to show them:
+  `{"phone_number_ids":["num_…","num_…"]}`, with the IDs of up to 50 eligible
+  lines. Send `{"phone_number_ids":[]}` to hide them all. Omitting the field
+  keeps the existing selection.
 - To set the shared conversations, send the whole list in page order:
   `{"recordings":[{"recording_id":"rec_…","title":"Booking a consultation"}],"consent_confirmed":true,"recordings_etag":"…"}`.
   Take `recording_id` from the candidates list. `consent_confirmed` is required when a
@@ -142,10 +188,17 @@ link lets anonymous visitors start browser conversations billed to your workspac
 
 ## What visitors see
 
-The page shows the AI agent's name, that it is an AI voice agent, the
-languages it speaks, and a notice that the conversation is recorded, shared
-with your business and lasts up to 5 minutes. The visitor presses
-**Start talking** and allows the microphone.
+The page shows the AI agent's name, that it is an AI voice agent and how it
+handles languages, then a **Ready to talk** card with the voice orb and "Your
+browser asks for the microphone — no account needed." The visitor taps the orb
+or presses **Start talking** (**Talk in browser** when the page also shows a
+phone number) and allows the microphone. An
+[embedded AI agent](/docs/embed-an-agent) shows **Start talking** and "No
+account needed. Your browser asks for the microphone." Below **Start talking**
+both show "For the best sound, use headphones." It is hidden during the
+conversation and shows again once it ends. Neither shows a notice
+that the conversation is recorded; only a page with shared conversations has
+the footer line below.
 
 When the page has shared conversations, they follow, under **Recorded
 conversations**. Each shows its title, the date it was recorded and its
@@ -166,9 +219,10 @@ recorded." The page never shows phone numbers or call details.
   time spent connecting does not come out of the 5 minutes. Until then the
   page shows that it is connecting. If nothing is heard within 10 seconds
   of connecting, the countdown starts anyway, so every conversation ends.
-- The languages shown are those of the published AI agent. If it follows
-  the caller's language, the page lists every language it can switch to and
-  it switches here too; otherwise the page lists the one language it talks in.
+- If the published AI agent follows the caller's language, the page shows
+  **Multilingual · Follows the caller**. The AI agent can switch among its
+  supported languages during the conversation. A fixed-language AI agent's
+  page shows its opening language.
 - Tools that need a phone line, such as sending an SMS, transferring to a
   person or saving a callback, do not work in a browser conversation.
   Calendar booking does.

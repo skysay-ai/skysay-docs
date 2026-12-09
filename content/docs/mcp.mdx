@@ -9,6 +9,14 @@ at the hosted endpoint, connects with OAuth or a scoped API key, and the Skysay 
 `tools/list` — ready to call. The [client setup recipes](/docs/install-connector) configure this endpoint;
 the [REST API](/docs/rest-endpoints) exposes the same capabilities.
 
+## Choose a starting path
+
+Start with a read to confirm you are connected to the right workspace.
+
+- **Connect an AI assistant.** [Choose your MCP client](/docs/install-connector) and follow its OAuth or scoped-key setup.
+- **Build with the REST API.** Follow the [curl quickstart](/docs/quickstart-curl) and start by reading your workspace and project.
+- **Use n8n.** Import the [read-only n8n workflow](/docs/n8n) to verify your workspace with an `account:read` key.
+
 <Diagram name="mcp-profiles.svg" alt="Three nested MCP addresses: Full (https://api.skysay.ai/mcp) has every tool, including wallet top-ups with wallet:write; the OpenAI connector (/mcp/openai) has calling and the other tools without wallet top-ups; Read-only (/mcp/read-only) has five workspace reads and no calls, writes or transcripts. Each address is its own OAuth resource, and each tool still needs its own scope." />
 
 ## The endpoint
@@ -147,10 +155,12 @@ On a full connection (`/mcp`) that list is:
 | **Send SMS** | `sms:send` | Send SMS messages from your numbers |
 | **Translate conversations** | `translations:write` | Request paid translation jobs for eligible conversations, charged to your Skysay balance |
 | **Change AI agents** | `agents:write` | Create and change AI agents (`create_agent`, `update_agent`, `delete_agent` and the other AI agent write tools), preview voices, create simulation suites, start and cancel paid simulation runs |
-| **Buy and configure numbers** | `numbers:write` | Request phone numbers, change routing, create and test phone servers |
+| **Buy and configure numbers** | `numbers:write` | Request phone numbers, change routing, add and test phone servers, and enter test call codes |
 | **Request capabilities** | `onboarding:write` | Change voice and SMS capabilities, including which countries you can reach, and accept the outbound policy |
 | **Create trial fixtures** | `trial_calls:write` | Create offline synthetic trial calls without dialing |
 | **Simulation verdicts** | `simulation_suites:read` | Read simulation pass/fail results, without conversation content |
+| **Knowledge base** | `knowledge:read` | See your knowledge bases, the text of their documents, and test answers from them |
+| **Change knowledge bases** | `knowledge:write` | Create and rename knowledge bases, add text documents, and choose which knowledge bases your AI agents search |
 | **Add purchased funds** | `wallet:write` | Request purchased Skysay calling credit with `create_wallet_topup` |
 
 **Add purchased funds** approves no payment. Each purchase still needs separate
@@ -196,6 +206,12 @@ client and resource. A newly authorized connection can use its approved
 scopes; an older, narrower token does not gain permissions merely because
 another connection was authorized.
 
+Connections approved before the knowledge permissions were offered do not
+have them. The first knowledge tool call answers with the `403` challenge
+naming `knowledge:read` or `knowledge:write`. So does `create_agent` with
+`knowledge_base_ids`, and it creates nothing until the permission is approved.
+Reconnect and leave the permission ticked.
+
 The read-only connector below does not offer transcript or recording access.
 
 ## OpenAI connector: calling without wallet top-ups
@@ -223,8 +239,9 @@ existing full connection.
 
 Other integrations using `/mcp`, including Grok, retain their existing payment
 tools and consent rules. This profile does not change Claude's read-only
-directory listing, and its existence is not a claim of OpenAI directory approval
-or native in-chat payment support.
+directory listing, and its existence is not a claim of native in-chat payment
+support. Skysay's plugin in ChatGPT's plugin directory uses this profile; see
+[Connect ChatGPT](/docs/chatgpt).
 
 ## Read-only connector for Claude
 
@@ -262,7 +279,8 @@ will not create sample data or provision numbers to fill them.
 The workspace's **[API keys](https://skysay.ai/api-keys)** page creates scoped
 keys. Its server entry is connection information, not a universal client
 configuration. Use the [Claude Code recipe](/docs/claude-code) or
-[Codex recipe](/docs/codex) for the required transport and credential fields;
+[Codex recipe](/docs/codex) for the required transport and credential fields,
+and [Connect Claude](/docs/connect-claude) for the Claude app;
 other clients have their own setup and OAuth support. Do not paste a key
 value into client configuration; use the recipe's environment-variable
 reference or its OAuth flow.
@@ -456,10 +474,11 @@ the normal customer configuration loop without switching to REST:
    plus conversation engines. It accepts either `agents:read` or
    `coverage:read`; use `metered_only: true` when you need only
    component-metered choices. Pass `voice_frontend: "gpt_live"` on
-   `create_agent` or `set_agent_voice_stack` to select GPT-Live 1; omit it to
+   `create_agent` or `set_agent_voice_stack` to select GPT-Live 1.1; omit it to
    keep Standard.
-2. Call `create_agent`, then use `list_agents` for a bounded newest-first page
-   or `get_agent` for one current safe agent projection.
+2. Call `get_workspace_context` for the workspace's project ids, then
+   `create_agent` in one of them. Use `list_agents` for a bounded newest-first
+   page or `get_agent` for one current safe agent projection.
 3. Use `update_agent` for the ordinary mutable fields and
    `set_agent_voice_stack` to publish a selected stack. Read the published
    configuration back with `get_agent_voice_stack`.
@@ -467,6 +486,11 @@ the normal customer configuration loop without switching to REST:
    provider or validate a BYOK credential, is rate-limited per workspace, and
    may write safe preview-rate or voice-availability state. It is not a
    read-only or free preview.
+
+5. Make a number answer with the agent: call `update_number_rules` with the
+   number's id and `incoming: { when_called: "answer_with_skysay_agent",
+   agent_id: "<the agent's id>" }`. Creating an agent never changes who
+   answers a number. See [Choose who answers a number](#choose-who-answers-a-number).
 
 `list_agents` is deliberately a bounded MCP collection: it returns the same
 safe agent items as REST inside `{ agents, pagination }`, with up to 50 agents
@@ -510,6 +534,82 @@ schema discovery only.
   scoped-key material now lives here and in
   [Authentication & keys](/docs/authentication).
 </Callout>
+
+### Choose who answers a number
+
+`update_number_rules` sets what happens when someone calls one of your
+numbers. It is the same as **Save routing** under "When someone calls this
+number" on the Numbers page. It needs `numbers:write`. `incoming.when_called`
+takes one of four choices:
+
+| `when_called` | What it needs | What a caller gets |
+| --- | --- | --- |
+| `answer_with_skysay_agent` | `agent_id`: an AI agent in the number's project | The agent answers |
+| `send_to_my_phone_server` | `phone_server_id`: one of your phone servers | Refused for now: Skysay does not send a number's calls to a phone server yet, whether or not the server passed its [test call](/docs/phone-servers) |
+| `forward_to_phone_number` | `phone_number` in E.164 | The call is forwarded to that number |
+| `disabled` | nothing | The call is not answered |
+
+Fields you leave out keep their saved values. `get_number_rules` reads one
+number's rules. `list_numbers` shows each number's `when_called`. This is the
+routing you saved, not a check that a call connects.
+
+When `create_agent` makes an agent that can answer calls (hosted or outside
+audio), and the connection may read numbers (`numbers:read`), its result
+carries `numbers_not_answering`:
+
+- `items`: up to five of the project's numbers that answer nobody.
+- `more_not_answering`: there are more such numbers than those five.
+- `checked`: how many numbers were looked at, at most the newest 50.
+- `unchecked_numbers_remain`: older numbers were not looked at.
+
+`list_numbers` shows every number.
+
+What it looks like for a customer:
+
+> Customer: "Set up a receptionist agent and use it on our New York number."
+> Assistant: calls `create_agent`. The result names the New York number under
+> `numbers_not_answering`, so it calls `update_number_rules` with the new
+> agent's id.
+> Assistant: "Done. Calls to your New York number are now answered by the
+> receptionist."
+
+Without that last step, a person returning a call to that number would not
+reach anyone.
+
+### Fill and test a knowledge base
+
+An assistant can manage your [knowledge bases](/docs/knowledge-bases) with the
+same operations as the REST API. The permissions are `knowledge:read`, plus
+`knowledge:write` for changes:
+
+1. `create_knowledge_base` in a project, with a name.
+2. `add_knowledge_document` with `filename` (ending in `.txt`, `.md` or
+   `.markdown`) and up to 80,000 characters of `text`. Longer text goes in as
+   several documents. Upload PDF, DOCX or larger files in the workspace or with
+   `POST /v1/knowledge-bases/{id}/documents`. Skysay processes the document in
+   the background: `list_knowledge_documents` shows it `processing`, then
+   `ready`.
+3. `set_agent_knowledge_bases` with the agent's id and the list of bases it
+   should search. The list replaces the agent's current one; `[]` removes them
+   all. Reading the list takes `get_agent_knowledge_bases`.
+4. `test_knowledge_base` with a question returns the answer an agent would
+   give from that base, with its sources. Nothing is saved.
+
+`list_knowledge_bases`, `get_knowledge_base`, `get_knowledge_document_text`
+and `update_knowledge_base` (rename) complete the set. Every knowledge tool
+takes `project_id`, as the REST routes do. `delete_knowledge_document` and
+`delete_knowledge_base` remove a document or a whole base, and
+`retry_knowledge_document` processes a failed document again. Replacing an
+unreadable file stays in the workspace and the REST API.
+
+What it looks like for a customer:
+
+> Customer: "Add our new opening hours to the knowledge base, so the phone
+> agent knows them."
+> Assistant: calls `add_knowledge_document` with the text, waits until
+> `list_knowledge_documents` shows it ready, then asks `test_knowledge_base`
+> "When are you open on Saturdays?"
+> Assistant: "Done. The agent now answers: 10 to 18 on Saturdays."
 
 ### Content fields
 

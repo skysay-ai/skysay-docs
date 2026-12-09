@@ -1,6 +1,6 @@
 ---
 title: Campaigns
-description: Call a list of your own customers with a hosted agent inside the hours you choose, with per-outcome retries and a do-not-call register.
+description: Call a list of your own customers with a hosted agent inside the hours you choose. Queue the whole list or approve a series of smaller waves.
 icon: Megaphone
 ---
 
@@ -40,6 +40,62 @@ how many days the list takes under the tighter of your daily call cap and
 your unique-destinations cap -- a 5,000-contact list runs for 25 days under a
 200-per-day cap, 34 under the default profile's 150 unique destinations per
 day.
+
+## Queue contacts in waves
+
+Choose **Manual waves** in the Contacts step, then select **Prepare campaign**.
+The campaign starts in **Waiting for next wave** with zero contacts queued.
+
+With a list of 5,000, enter 100 and select **Preview next wave**. Check the
+eligible count and AI settings, then select **Queue wave**. Skysay calls those
+contacts within the campaign's calling hours and limits. Once their attempts,
+retries and callbacks finish, the campaign waits. Queue another 100 from the
+same list when you're ready. The campaign keeps one run and a history of
+each wave.
+
+- **In waves** counts contacts currently assigned to a wave or already
+  attempted. **Not yet queued** shows the remainder of the source list,
+  which can include people on the do-not-call register.
+- The preview skips opted-out contacts and people already in a wave, using
+  import order for new contacts. A contact added to the do-not-call register
+  after confirmation is skipped without increasing the wave's size.
+- Edit dialing settings between waves. Changes to the effective AI agent
+  setup pause unstarted attempts until you approve the current settings.
+  Previous calls keep their original settings.
+- Pause an active wave to close its remaining attempts and callbacks. Only contacts
+  with no admitted attempt, or whose queued attempts the wave close canceled
+  before origination, can appear in a later preview.
+  **Finish campaign** ends a waiting campaign and preserves its results.
+- Select a wave in the campaign to filter the contact table and its CSV export.
+
+<Diagram name="campaign-manual-waves.svg" alt="Prepare one empty campaign run. Confirm Wave 1 and call up to 100 contacts. Wait, then confirm Wave 2 and call the next 100 from the same list. Each wave waits for an operator to confirm." />
+
+### Queue a wave with the API
+
+Create a campaign with `audience_mode: "manual_waves"`, then send
+`POST /v1/campaigns/{campaign_id}/launch` to prepare it. A manual-wave run
+has no scheduled start. Its optional end date still applies.
+
+1. Send `GET /v1/campaigns/{campaign_id}/waves/preview?size=100` with
+   `calls:read` to preview up to 100 eligible contacts. The maximum is 1,000.
+2. Send `POST /v1/campaigns/{campaign_id}/waves` with `calls:write` and
+   the preview's `action`, `size` and `preview_token`, plus a unique
+   `request_id`. A successful response includes the original `run_id`, the
+   new `wave_id`, its ordinal and the queued count.
+3. Use `GET /v1/campaigns/{campaign_id}/waves` to read progress. Pass
+   `wave_id` to the campaign contacts, results or export route to see
+   that wave's rows. When `run.wave_state` returns to `awaiting_wave`,
+   repeat from the preview for the next wave.
+
+After a network error, retry the identical confirmation and request ID.
+It returns the same receipt even if the preview expired. If changes or
+expiry invalidate an unconfirmed preview, fetch a fresh preview. Use
+`action=reapprove`, `action=close` or `action=finish` to preview and
+confirm those actions through the same endpoints.
+
+The same operations are available through MCP as `preview_campaign_wave`,
+`apply_campaign_wave` and `list_campaign_waves`. Confirm the preview with the
+operator before applying it, since a queued wave schedules billable calls.
 
 ## Contact lists
 
@@ -635,7 +691,7 @@ sharing the link shows it again.
 The API and MCP return the same history:
 `GET /v1/campaigns/{campaign_id}/contacts/{contact_id}/attempts` and the MCP
 tool `list_campaign_contact_attempts`. `contact_id` is the `id` of a row of
-`GET /v1/campaigns/{campaign_id}/contacts`.
+`GET /v1/campaigns/{campaign_id}/contacts` (MCP: `list_campaign_contacts`).
 
 | Field | Value |
 | --- | --- |
@@ -890,5 +946,7 @@ The same operations are available over MCP as `create_contact_list`,
 `add_contacts`, `add_do_not_call`, `create_campaign`, `update_campaign`,
 `launch_campaign`, `pause_campaign`, `resume_campaign`, `cancel_campaign`, `delete_campaign`,
 `list_campaigns` and `get_campaign`, and contact lists are readable with
-`list_contact_lists`, `get_contact_list` and `list_contacts` (`calls:read`). The CSV exports, the results page and
-the review inbox are REST-only.
+`list_contact_lists`, `get_contact_list` and `list_contacts` (`calls:read`). A campaign's contacts, its results
+and its review inbox are `list_campaign_contacts`, `get_campaign_results` and `list_campaign_reviews`
+(`calls:read`); `resolve_campaign_review`, `start_campaign_test_call` (one real, billed call) and
+`duplicate_campaign` take `calls:write`. The CSV exports are REST-only.
