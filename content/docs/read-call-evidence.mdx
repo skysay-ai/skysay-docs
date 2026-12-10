@@ -614,6 +614,8 @@ only:
 - its **duration**, which is empty when nothing measured it,
 - its **offset** into the call.
 
+A phone-menu action (`press_digits`, `wait_on_hold` or `abandon_navigation`) can also carry how it ended: a closed **result state** and, when there is one, a closed **reason code**. Both are fixed words from the list in [How a phone-menu action ended](#how-a-phone-menu-action-ended), never text from the line or the model.
+
 A language switch holds only the language moved from and to — checked against
 the languages frozen with the call, not against the agent's current settings —
 the reason (the agent followed the caller, or the switch was requested), and the
@@ -828,6 +830,63 @@ a turn for a reply that was not played. The `call.completed`,
 `call.transcript.ready` and `call.recording.ready` webhooks carry a pointer to
 the transcript rather than its turns, so they are unchanged. Turn counts, and
 campaign and call-group readiness, count transcript turns only.
+
+### How a phone-menu action ended
+
+In the call's transcript file, a phone-menu action's row carries two extra fields, `result_state` and `result_code`. List the file with `GET /v1/calls/{call_id}/artifacts`, using a key with `recordings:read`; it is the artifact of kind `transcript_json`, and its `transcript_events` section holds the rows. The Calls workspace, `GET /v1/calls/{call_id}/transcript` and the MCP `get_call_transcript` tool do not return these two fields.
+
+The two fields always come together. A row without them was written before this was recorded, and its reason is unavailable. `ok` and `error_class` mean what they did before: `ok` is true for `submitted`, `observed` and `unknown`.
+
+**`result_state`**
+
+| State | Meaning |
+| --- | --- |
+| `submitted` | The action was carried out, for example the agent gave up on a menu that had no path to the task. |
+| `observed` | The keys were sent and the line moved on, or the call was confirmed to be on hold. |
+| `unknown` | The keys or the spoken answer were sent, but the line gave no sign within about two seconds that it took them; or it is not certain the keys left the call. |
+| `partial` | Only some of the keys were sent before the press was cut off. |
+| `refused` | Nothing was sent. `result_code` says why. |
+
+**`result_code`** is empty when there is nothing to add, and otherwise one of these:
+
+| Code | Meaning |
+| --- | --- |
+| `key_not_offered` | The menu had not offered that key. |
+| `menu_not_finished` | More of the menu could still follow, so no key was pressed yet. |
+| `menu_options_unknown` | The line had not named any key of this menu yet. |
+| `menu_open` | A menu was waiting for a choice; `wait_on_hold` is only for a queue or hold music. |
+| `menu_pending` | A menu was waiting for an answer, so the call could not be given up. |
+| `line_not_done` | The line had not responded to the last answer yet. |
+| `already_answered` | This menu prompt already had an answer. |
+| `stale_interaction`, `stale` | The prompt had already moved on. |
+| `label_pending` | The line was still being worked out. |
+| `no_menu` | No menu was waiting for an answer. |
+| `not_navigating` | The call was not recognised as being at a phone menu or on hold. |
+| `on_hold` | The call was on hold. |
+| `call_ended` | The call had already ended. |
+| `key_limit` | The call had reached its limit of menu keys (40). |
+| `bad_keys`, `no_keys` | The keys asked for were not one or two of 0-9, `*` or `#`, or there were none. |
+| `bad_arguments` | The request to the action was malformed. |
+| `wrong_modality` | The prompt does not take that kind of answer (keys versus speech). |
+| `unknown_field`, `wrong_field`, `field_already_entered` | A keypad value from the call's variables was not a field of this call, was not what the prompt asked for, or had already been entered. |
+| `value_language_unsupported` | A keypad value was not given on this call because of its language. |
+| `no_speaker`, `speech_unavailable`, `speech_language_unsupported`, `not_speakable`, `words_withheld` | A spoken answer could not be given: the call had no voice for it, speaking failed, the menu's language is not one the call can speak, the value has no spoken form, or the words were held back because the line's own prompt carries a keypad value. |
+| `delivery_uncertain` | A spoken answer failed part-way; some of it may have been heard. |
+| `callback_declined` | The line offered a callback; a callback is never accepted. |
+| `cut_before_sent` | The press was cut before any key was sent. |
+| `dtmf_unsupported` | The line cannot carry keys. |
+| `transfer_started` | A transfer had started. |
+| `not_sole_sip` | Another party was on the line. |
+| `publish_failed`, `publish_uncertain`, `cancelled` | Sending the keys failed, may not have completed, or was cancelled. |
+
+For example, a refused key press and the retry that worked:
+
+- Menu: "For billing, press 1. For appointments, press 2."
+- AI agent presses 5. Row: `press_digits`, `ok: false`, `result_state: "refused"`, `result_code: "key_not_offered"`. Nothing is sent to the line.
+- AI agent presses 2. Row: `press_digits`, `ok: true`, `result_state: "observed"`, `result_code: ""`.
+- Menu: "Appointments. Please hold."
+
+The Calls workspace shows both presses as tool rows, the first one failed. The transcript file says why the first one failed.
 
 ## Call variables on a call
 
