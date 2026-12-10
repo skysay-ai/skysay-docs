@@ -5344,6 +5344,11 @@
             "format": "date-time",
             "type": "string"
           },
+          "stays_open": {
+            "default": false,
+            "description": "An open campaign launches on an empty list, is not completed when its queue is empty, and is fed one event at a time through POST /v1/campaigns/{campaign_id}/events. Not with manual_waves; a draft setting.",
+            "type": "boolean"
+          },
           "time_zone": {
             "default": "UTC",
             "description": "IANA time zone (default UTC), matched and stored like a contact's time_zone",
@@ -5491,6 +5496,11 @@
           "scheduled_start_at": {
             "format": "date-time",
             "type": "string"
+          },
+          "stays_open": {
+            "default": false,
+            "description": "An open campaign launches on an empty list, is not completed when its queue is empty, and is fed one event at a time through POST /v1/campaigns/{campaign_id}/events. Not with manual_waves; a draft setting.",
+            "type": "boolean"
           },
           "time_zone": {
             "description": "IANA time zone (default UTC), matched and stored like a contact's time_zone",
@@ -18372,6 +18382,131 @@
           }
         },
         "summary": "Copy a campaign's configuration into a new draft",
+        "tags": [
+          "Campaigns"
+        ],
+        "x-required-scopes": [
+          "calls:write"
+        ]
+      }
+    },
+    "/v1/campaigns/{campaign_id}/events": {
+      "post": {
+        "description": "An open campaign (created with `stays_open: true`) launches on an empty list, is not completed when its queue is empty, and is fed one event at a time. `event_key` identifies the event within the campaign (an order or booking number); the event becomes its own queue row, called inside the campaign's calling hours with the event's own name, language, time zone and variables, and not before `not_before` when given. The call's `external_reference` is the event key. The same phone number is called again for a later event, one call at a time per number. Idempotent: an event key already enrolled answers 200 with the stored enrolment and `created: false`, and nothing changes, even if the body differs. The number joins the campaign's contact list (at most 50,000 contacts; a new number beyond that is refused with 400). A campaign that is not open, or not scheduled, running or paused, answers 409.",
+        "operationId": "enrollCampaignEvent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "campaign_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "event_key": {
+                    "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+                    "type": "string"
+                  },
+                  "first_name": {
+                    "type": "string"
+                  },
+                  "language": {
+                    "maxLength": 12,
+                    "type": "string"
+                  },
+                  "name": {
+                    "maxLength": 160,
+                    "type": "string"
+                  },
+                  "not_before": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "phone_e164": {
+                    "type": "string"
+                  },
+                  "time_zone": {
+                    "maxLength": 80,
+                    "type": "string"
+                  },
+                  "variables": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "event_key",
+                  "phone_e164"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The event key was already enrolled: the stored enrolment, and created: false"
+          },
+          "201": {
+            "description": "The enrolment: id, campaign_id, run_id, event_key, phone_e164, status (pending, scheduled, dispatched, completed, failed, skipped, do_not_call), skip_reason (event_cancelled, no_longer_due, campaign_cancelled, ...), next_attempt_at, attempt_count, last_call_id, disposition, cancelled, created_at, updated_at, and created: true"
+          },
+          "400": {
+            "description": "An invalid event key, number, time or variable, an unknown field, or the contact list is full"
+          },
+          "404": {
+            "description": "The campaign is not in the authenticated workspace"
+          },
+          "409": {
+            "description": "The campaign is not open, or not scheduled, running or paused, or its audience with this number would need review"
+          }
+        },
+        "summary": "Enrol one event into an open campaign",
+        "tags": [
+          "Campaigns"
+        ],
+        "x-required-scopes": [
+          "calls:write"
+        ]
+      }
+    },
+    "/v1/campaigns/{campaign_id}/events/{event_key}": {
+      "delete": {
+        "description": "The event is not called: pending work is closed with skip_reason `event_cancelled` and a call still queued for it is cancelled. A call already ringing or in progress continues, and the event is never retried (`cancelled: true`, status `dispatched` until that call ends). Repeating the cancel answers the same.",
+        "operationId": "cancelCampaignEvent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "campaign_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "event_key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The enrolment: id, campaign_id, run_id, event_key, phone_e164, status (pending, scheduled, dispatched, completed, failed, skipped, do_not_call), skip_reason (event_cancelled, no_longer_due, campaign_cancelled, ...), next_attempt_at, attempt_count, last_call_id, disposition, cancelled, created_at, updated_at"
+          },
+          "404": {
+            "description": "The campaign is not in the authenticated workspace, or it has no event with this key"
+          }
+        },
+        "summary": "Cancel one event of an open campaign",
         "tags": [
           "Campaigns"
         ],
