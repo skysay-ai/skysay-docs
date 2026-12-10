@@ -8,18 +8,72 @@ Open **Workspace -> Messages** to manage every customer text workflow in one pla
 
 ## Human takeover and handback
 
-By default, inbound conversations start in `ai` mode. On website chat and Telegram the assigned AI agent replies using your agent prompt, language directive, and attached knowledge bases; an SMS thread gets an AI reply only when you run a turn with `POST /v1/messaging/conversations/{conversation_id}/turns`.
+By default, inbound conversations start in `ai` mode. On website chat, Telegram and SMS the AI agent replies using your agent prompt, language directive, and attached knowledge bases. On SMS, the agent that replies is the one that answers the number's calls; see [Automatic replies to texts](#automatic-replies-to-texts).
 
 - Choose **Take over** (or send a staff reply in the composer) to switch a conversation to `human` mode. AI replies pause immediately, even if an AI reply was already in flight.
 - Choose **Hand back to AI** when your team is done so the AI agent resumes answering new messages.
 - Live updates stream over Server-Sent Events (SSE) in the inbox as new customer, AI, or staff messages arrive.
+
+## Automatic replies to texts
+
+When someone texts one of your numbers, the AI agent that answers that number's calls replies to them, at any hour. There is nothing to set up.
+
+> **Anna** texts the clinic's number at 22:00: "What are your opening hours on Saturday?"
+> The clinic's AI agent replies: "We're open on Saturday from 9:00 to 13:00."
+> Anna texts the clinic's number again to say more, and her text lands in the same thread.
+
+**When the agent replies.** All of these must hold:
+
+- The text is new. It is less than 15 minutes old by the network's timestamp. When the network gives no timestamp, the 15 minutes count from when Skysay received the text.
+- The number's incoming rule is **Answer with a Skysay AI agent**, and that agent is active, published and not suspended.
+- **Reply to texts** is on for that agent.
+- The thread is open and not taken over by your team.
+- The person is not marked do not contact. A person who opted out with `STOP` and then texts you again does get a reply, because a reply to their own text is allowed for 24 hours.
+
+**When the agent does not reply.** The text still appears in the Inbox and is still sent to your `sms.received` webhook in each of these cases:
+
+- The text is older than 15 minutes when it reaches Skysay.
+- The network delivers the same text twice. The second delivery gets no reply.
+- The number forwards calls, sends them to your phone server, or has no Skysay AI agent.
+- Your team has replied in the thread or taken it over.
+- The text is `STOP`, `START` or another opt-out or opt-in keyword, including a bare `YES`.
+- The text answers a pending confirmation from the agent, such as `YES 4821`, a bare yes or no, or a clarification.
+- Your pre-send webhook refuses the reply.
+
+`HELP` is answered like any other text.
+
+**What the agent uses.** The agent replies from its prompt, its language, the thread's recent messages, your business hours and its knowledge bases. It does not run the agent's call workflow, call variables, calendar booking or other call tools. An agent that follows a workflow on calls answers texts from its prompt and knowledge only.
+
+**Which version of the agent replies.** A text is answered with the agent's current saved prompt, including changes you have not published yet. A call uses the published version.
+
+> You change the prompt to "We are closed all December" and save it without publishing.
+> A caller asks, "Are you open tomorrow?" On the phone the agent says, "Yes, 9 to 5." (published prompt)
+> A texter asks, "Are you open tomorrow?" By text the agent replies, "We are closed all December." (saved prompt)
+
+**Length.** A reply is at most three SMS parts. A longer answer is cut at the last whole sentence that fits.
+
+**Loop protection.** The agent sends at most 6 automatic replies per thread in any hour. On the seventh text within the hour, the thread is handed to your team and a note in the thread says why. Choose **Hand back to AI** to let the agent answer again. Replies your team sends, and turns you run with the `turns` request, do not count.
+
+**When a reply is cancelled.** If a newer text arrives, or your team replies or takes over while the agent is writing, the agent's reply is not sent. A reply that was already written when this happened shows in the thread as **Failed** with the reason.
+
+**Cost.** Each reply is charged to your workspace like a reply you send yourself: per SMS part, at the price for the recipient's country, up to three parts. The amount is held when the reply is sent, captured when the network reports delivery, and released when the network reports a failure it does not bill. If the outcome is not known, the amount can stay held. If the agent has [translation](/docs/send-sms#read-a-message-in-another-language) on, translating its reply is billed separately.
+
+**Sender.** The reply comes from your project's sender for the recipient's country, as described in [Reply to a text](#reply-to-a-text). The phone may show your sender name, a number or a short code, and the network can replace it. Recipients cannot reply to a sender name: to continue, they text your number again.
+
+**Turn it off.** Open the AI agent, go to **Phone numbers**, and switch off **Reply to texts**. Over REST send `PATCH /v1/agents/{agent_id}` with `{"reply_to_texts": false}`; over MCP use `update_agent` with `reply_to_texts: false`. Texts then wait in the Inbox for your team. Turns you run with the `turns` request still work.
+
+**Things to check before you rely on it:**
+
+- Any ordinary text can now start a paid reply without a click from your team, including a wrong-number text or another system's automated message.
+- If your own system already answers texts from the `sms.received` webhook, the person can now get two answers, yours and the agent's. Switch off **Reply to texts** on that number's agent if you answer texts yourself.
+- The agent's **Templates only** setting controls the texts it sends during calls. It does not limit these replies.
 
 ## Reply to a text
 
 A reply on an SMS thread, from the composer or from a `turns` request, is sent the same way as an AI agent's text:
 
 - **Sender.** It comes from your workspace's sender for the recipient's country, usually your [sender name](/docs/send-sms#set-your-sender-name), not from the number the customer texted. Recipients cannot reply to a sender name; when they text your number again, the message lands in the same thread.
-- **Price.** It costs the same as an AI agent's text to that country, per SMS part. The amount is held when you send and settled when the network reports the outcome.
+- **Price.** It costs the same as an AI agent's text to that country, per SMS part. The amount is held when you send and settled when the network reports the outcome. An AI agent's automatic reply is limited to three SMS parts.
 - **Status.** The thread shows the reply's delivery status: **Queued**, then **Delivered**, or a failure reported by the network.
 
 If Skysay cannot send the reply, the thread shows it as **Failed** with the reason, and your draft stays in the composer. Nothing is charged. For example:
