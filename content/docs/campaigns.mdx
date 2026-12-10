@@ -281,7 +281,8 @@ would say.
   `next_window_at`.
 - The campaign stays a draft. There is no run and nothing is counted, and the
   contact is not marked done, so launching calls them again unless you remove
-  them from the list.
+  them from the list. An open campaign's launch calls nobody: it calls only the
+  events it receives.
 - Only a draft can do this (409 `campaign_not_draft`). A draft has one test
   call at a time: while one is unfinished, another, to any contact, is refused
   (409 `test_call_in_progress`).
@@ -586,9 +587,10 @@ The response is the list import's report (`accepted`, `rejected`,
 ### Open campaigns: one call per event
 
 Some calls follow something that happens: an order is placed, a booking is
-made, an appointment is due. An open campaign is made for that. It launches
-with an empty contact list, stays running when it has nobody left to call, and
-takes one event at a time from your system.
+made, an appointment is due. An open campaign is made for that. Its launch
+calls nobody: the run starts with an empty queue, even when the contact list
+holds contacts. It stays running when it has nobody left to call, and takes
+one event at a time from your system.
 
 Create the campaign with `"stays_open": true` and launch it as usual. Open is a
 draft setting, and it can't be combined with `manual_waves` or a
@@ -621,8 +623,8 @@ Send each event with `POST /v1/campaigns/{campaign_id}/events`
 - One number gets one call at a time. Two orders a shopper placed overnight
   both fall due when calling hours open: the first is called, and the second
   waits until that call has ended.
-- `not_before` holds the first call until that time (a fraction of a second
-  rounds up to the next second). Calls are always placed inside the
+- `not_before` holds the first call until that time (a fraction of a second,
+  up to six fractional digits, rounds up to the next second). Calls are always placed inside the
   campaign's calling hours.
 - Each event key is one entry in the campaign's queue. If its first call is
   not answered, the campaign's retry and call-back settings decide whether and
