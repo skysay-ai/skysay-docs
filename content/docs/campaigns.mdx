@@ -564,7 +564,9 @@ with the same rows as a contact-list import, at most 10,000 a request.
   launched with.
 - The campaign must be scheduled, running or paused. A draft takes its
   contacts from its list at launch; a completed or cancelled campaign answers
-  `409`, so duplicate it to call more people.
+  `409`, so duplicate it to call more people. An
+  [open campaign](#open-campaigns-one-call-per-event) answers `409` too: send
+  each event to its events route instead.
 - Enrolling is safe to repeat. A contact already in the campaign is not added
   twice, and the response says so in `already_enrolled`. A number already in
   the list but not yet in the campaign is enrolled.
@@ -625,8 +627,10 @@ Send each event with `POST /v1/campaigns/{campaign_id}/events`
 - Each event key is one entry in the campaign's queue. If its first call is
   not answered, the campaign's retry and call-back settings decide whether and
   when it is called again, as for any contact.
-- Sending the same event key again is safe. It answers `200` with the stored
-  event and `"created": false`, and nothing changes, even if the body differs.
+- Sending the same event key again is safe. The request is checked like any
+  other, and during a maintenance window it is refused like every change. A
+  valid request for an event key already sent answers `200` with the stored
+  event and `"created": false`, and nothing changes.
   A new event answers `201` with `"created": true`.
 - The number joins the campaign's contact list, which holds at most 50,000
   contacts. A new number beyond that is refused with `400`; numbers already in
