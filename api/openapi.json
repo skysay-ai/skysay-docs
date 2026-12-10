@@ -5344,6 +5344,11 @@
             "format": "date-time",
             "type": "string"
           },
+          "stays_open": {
+            "default": false,
+            "description": "An open campaign's launch calls nobody: its run starts with an empty queue (its contact list may hold contacts; launch queues none of them). It is not completed when its queue is empty, and is fed one event at a time through POST /v1/campaigns/{campaign_id}/events. It starts when it is launched: not with manual_waves or scheduled_start_at (each event has its own not_before); a draft setting.",
+            "type": "boolean"
+          },
           "time_zone": {
             "default": "UTC",
             "description": "IANA time zone (default UTC), matched and stored like a contact's time_zone",
@@ -5491,6 +5496,11 @@
           "scheduled_start_at": {
             "format": "date-time",
             "type": "string"
+          },
+          "stays_open": {
+            "default": false,
+            "description": "An open campaign's launch calls nobody: its run starts with an empty queue (its contact list may hold contacts; launch queues none of them). It is not completed when its queue is empty, and is fed one event at a time through POST /v1/campaigns/{campaign_id}/events. It starts when it is launched: not with manual_waves or scheduled_start_at (each event has its own not_before); a draft setting.",
+            "type": "boolean"
           },
           "time_zone": {
             "description": "IANA time zone (default UTC), matched and stored like a contact's time_zone",
@@ -10600,6 +10610,29 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Case-insensitive substring filter on the AI agent name. Applies on every page of a walk.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only AI agents in this status (`active` or `inactive`). Deleted agents are never returned.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "active",
+                "inactive"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -15331,7 +15364,7 @@
         "operationId": "getBillingSettings",
         "responses": {
           "200": {
-            "description": "Billing settings"
+            "description": "Billing settings. `payment_provider` is `stripe`, or `shopify` for a workspace a store installation created."
           }
         },
         "summary": "Read wallet billing settings and auto-recharge readiness",
@@ -18211,7 +18244,7 @@
         ]
       },
       "post": {
-        "description": "Adds contacts to a scheduled, running or paused campaign: the rows join the campaign's own contact list (the same validation and per-row report as POST /v1/contact-lists/{contact_list_id}/contacts, at most 10,000 rows per request and 50,000 contacts per list) and its run's queue in one transaction, so they are called inside their calling hours like the contacts the campaign launched with. A number on the do-not-call register is enrolled marked `do_not_call` and never dialed. Idempotent: a contact already in the queue is not added again (`already_enrolled`); a number already in the list but not in the queue is enrolled. The audience with the new contacts is authorized as at launch; if it would need review (for example a new destination country) the request is refused with 409 and nothing is added. A campaign that is a draft, completed or cancelled answers 409.",
+        "description": "Adds contacts to a scheduled, running or paused campaign that is not an open campaign (an open campaign answers 409 and takes each event through POST /v1/campaigns/{campaign_id}/events): the rows join the campaign's own contact list (the same validation and per-row report as POST /v1/contact-lists/{contact_list_id}/contacts, at most 10,000 rows per request and 50,000 contacts per list) and its run's queue in one transaction, so they are called inside their calling hours like the contacts the campaign launched with. A number on the do-not-call register is enrolled marked `do_not_call` and never dialed. Idempotent: a contact already in the queue is not added again (`already_enrolled`); a number already in the list but not in the queue is enrolled. The audience with the new contacts is authorized as at launch; if it would need review (for example a new destination country) the request is refused with 409 and nothing is added. A campaign that is a draft, completed or cancelled answers 409.",
         "operationId": "enrollCampaignContacts",
         "parameters": [
           {
@@ -18258,7 +18291,7 @@
             "description": "The campaign is not in the authenticated workspace"
           },
           "409": {
-            "description": "The campaign is not scheduled, running or paused, or the audience with these contacts would need review"
+            "description": "The campaign is not scheduled, running or paused, or is an open campaign (send its events to POST /v1/campaigns/{campaign_id}/events), or the audience with these contacts would need review"
           }
         },
         "summary": "Enroll contacts into a launched campaign",
@@ -18372,6 +18405,132 @@
           }
         },
         "summary": "Copy a campaign's configuration into a new draft",
+        "tags": [
+          "Campaigns"
+        ],
+        "x-required-scopes": [
+          "calls:write"
+        ]
+      }
+    },
+    "/v1/campaigns/{campaign_id}/events": {
+      "post": {
+        "description": "An open campaign (created with `stays_open: true`) calls nobody at launch: its run starts with an empty queue (its contact list may hold contacts; launch queues none of them). It is not completed when its queue is empty, and is fed one event at a time. `event_key` identifies the event within the campaign (an order or booking number); the event becomes its own queue row, called inside the campaign's calling hours with the event's own name, language, time zone and variables, and not before `not_before` when given. The call's `external_reference` is the event key. The same phone number is called again for a later event, one call at a time per number. The request is validated like any other, and the route is closed during a maintenance window like every write; a valid request for an event key already enrolled answers 200 with the stored enrolment and `created: false`, and nothing changes. The number joins the campaign's contact list (at most 50,000 contacts; a new number beyond that is refused with 400). A campaign that is not open, or not running or paused, answers 409. An open campaign starts when it is launched and has no scheduled_start_at.",
+        "operationId": "enrollCampaignEvent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "campaign_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "event_key": {
+                    "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+                    "type": "string"
+                  },
+                  "first_name": {
+                    "type": "string"
+                  },
+                  "language": {
+                    "maxLength": 12,
+                    "type": "string"
+                  },
+                  "name": {
+                    "maxLength": 160,
+                    "type": "string"
+                  },
+                  "not_before": {
+                    "description": "The first call is placed no earlier than this. Up to six fractional digits (more is a 400); a fraction of a second rounds up to the next second.",
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "phone_e164": {
+                    "type": "string"
+                  },
+                  "time_zone": {
+                    "maxLength": 80,
+                    "type": "string"
+                  },
+                  "variables": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "event_key",
+                  "phone_e164"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The event key was already enrolled: the stored enrolment, and created: false"
+          },
+          "201": {
+            "description": "The enrolment: id, campaign_id, run_id, event_key, phone_e164, status (pending, scheduled, dispatched, completed, failed, skipped, do_not_call), skip_reason (event_cancelled, no_longer_due, campaign_cancelled, ...), next_attempt_at, attempt_count, last_call_id, disposition, cancelled, created_at, updated_at, and created: true"
+          },
+          "400": {
+            "description": "An invalid event key, number, time or variable, an unknown field, or the contact list is full"
+          },
+          "404": {
+            "description": "The campaign is not in the authenticated workspace"
+          },
+          "409": {
+            "description": "The campaign is not open, or not running or paused, or its audience with this number would need review"
+          }
+        },
+        "summary": "Enrol one event into an open campaign",
+        "tags": [
+          "Campaigns"
+        ],
+        "x-required-scopes": [
+          "calls:write"
+        ]
+      }
+    },
+    "/v1/campaigns/{campaign_id}/events/{event_key}": {
+      "delete": {
+        "description": "The event is not called: pending work is closed with skip_reason `event_cancelled` and a call still queued for it is cancelled. A call already ringing or in progress continues, and the event is never retried (`cancelled: true`, status `dispatched` until that call ends). Repeating the cancel answers the same.",
+        "operationId": "cancelCampaignEvent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "campaign_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "event_key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The enrolment: id, campaign_id, run_id, event_key, phone_e164, status (pending, scheduled, dispatched, completed, failed, skipped, do_not_call), skip_reason (event_cancelled, no_longer_due, campaign_cancelled, ...), next_attempt_at, attempt_count, last_call_id, disposition, cancelled, created_at, updated_at"
+          },
+          "404": {
+            "description": "The campaign is not in the authenticated workspace, or it has no event with this key"
+          }
+        },
+        "summary": "Cancel one event of an open campaign",
         "tags": [
           "Campaigns"
         ],
@@ -18862,7 +19021,7 @@
     },
     "/v1/campaigns/{campaign_id}/test-call": {
       "post": {
-        "description": "One real, billed outbound call to one contact of the draft's own list, with the campaign's AI agent, the caller ID its first attempt would use, and that contact's own values and built-ins, placed through the same admission as POST /v1/calls: the do-not-call register, the workspace's policy and caps, and the balance. The campaign's calling hours are checked first, in the zone the run would give the contact. The campaign stays a draft: no run, no attempt, and the contact is not marked done, so a launch calls it again. The call carries the campaign id as its external_group_reference. 409 with reason campaign_not_draft for a launched campaign, outside_calling_window (with next_window_at) outside its hours, or test_call_in_progress while a test call for this campaign is not finished; 400 for a contact outside the draft's list; 403 for a number on the do-not-call register.",
+        "description": "One real, billed outbound call to one contact of the draft's own list, with the campaign's AI agent, the caller ID its first attempt would use, and that contact's own values and built-ins, placed through the same admission as POST /v1/calls: the do-not-call register, the workspace's policy and caps, and the balance. The campaign's calling hours are checked first, in the zone the run would give the contact. The campaign stays a draft: no run, no attempt, and the contact is not marked done, so a launch calls it again (an open campaign's launch calls nobody: it calls the events it receives). The call carries the campaign id as its external_group_reference. 409 with reason campaign_not_draft for a launched campaign, outside_calling_window (with next_window_at) outside its hours, or test_call_in_progress while a test call for this campaign is not finished; 400 for a contact outside the draft's list; 403 for a number on the do-not-call register.",
         "operationId": "createCampaignTestCall",
         "parameters": [
           {
@@ -21826,6 +21985,7 @@
     },
     "/v1/messaging/channel-accounts/{channel_account_id}": {
       "patch": {
+        "description": "Updates the fields sent. `config` replaces the channel's editable settings, so a save sends all of them; a setting left out is removed, and `config: {}` removes them all. An SMS channel's number (`phone_number_id`) is kept whether or not it is sent; a different or null value, or a value for a channel without a number, is refused with 400.",
         "operationId": "updateChannelAccount",
         "parameters": [
           {
@@ -21850,6 +22010,7 @@
                     ]
                   },
                   "config": {
+                    "description": "The channel's complete editable settings, replacing the saved ones. An SMS channel's phone_number_id is kept and cannot be changed.",
                     "type": "object"
                   },
                   "display_name": {
@@ -21882,7 +22043,7 @@
             "description": "Updated channel account."
           },
           "400": {
-            "description": "Invalid status or configuration."
+            "description": "Invalid status or configuration, or a phone_number_id that changes or removes an SMS channel's number."
           },
           "404": {
             "description": "Channel account, agent, or pre-send webhook endpoint not found."
