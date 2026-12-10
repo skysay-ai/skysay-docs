@@ -589,7 +589,9 @@ with an empty contact list, stays running when it has nobody left to call, and
 takes one event at a time from your system.
 
 Create the campaign with `"stays_open": true` and launch it as usual. Open is a
-draft setting, and it can't be combined with `manual_waves`. Pause, resume,
+draft setting, and it can't be combined with `manual_waves` or a
+`scheduled_start_at`: an open campaign starts when it is launched, and each
+event carries its own `not_before`. Pause, resume,
 cancel and the end date work as for any campaign. Launching seeds nothing from
 the list, so a duplicate of an open campaign never calls earlier events'
 people again.
@@ -617,16 +619,19 @@ Send each event with `POST /v1/campaigns/{campaign_id}/events`
 - One number gets one call at a time. Two orders a shopper placed overnight
   both fall due when calling hours open: the first is called, and the second
   waits until that call has ended.
-- `not_before` holds the first call until that time. Calls are always placed
-  inside the campaign's calling hours.
+- `not_before` holds the first call until that time (a fraction of a second
+  rounds up to the next second). Calls are always placed inside the
+  campaign's calling hours.
+- Each event key is one entry in the campaign's queue. If its first call is
+  not answered, the campaign's retry and call-back settings decide whether and
+  when it is called again, as for any contact.
 - Sending the same event key again is safe. It answers `200` with the stored
   event and `"created": false`, and nothing changes, even if the body differs.
   A new event answers `201` with `"created": true`.
 - The number joins the campaign's contact list, which holds at most 50,000
   contacts. A new number beyond that is refused with `400`; numbers already in
   the list are still taken.
-- A campaign that isn't open, or isn't scheduled, running or paused, answers
-  `409`.
+- A campaign that isn't open, or isn't running or paused, answers `409`.
 
 To stop one event, send
 `DELETE /v1/campaigns/{campaign_id}/events/{event_key}`
