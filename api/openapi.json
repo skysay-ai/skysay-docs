@@ -9948,7 +9948,7 @@
     },
     "/mcp/openai": {
       "post": {
-        "description": "Streamable HTTP profile with the same protocols and calling tools as /mcp, but without create_wallet_topup and create_topup_checkout. Both payment tools are excluded from discovery and refused before execution regardless of credential permissions. OAuth grants use a separate /mcp/openai audience, cannot request wallet:write and cannot be used on /mcp or REST routes. Calls still require calls:write consent, workspace funds and normal outbound authorization. Existing full and read-only connectors are unchanged. GET and HEAD return 405.",
+        "description": "Streamable HTTP profile with the same protocols and calling tools as /mcp, but without create_wallet_topup, create_topup_checkout, start_store_purchase and confirm_store_purchase. The payment tools are excluded from discovery and refused before execution regardless of credential permissions. OAuth grants use a separate /mcp/openai audience, cannot request wallet:write and cannot be used on /mcp or REST routes. Calls still require calls:write consent, workspace funds and normal outbound authorization. Existing full and read-only connectors are unchanged. GET and HEAD return 405.",
         "operationId": "callMcpOpenai",
         "responses": {
           "200": {
@@ -27434,6 +27434,86 @@
         ]
       }
     },
+    "/v1/store-purchases": {
+      "post": {
+        "description": "For a workspace created by a store app (Shopify): creates a one-time charge for `amount_minor` on the store's own bill and returns `approval_url`, the store platform's page where the merchant approves it. `amount_minor` is one of the offered USD amounts (the Billing page's). Nothing is charged before the merchant approves. The wallet is credited once, after the platform answers that the charge is approved for this amount: on `POST /v1/store-purchases/{purchase_id}/confirm`, when the store app opens, or at the next automatic check. Each call creates a new charge; an earlier one that is approved later still credits.",
+        "operationId": "startStorePurchase",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "amount_minor": {
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "amount_minor"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "purchase_id, approval_url, amount_minor, currency"
+          },
+          "400": {
+            "description": "amount_minor is not one of the offered amounts, or the store platform did not create the charge (retry)"
+          },
+          "404": {
+            "description": "No store is installed in the authenticated workspace"
+          },
+          "409": {
+            "description": "The store app is uninstalled, or the wallet is not in USD"
+          }
+        },
+        "summary": "Add funds through the store's bill",
+        "tags": [
+          "Stores"
+        ],
+        "x-required-scopes": [
+          "wallet:write"
+        ]
+      }
+    },
+    "/v1/store-purchases/{purchase_id}/confirm": {
+      "post": {
+        "description": "Reads the charge back from the store platform and settles it: approved for the recorded amount and currency credits the wallet once, declined or expired credits nothing, still waiting stays `pending`. An answer that differs from the charge (amount, currency, or a test charge where test charges are off) is `held` for Skysay's team and credits nothing. Repeating it never credits twice.",
+        "operationId": "confirmStorePurchase",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "purchase_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The purchase: id, state (pending, credited, declined, expired, held, unconfirmed, closed, reversed), reason (why it is held or unconfirmed: amount, currency, test, uninstalled), amount_minor, currency, test, created_at, credited_at"
+          },
+          "400": {
+            "description": "The store platform did not answer (retry); the purchase stays as it was"
+          },
+          "404": {
+            "description": "The purchase is not in the authenticated workspace"
+          }
+        },
+        "summary": "Check a store bill charge and credit it once",
+        "tags": [
+          "Stores"
+        ],
+        "x-required-scopes": [
+          "wallet:write"
+        ]
+      }
+    },
     "/v1/store-triggers": {
       "get": {
         "description": "The workspace's connected store (`store`: platform and shop) and its order calls (`triggers`). The one order call is `cod_confirmation`: when it is on, each cash-on-delivery order placed after it was switched on is called through the workspace's own open campaign, and the result is written on the order as one tag and one note line. A pure read: no request to the store. A workspace with no store installed answers 404.",
@@ -28384,7 +28464,7 @@
       "name": "Campaigns"
     },
     {
-      "description": "A connected store's order calls: settings, and switching them on and off.",
+      "description": "A connected store's order calls (settings, switching them on and off) and funds added through the store's bill.",
       "name": "Stores"
     },
     {
