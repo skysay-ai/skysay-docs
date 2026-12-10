@@ -113,9 +113,47 @@ Every AI and staff reply honors two simple suppression levels per canonical pers
 
 ## Optional pre-send webhook hook
 
-Messaging is open by default with no hardcoded country or industry restrictions. If your organization needs custom outbound compliance checks, attach an existing workspace webhook endpoint to a channel account by setting `config.pre_send_webhook_endpoint_id` (along with optional `pre_send_webhook_fail_open` and `pre_send_webhook_timeout_seconds`).
+Messaging is open by default with no hardcoded country or industry restrictions. If your organization needs custom outbound compliance checks, attach an existing workspace webhook endpoint to a channel account: send `PATCH /v1/messaging/channel-accounts/{channel_account_id}` with a `config` that holds `pre_send_webhook_endpoint_id`, optionally `pre_send_webhook_fail_open` and `pre_send_webhook_timeout_seconds`, and every other setting the channel should keep. See [Update a channel account's settings](#update-a-channel-accounts-settings).
 
 Before sending any AI or staff reply on that channel account, Skysay sends an HMAC-signed JSON `POST` with `event: "messaging.pre_send"`. Return `{"allow": false, "reason": "..."}` to block delivery and record an audit event.
+
+## Update a channel account's settings
+
+`PATCH /v1/messaging/channel-accounts/{channel_account_id}` (MCP: `update_channel_account`) changes the fields you send. `config` is a replacement: the channel's editable settings become exactly the `config` you send, so send all of them. A setting you leave out is removed. Leave `config` out of the request to keep the saved settings unchanged.
+
+**An SMS channel's number is kept.** An SMS channel's `config` also holds `phone_number_id`, the number the channel belongs to. A save keeps it whether or not you send it. Sending the same value is accepted. A different value, `null`, or a value for an SMS channel that has no number is refused with `400`, and nothing is changed. To text from another number, use that number's own channel.
+
+**Add an approval webhook to an SMS channel:**
+
+```bash
+curl -X PATCH "https://api.skysay.ai/v1/messaging/channel-accounts/cha_harbour_sms" \
+  -H "Authorization: Bearer $SKYSAY_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"config": {"pre_send_webhook_endpoint_id": "ae_approvals", "pre_send_webhook_fail_open": false, "pre_send_webhook_timeout_seconds": 3}}'
+```
+
+The response's `config` holds the three webhook settings and the channel's `phone_number_id`.
+
+**Remove the approval webhook** by saving the channel's settings without it. For a channel with no other settings, send an empty object:
+
+```bash
+curl -X PATCH "https://api.skysay.ai/v1/messaging/channel-accounts/cha_harbour_sms" \
+  -H "Authorization: Bearer $SKYSAY_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"config": {}}'
+```
+
+Replies on that channel stop calling the webhook. The channel keeps its number.
+
+<Callout type="warn" title="Sending one setting on its own removes the others">
+A save with only `{"pre_send_webhook_timeout_seconds": 5}` removes the webhook itself. List the channel first (`GET /v1/messaging/channel-accounts`, scope `sms:read`) and send back every setting you want to keep.
+</Callout>
+
+<Callout type="warn" title="Website chat">
+This update replaces a website chat widget's settings too: allowed origins, whether chat is on, the welcome message and the rest. Change a widget's settings with `PATCH /v1/agents/{agent_id}/web-chat-widget` instead. It changes only the fields you send. See [Website chat widget](/docs/website-chat-widget).
+</Callout>
+
+Telegram bot accounts are managed through their own connect endpoints: this update refuses `config` and `status` for them and accepts a `display_name` or `agent_id` change.
 
 ## REST and MCP operations
 

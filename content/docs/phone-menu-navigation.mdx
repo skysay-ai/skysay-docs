@@ -129,6 +129,13 @@ the time allowed for menus, and the other way round. The API schema allows up to
 3600 seconds for hold and 900 seconds for menus, but a hold or a menu cannot
 outlast the call, so the 29-minute call maximum caps both.
 
+A line that stays silent or only rings after the agent's answer, for example
+while it connects the call, still counts as time in menus, not as time on hold. If the
+lines you call connect slowly and calls end as `ivr_timeout` with
+`navigation_limit` before anyone answers, raise **Max time in menus**. A menu
+the agent cannot get through then also runs up to the raised limit, and that
+time is billed.
+
 Through the API the same setting is the `navigation` section of
 `PATCH /v1/agents/{agent_id}/voice-stack` (MCP tool `set_agent_voice_stack`).
 `enabled` takes one of three values:
@@ -264,6 +271,10 @@ It has four jobs, and nothing else changes while it is in a menu or a queue:
   presses a key only once the menu has finished, choosing among all of its
   options; this can add a few seconds before the key is sent. A new question
   that follows a menu ("Please say your account number") is answered on its own.
+  When a sentence with no key comes at the end of a keypad menu ("Or tell us in
+  a few words what you need"), the agent first waits up to 4 seconds for a key
+  that may still belong to it, so a spoken answer to such an invitation can come
+  a few seconds later than an answer to a menu that only asks you to speak.
 - **Waiting on hold.** It stays silent through the whole queue: hold music,
   announcements, and "press 1 to stay in the queue", which it answers by
   pressing the key. Only the two limits or the call's maximum length end the wait
@@ -539,6 +550,10 @@ attached), and the three navigation tools. An AI agent whose own tools leave no
 room for the three does not navigate (`ineligible_reason` `tool_budget`), so an
 AI agent that should navigate can have at most 27 tool names of its own.
 Remove a tool to make room.
+
+Give each tool a descriptive name of more than one word, such as
+`confirm_booking`. A reply that is only a tool's name is not spoken (see
+[A reply that is only a tool's name is not spoken](/docs/voice-behavior#tool-name-reply-not-spoken)).
 
 ## Lines that carry keys
 

@@ -114,6 +114,11 @@ Everything on this page so far also works with an API key and through MCP, with 
 - The sender name and the default send time belong to a project: pass `project_id` to choose one of your workspace's projects; without it, your first project is used. An AI agent's messages belong to the agent's own project.
 - Saving a message sends every field, as the editor does. For a new message, choose a new UUID as `message_id` and send `expected_revision: 0`; to change one, send the `revision` you last read. If someone changed it in the meantime, the answer is 409 and you read it again. An id that is already in use answers 409 too.
 - There is no delete: send `enabled: false` to switch a message off.
+- Each save that advances a message's revision adds one `sms.agent_message.saved` event to your workspace's audit events (`GET /v1/audit-events`, scope `audit:read`). That covers a new message, an edit, and switching it on or off.
+  - The event shows who saved it: the API key, the workspace sign-in or the assistant connection.
+  - `target_id` is the message id. The `payload` holds `agent_id`, `from_revision`, `to_revision`, `fields` (the names of the fields that changed; the list can be empty), the resulting `enabled`, and `user_id` when a person saved it.
+  - The message's name, condition and text are never recorded.
+  - A save that returns the existing revision, or a save that is refused, adds no `sms.agent_message.saved` event.
 - A key without `sms:send` can read these settings but cannot change the sender name, a message or the default send time.
 - The previews send, store and charge nothing.
 
