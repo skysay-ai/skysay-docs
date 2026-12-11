@@ -115,6 +115,41 @@ the `numbers:read` scope, read the number request
 (`GET /v1/number-requests/{request_id}`) for its current state and assigned
 number.
 
+### Fields Skysay keeps out of your audit events
+
+`GET /v1/audit-events` lists every event type written for your workspace. For
+the events below, Skysay keeps some internal detail to itself: worker and
+carrier internals, carrier reject text, staff names and host paths. An event
+can carry an empty `payload` (`{}`). The rest of the event is unchanged: `id`,
+`organization_id`, `action`, `target_type`, `target_id`, `actor_type`,
+`actor_id` and `created_at`.
+
+This applies to events written from the release that carries this change. Events written before
+that keep the `payload` they were written with.
+
+| Action | Fields `payload` no longer carries | Fields it carries |
+| --- | --- | --- |
+| `worker_job.claimed` | `worker_id`, `claim_target` | `kind`, and `attempts` when known |
+| `worker_job.retry_scheduled`, `worker_job.failed` | `error`, `claim_target`, `lease_seconds` | `kind`, `status` (`queued` or `failed`, the job's status after this event), and `run_after` or `attempts` when known |
+| `worker_job.stale_lock_recovered` | `claim_target`, `lease_seconds`, `error`, `locked_at`, `stale_after_seconds` | `kind`, and `attempts`, `status` or `outcome` when known |
+| `end_user_registration.submitted` | per step: `mutation_type`, `mutation_request_id`, `number_id`, `verification_document_id`, carrier object IDs and instructions | per step: `step`, `state`, `status` and `waiting_for`, exactly as the submit-registration response shows them, so `waiting_for` uses the carrier-neutral names such as `carrier_identity`; and `numbers` (the number IDs of the submission) and the submission flags |
+| `end_user_registration.didww_synced` | per verification: `didww_verification_id`, `reject_reasons`, `reject_comment`, `read_ok` | `verified`, `identity_status`; per verification: `number_id`, `e164`, `status`, `regulatory_status` |
+| `end_user_registration.provider_object_recorded` | carrier object IDs (`didww_*_id`, `provider_object_id`) | `mutation_type`, `end_user_profile_id`, `verification_document_id`, `number_ids`, `regulatory_status`, `carrier_review_pending`, when they apply |
+| `verification.addendum_reviewed` | `reviewed_by`, `note_present` | `from_status`, `to_status` |
+| `number.assigned`, `number.provisioning_started` | on a number on Skysay's carrier account: `provider_account_id`, `provider_account_mode`, `provider_order_id` | the rest; a number on your own carrier account keeps all three |
+| `stale_call.reconciled` | `evidence`, `fixture_kind`, `cutoff` | `previous_status`, `repaired_status` |
+| `backup.created` | `metadata_object`, `sqlite_object` | `table_names`, `row_counts` |
+| `usage_records.provider_csv_imported` | `path` | the import counts, amount and `charge_wallet` |
+| `sip_connection.ownership_confirmed` | `actor_id` in `payload`, when Skysay support confirmed | `confirmed_by` |
+
+- On `end_user_registration.submitted`, a step's `waiting_for` now uses the same carrier-neutral names as the submit-registration response, for example `carrier_identity` instead of `didww_identity_id`. The event's `numbers` list still names the numbers of the submission.
+- The reason a worker job failed is not in the event. `status` tells you
+  whether it is queued again or failed for good.
+- For a registration's carrier outcome, read the number's `regulatory_status`
+  in the event or on the number. Carrier reject text is not returned.
+- `agent.variables_moved_to_workflow` is unchanged: it still carries the
+  cleared variable declaration you can use to restore it.
+
 ### Migrating a list consumer
 
 This replaces the previous bare-array contract on the listed routes. Do not

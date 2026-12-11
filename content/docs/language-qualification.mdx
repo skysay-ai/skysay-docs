@@ -90,6 +90,78 @@ and exact ID, never a platform-key fallback. Cartesia TTS is priced in submitted
 text characters; the catalog is the current source for the applicable price and
 reserve estimate.
 
+### Fish Audio Transcribe
+
+Fish Audio Transcribe (`fishaudio` / `transcribe-stream-2`) is a streaming
+transcriber you can choose under **Voice → Transcriber** for a Standard
+conversation, in any call language. It is not a default for any language, and
+existing agents do not change.
+
+- **No language list.** Skysay sends Fish no language and no hint. Fish
+  detects the language of each turn itself. Fish's own documentation names
+  52 languages it accepts as a hint: `ar`, `as`, `az`, `bn`, `bs`, `cs`, `da`,
+  `de`, `el`, `en`, `es`, `fa`, `fr`, `gu`, `he`, `hi`, `hr`, `hy`, `id`,
+  `it`, `ja`, `jv`, `kk`, `kn`, `ko`, `lv`, `ml`, `mr`, `ms`, `ne`, `nl`,
+  `or`, `pa`, `pl`, `ps`, `pt`, `ro`, `ru`, `sk`, `sr`, `sw`, `ta`, `te`,
+  `th`, `tl`, `tr`, `uk`, `ur`, `uz`, `vi`, `yue`, `zh`. Skysay offers it for
+  every language and has measured English, German, Dutch, Spanish and Russian.
+  In Skysay's measurement Fish wrote Sinhala in Devanagari script as Hindi, so
+  do not use it for Sinhala.
+- **The language of each turn.** Fish names the language of a turn with one
+  of 29 codes: `ar`, `zh`, `cs`, `da`, `nl`, `en`, `fi`, `fr`, `de`, `el`,
+  `hi`, `hu`, `id`, `it`, `ja`, `ko`, `mk`, `ms`, `fa`, `pl`, `pt`, `ro`,
+  `ru`, `es`, `sv`, `tl`, `th`, `tr`, `vi`. Short replies such as "Yes." or
+  "Okay" usually carry no code. Skysay uses a code only when it is one of the
+  agent's languages: a turn with no code, or with a code outside the agent's
+  languages, does not change anything. A turn can be labelled wrongly: in
+  Skysay's measurement one Dutch sentence came back written and labelled as
+  German.
+- **Following the caller.** In follow mode, Fish switches the reply language
+  automatically between published languages that are among its 29 codes. A
+  published language outside them, for example Estonian, Ukrainian or Tamil,
+  or Filipino (Skysay's `fil`, which Fish names `tl`), is reached only through
+  the explicit request path.
+- **What Skysay sends to Fish.** The caller's audio during the call, and the
+  agent's own replies as context, which Fish uses to judge whether the next
+  speech is the caller's turn. Sound tags such as `[laughter]` and speaker tags
+  are turned off.
+- **Business actions.** An agent with a business action (a tool that writes,
+  such as sending an SMS or booking) needs a confirmation listener, and Fish
+  Audio Transcribe is one: the caller's yes or no to the read-back is heard
+  through Fish, and the action runs only after a yes. Skysay has measured it
+  with English and German callers. Like every confirmation listener it is
+  charged as its own line, at the price below, for the audio of each caller
+  turn (see [Business actions](/docs/business-actions#voice-setup)). Skysay
+  has not tested it as the listener of a spoken workflow.
+- **Listening setting.** **The AI agent's language only** (under listening) changes
+  nothing on Fish Audio Transcribe: Fish is sent no language, so it always
+  hears whatever is spoken.
+- **Values entered in phone menus.** An agent on Fish Audio Transcribe cannot
+  type a value from the call's variables (an account number, a PIN) into a
+  phone menu. Because Fish hears every language, Skysay cannot be sure that a
+  menu reading the value back would be hidden from the stored transcript, so
+  the value is never fetched: when the agent reaches that point, the call ends
+  with `ended_reason` `ivr_timeout` and `reason_detail` `data_not_authorised`.
+  For example, an agent calling a pharmacy line reaches "enter your account
+  number", and the call ends there. Use another transcriber for agents that
+  enter values in phone menus.
+- **Credentials and connections.** Fish Audio Transcribe runs on Skysay's Fish
+  account only; it has no customer-key option. Each call holds one Fish
+  connection for its whole length. An agent with a business action also opens
+  a short Fish connection for every caller turn, a few seconds each, so while
+  the caller speaks such a call uses two of the account's connections, and
+  briefly three when one turn follows another closely. Skysay's Fish account
+  allows five connections at once, shared with calls that speak with a Fish
+  voice. When Fish refuses a call's connection because the account is at that
+  limit, the call ends within a few seconds with `ended_reason`
+  `model_session_lost` (see [How calls end](/docs/how-calls-end)). When it
+  refuses a caller turn's connection, that turn is not heard as an answer:
+  the action does not run, and no other action can be confirmed in that call.
+  For example, the agent asks "Shall I send this to the back office?", the
+  caller says "Yes" while the account is full, and nothing is sent.
+- **Price.** $0.000091 per second of audio sent to Fish (about $0.33 an hour):
+  Fish's list price plus Skysay's margin, as for other providers.
+
 ### Azure AI Speech
 
 Azure AI Speech contributes two catalog options, and they are independent of
@@ -153,9 +225,9 @@ for. Azure AI Speech and Google Chirp 2 both work this way.
   low-confidence signal, so the agent answers a question nobody asked. A
   Sinhala line taking English-speaking callers is the case this was measured
   on.
-- **It depends on the transcriber.** Deepgram Nova-3 and Soniox detect
-  languages a different way, without a per-agent list, so an agent on either
-  of them listens for the one language its call is in, as before.
+- **It depends on the transcriber.** Deepgram Nova-3, Soniox and Fish Audio
+  Transcribe detect languages a different way, without a per-agent list, so an
+  agent on any of them listens for the one language its call is in, as before.
 - **An agent published to follow the caller** keeps the candidate languages it
   published, and nothing is added to that set.
 - **Outbound calls name their language.** Selecting a second language is a
@@ -239,8 +311,9 @@ Skysay keeps no list of call languages. An AI agent can take calls in a
 language when every part of its stack accepts it:
 
 - **Gemini voices, every language model, and the Deepgram Nova-3, Soniox
-  Real-time v6 and OpenAI transcribers** accept any two- or three-letter
-  language code. The provider decides on each call.
+  Real-time v6, Fish Audio Transcribe, Google Gemini Transcribe Live and OpenAI
+  transcribers** accept any two- or three-letter language code. The provider
+  decides on each call.
 - **ElevenLabs voices** accept the languages ElevenLabs lists for the model
   (above).
 - **Azure AI Speech and Google Chirp 2 transcribers** accept the languages
@@ -410,9 +483,12 @@ from a provider's monolingual language count.
 | Azure AI Speech Real-time | A selected candidate set, with a maximum of 10 simultaneously | Yes, when the adapter reports stable language evidence |
 | Deepgram Nova-3 | Any language the provider recognises (its multilingual mode sends no language list) | Yes, from the language Deepgram reports for each final result, within the published reply-language set |
 | Soniox Real-time v6 | Broad language identification | Yes, within the published reply-language set |
+| Fish Audio Transcribe | Automatic detection, no language sent | Yes, within the published reply-language set, for the 29 languages Fish names (see [Fish Audio Transcribe](#fish-audio-transcribe)) |
+| Google Gemini Transcribe Live | Any language Google recognises (Skysay sends no language list) | Yes, within the published reply-language set |
 | Google Chirp 2 | Fixed-language recognition | Not available in Follow mode |
 
-Google Chirp 2 is the only Google speech-to-text option the catalog offers.
+Google Chirp 2 and Google Gemini Transcribe Live are the Google
+speech-to-text options the catalog offers.
 Google Speech V1 is not selectable.
 
 A provider may support more fixed languages than simultaneous candidates.
@@ -425,6 +501,47 @@ not authorize a reply-profile switch outside the published set. Azure compares
 speech against its candidates and can select one even when the caller spoke
 another language. Neither mechanism guarantees that unsupported speech will
 be identified as unsupported.
+
+Google Gemini Transcribe Live is sent no language and no language list:
+Google detects the language of each sentence itself. Skysay passes that
+language on only when it is one of the AI agent's own languages. Google
+sometimes names an unrelated language for a short word (a German "Ja" came
+back tagged Estonian in our tests), and such a word is kept as text but never
+switches the reply language. It is not a default for any language: choose
+it in the transcriber picker.
+
+- **Price.** $0.01284 per minute of audio Skysay sends to Google ($0.000214
+  per second), billed by the second.
+
+What this transcriber does differently, as measured on test calls:
+
+- **It finishes each sentence separately.** "Hi there. Where is your parcel
+  locker?" reaches the agent as two sentences, and the agent sometimes
+  answers the greeting before the question: "Hello! How can I help you
+  today?", then the answer about the locker. Measured on the same agent and
+  the same lines: 2 of 6 such turns on Gemini Transcribe Live, 0 of 6 on
+  Deepgram Nova-3.
+- **A short word after another language can be written in that language.**
+  After a caller had spoken Dutch, an English "Yes." came back as "Ja." and
+  "No." as "Nou." (Dutch for "well") on 5 of 5 tries. On their own, one-word
+  answers in English and German were transcribed every time (80 of 80).
+- **The same words repeated many times can stop its transcript.** When a
+  caller (or a recording) repeated the same fifteen sentences word for word,
+  Google stopped finishing sentences after the first pass. Ordinary speech,
+  phone menus and a looping hold announcement were transcribed in full in our
+  tests.
+- **A short word spoken over the agent's speech was sometimes not
+  transcribed.** In our tests a bare "No." spoken while the agent was still
+  talking was not transcribed on 2 of 15 calls, and the agent did not answer
+  it; said 2.5 to 8.4 seconds after the agent had finished, it was transcribed
+  on 10 of 10 calls. Deepgram Nova-3 transcribed the overlapping "No." on 5 of
+  5 calls. A caller who is not answered can say it again.
+- **Some AI agents cannot use it.** An AI agent with business actions (for
+  example Transfer to a human) cannot use it, because it cannot act as
+  the listener that confirms those actions: a save that moves a published
+  agent to it is refused, and otherwise the call is refused when it is
+  admitted (see [Business actions](/docs/business-actions#voice-setup)). A call that has to enter a value on a phone
+  menu's keypad cannot use it either.
 
 For automatic switching, Skysay uses the language the transcriber reports
 with the caller’s final transcript. One clearly identified utterance can

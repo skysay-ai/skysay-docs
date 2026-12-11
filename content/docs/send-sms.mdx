@@ -8,7 +8,7 @@ Skysay exposes SMS as two scoped capabilities: reading conversation history
 and sending messages. Sending is gated separately from reading so a read-only
 agent can follow a thread without ever being able to send.
 
-<Diagram name="sms-paths.svg" alt="Sending: your app or AI client confirms the recipient, sender and text with a person, then Skysay checks the send like a call (the number, suspensions, destination countries) and passes it to the carrier, then reports its status and delivery events. A voice-only number, or one on a carrier Skysay doesn't send SMS through, is refused with a 400 before anything is stored or charged; while SMS sending is not switched on a message is kept as live_blocked, never queued. Receiving: a text to your number lands in your SMS inbox and goes to your sms.received webhook; AI agents do not answer texts on their own." />
+<Diagram name="sms-paths.svg" alt="Sending: your app or AI client confirms the recipient, sender and text with a person, then Skysay checks the send like a call (the number, suspensions, destination countries) and passes it to the carrier, then reports its status and delivery events. A voice-only number, or one on a carrier Skysay doesn't send SMS through, is refused with a 400 before anything is stored or charged; while SMS sending is not switched on a message is kept as live_blocked, never queued. Receiving: a text to your number lands in your SMS inbox and goes to your sms.received webhook; the AI agent that answers the number's calls replies to it unless Reply to texts is off." />
 
 ## Give an AI agent a message to send
 
@@ -53,6 +53,7 @@ Your sender name identifies your business on outbound AI agent texts. What appea
 - Until you save a name, agents cannot offer a text on a route that requires one.
 - Use a business name you have the right to use. Carriers can block generic or unauthorised names.
 - Recipients cannot reply to a sender name.
+- Automatic replies to texts use the same sender. Without a sender for the recipient's country, the reply shows as **Failed** in the thread with the reason, and nothing is charged.
 - The workspace audit log records who changed the name.
 
 **What recipients see** lists the countries your AI agents can text under your name, grouped by what appears on the phone:
@@ -172,8 +173,9 @@ Keep the request file private. The examples deliberately contain no customer
 number or message. A returned message ID means a record exists, not that the
 recipient received it. Inspect status and delivery events; `live_blocked` is
 not queued for later sending. A policy refusal needs review, not automatic
-retries. An inbound SMS is stored and delivered as an event; AI agents do not
-reply to it automatically.
+retries. An inbound SMS is stored and delivered as an event. The AI agent that
+answers the number's calls also replies to it automatically
+([Automatic replies to texts](/docs/messages-inbox#automatic-replies-to-texts)).
 
 Do not enable generic HTTP retries after an ambiguous send. The `SmsMessage`
 request schema has no idempotency field, and this guide does not define a replay
@@ -279,8 +281,10 @@ When you buy a number, the checkout says what it will do with SMS for that
 country and number type: receive and send, receive only, send only, or calls
 only.
 
-AI agents don't answer texts automatically. A text to one of your numbers is
-kept in **SMS** and delivered to your `sms.received` webhook.
+A text to one of your numbers is kept in the Inbox and delivered to your
+`sms.received` webhook. The AI agent that answers the number's calls replies to
+it, unless you switch off **Reply to texts** on that agent
+([Automatic replies to texts](/docs/messages-inbox#automatic-replies-to-texts)).
 
 ## Receive incoming SMS
 
