@@ -1,0 +1,77 @@
+---
+title: Connect WhatsApp Business
+description: Connect a WhatsApp Business number through Meta Cloud API or Coexistence so your AI agent and team share one Messages inbox.
+icon: Whatsapp
+---
+
+Connect any WhatsApp Business number directly to Skysay through the Meta WhatsApp Cloud API. Your AI agent answers inbound customer messages inside the 24-hour customer service window, your team can step in from **Messages** or the WhatsApp Business mobile app, and approved templates let you reach customers after the 24-hour window closes.
+
+<Diagram name="whatsapp-cloud-api-flow.svg" alt="Customer messages arrive via Meta Cloud API, where Skysay routes them to your assigned AI agent during the 24-hour customer service window or switches to Meta-approved templates once 24 hours pass. With WhatsApp Business App Coexistence enabled, replies sent from the business mobile app echo into Skysay and automatically pause AI replies on that conversation; STOP opt-outs and Meta account restrictions block outbound sends." />
+
+## Connect a WhatsApp Business number
+
+Open **Numbers**, select any Skysay phone number and choose **Connect WhatsApp** in its detail panel (pre-filled with that number and its replying AI agent), or open the **WhatsApp Business** tab to connect a standalone number.
+
+1. Choose whether to enable **Keep WhatsApp Business app (Coexistence)** so your team can continue replying from the WhatsApp Business phone app while Skysay stays synchronized.
+2. Assign the **Replying AI agent** that should answer inbound WhatsApp threads (or leave unassigned for human-only handling).
+3. Optionally link the WhatsApp account to an existing Skysay phone number.
+4. Select **Continue with Meta** to complete Meta Embedded Signup, or switch to **Sandbox / Dev token** to connect a Meta test WABA with its WABA ID, Phone Number ID, and access token.
+
+Skysay subscribes your WhatsApp Business Account to webhooks, syncs its phone quality rating and messaging limit tier, and imports existing Meta templates. Access tokens are encrypted at rest and never returned in API responses.
+
+### Direct Meta billing
+
+WhatsApp messaging and template fees are billed directly by Meta on your WhatsApp Business Account. Skysay adds no per-message markup; your Skysay balance only covers AI runtime usage.
+
+## 24-hour customer service window and templates
+
+When a customer sends a WhatsApp message, Meta opens a 24-hour customer service window:
+
+- **Window open:** Your AI agent and team can send free-form text replies directly in **Messages**.
+- **Window closed:** Free-form replies are blocked. **Messages** switches the composer to an **Approved template** picker so your team can send a Meta-approved `UTILITY`, `MARKETING`, or `AUTHENTICATION` template.
+
+Manage templates from **Numbers → WhatsApp Business → Templates**:
+
+- Use sequential numbered placeholders such as `{{1}}` and `{{2}}` and supply example values for Meta review.
+- Conditional syntax (such as `{{#if}}`) is rejected before submission because Meta WhatsApp templates do not support it.
+- Approval status changes (`PENDING`, `APPROVED`, `REJECTED`, `PAUSED`) sync automatically through Meta webhooks and on demand with **Sync**.
+
+## WhatsApp Business App Coexistence
+
+With **Coexistence** turned on, staff replies sent from the WhatsApp Business mobile app are recorded in **Messages** with a **WhatsApp Business app** badge and immediately switch that conversation to human handling so the AI agent does not send a conflicting reply. Select **Hand back to AI** in **Messages** whenever you want the AI agent to resume.
+
+## Opt-ins, opt-outs, and account safety
+
+- Proactive AI agent messages on WhatsApp require an active standing WhatsApp opt-in for that contact in the project. Record or revoke a contact's WhatsApp opt-in from **Contacts → All contacts**, or through the `grant_person_opt_in` / `revoke_person_opt_in` MCP tools.
+- A customer replying `STOP` opts out of proactive WhatsApp templates until they reply `START`.
+- You can also opt a contact out of WhatsApp (or resume WhatsApp, or block all channels) and open their WhatsApp threads from **Contacts → All contacts**.
+- Contacts marked **Do not contact** cannot receive any outbound WhatsApp reply or template.
+- If Meta sends an account restriction update on your WhatsApp Business Account, Skysay halts outbound dispatch on that account until Meta reinstates it.
+
+## AI agent messages on WhatsApp with SMS fallback
+
+Each named message rule on an AI agent (the AI agent's **Tools** section under **Send SMS**, `PUT /v1/agents/{agent_id}/sms-messages/{message_id}`, or `save_agent_sms_message`) supports three delivery modes under **Send on**:
+
+- **SMS only:** Sends through your workspace's SMS route.
+- **WhatsApp (fall back to SMS):** Sends your chosen WhatsApp Business number's Meta-approved template (with explicit ordered body fields `message.whatsapp_params`) when the contact has an active WhatsApp opt-in, and automatically falls back to SMS if the contact has no WhatsApp opt-in or opted out of WhatsApp.
+- **WhatsApp only:** Sends only over WhatsApp and skips cleanly if the contact has no WhatsApp opt-in.
+
+Templates still in Meta review (`PENDING` or `IN_APPEAL`) can be saved on a rule ahead of time; at send time Skysay skips them with **Template in review** until Meta approves them. Skysay also enforces each connected WhatsApp number's rolling 24-hour unique-recipient allowance (such as 250 or 1,000 people) atomically before dispatch while allowing follow-ups to recipients already counted in that 24-hour window.
+
+Inspect outcomes in **Recent message activity** on **Messages → AI agent messages** and inside each connected number's **Numbers → WhatsApp Business** detail panel, showing **Time**, **To**, **Message**, **Sent on** (`WhatsApp` or `SMS`), and **Outcome** (`Delivered`, `No WhatsApp opt-in` with **Why**, `Template in review`, or `Limit of {limit} people reached`).
+
+## REST endpoints and MCP tools
+
+All WhatsApp management operations are exposed through both REST and MCP under the `sms:read` and `sms:send` scopes:
+
+| Operation | REST endpoint | MCP tool |
+| --- | --- | --- |
+| List connected WhatsApp accounts | `GET /v1/messaging/channels/whatsapp/accounts` | `list_whatsapp_accounts` |
+| Connect a WhatsApp account | `POST /v1/messaging/channels/whatsapp/accounts` | Not exposed |
+| Update AI agent, Coexistence, or pause state | `PATCH /v1/messaging/channels/whatsapp/accounts/{id}` | `update_whatsapp_account` |
+| Sync Meta quality, tier, and templates | `POST /v1/messaging/channels/whatsapp/accounts/{id}/sync` | `sync_whatsapp_account` |
+| Disconnect and erase credentials | `DELETE /v1/messaging/channels/whatsapp/accounts/{id}` | `disconnect_whatsapp_account` |
+| List templates | `GET /v1/messaging/channels/whatsapp/accounts/{id}/templates` | `list_whatsapp_templates` |
+| Submit a new template to Meta | `POST /v1/messaging/channels/whatsapp/accounts/{id}/templates` | `create_whatsapp_template` |
+| Delete a template | `DELETE /v1/messaging/channels/whatsapp/accounts/{id}/templates/{template_id}` | `delete_whatsapp_template` |
+| Send an approved template | `POST /v1/messaging/channels/whatsapp/accounts/{id}/send-template` | `send_whatsapp_template_message` |
