@@ -73,13 +73,13 @@ An AI agent can hand a live call directly to an extension on your own phone
 system (PBX) that you have added and verified in
 [Settings → Phone servers](/docs/phone-servers#tested-extensions).
 
-<Diagram name="transfer-to-a-phone-server.svg" alt="A hand-over to a phone server: the caller asks for a person or says yes to an offer, your AI agent starts the hand-over while staying on the line, and Skysay checks that the phone server is verified, the extension is tested, and workspace limits allow it (refusing before dialling if not). Skysay dials the extension on your phone system showing the server's Skysay number for up to 25 seconds by default; when answered, the AI agent gives a one-sentence summary before connecting the caller and person to talk, and if nobody answers, the caller returns to the AI agent to leave a message." />
+<Diagram name="transfer-to-a-phone-server.svg" alt="A hand-over to a phone server: the caller asks for a person or says yes to an offer, your AI agent starts the hand-over while staying on the line, and Skysay checks that the phone server is verified, the extension is tested, and workspace limits allow it (refusing before dialling if not). Skysay dials the extension on your phone system showing the other person's number for up to 25 seconds by default; when answered, the AI agent gives a one-sentence summary before connecting the caller and person to talk, and if nobody answers, the caller returns to the AI agent to leave a message." />
 
 > Tom calls Acme and the AI agent answers. Tom disputes an invoice, so the AI
 > agent says it will put him through to billing. Extension `204` rings on
-> Acme's phone system, showing Acme's Skysay number (`+1 555 0100`). Anna picks
-> up, hears the AI agent tell her in one sentence why Tom is calling, and then
-> Tom and Anna talk.
+> Acme's phone system, showing Tom's own number. Anna picks up, hears the AI
+> agent tell her in one sentence why Tom is calling, and then Tom and Anna
+> talk.
 
 ### Only tested extensions can be chosen
 
@@ -97,7 +97,7 @@ target with `400` naming the reason:
 | `phone_server_not_found` | The phone server does not exist in this workspace or project. |
 | `phone_server_unavailable` | The phone server's connection is not ready. |
 | `phone_server_not_verified` | The phone server is not verified. |
-| `phone_server_number_invalid` | The phone server's Skysay number is no longer valid. |
+| `phone_server_number_invalid` | The phone server's number can no longer be used (released, or its ownership on your own SIP trunk is no longer confirmed). |
 | `phone_server_extension_invalid` | The extension is not a string of 3 to 20 digits. |
 | `phone_server_extension_not_tested` | The extension is not on the server's tested extensions list. |
 
@@ -105,8 +105,10 @@ target with `400` naming the reason:
 
 1. The AI agent tells the caller it will put them through.
 2. Skysay dials the extension through the phone server's own connection,
-   showing the phone server's Skysay number as caller ID (not the original
-   caller's number). The phone rings for up to **25 seconds** by default.
+   showing the other person's number as caller ID: the caller's on a call in,
+   the person the AI agent called on a call out. When that number is withheld
+   or incomplete, it shows your number on that call. The phone rings for up to
+   **25 seconds** by default.
 3. When the person answers, they hear the AI agent's one-sentence summary of
    why the caller is calling, and then the caller and the person talk. Either
    side can hang up.
@@ -114,7 +116,7 @@ target with `400` naming the reason:
    a message, the same as for a hand-over to a phone number.
 
 If the phone server changes between the hand-over starting and the dial — the
-server was edited, its Skysay number changed, or the extension is no longer on
+server was edited, its number changed, or the extension is no longer on
 the tested list — Skysay refuses the hand-over and the caller hears the AI
 agent's usual "could not transfer" path.
 
@@ -143,8 +145,8 @@ reads `Offered to +12025550100`).
   number.
 - **Tested extensions:** a phone server holds up to **20 tested extensions**.
   A 21st is refused until a change to the server's address, port, transport,
-  login, password or Skysay number clears the list; every extension then needs
-  a new test.
+  login, password or number clears the list; every extension then needs a new
+  test.
 - **Changing a phone server during a hand-over:** if you change a phone
   server's address at the very moment a hand-over to it is being dialled, that
   one call can ring the newly entered address before it has been tested. Change
@@ -152,10 +154,9 @@ reads `Offered to +12025550100`).
 - **Billing:** the handed-over leg has no fee of its own and no hold; the
   parent call is billed as before.
 
-Routing a number's incoming calls or backup directly to a phone server, sending
-the original caller's number as caller ID to your phone system, extensions
-shorter than 3 digits or containing letters, and phone-server hostnames are not
-supported.
+Routing a number's incoming calls or backup directly to a phone server,
+extensions shorter than 3 digits or containing letters, and phone-server
+hostnames are not supported.
 
 ## When the agent decides to transfer
 
