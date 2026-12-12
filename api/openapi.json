@@ -24115,6 +24115,89 @@
         ]
       }
     },
+    "/v1/number-requests/{request_id}/cancel": {
+      "post": {
+        "description": "Nothing is charged and the request never buys a number afterwards. Canceling a canceled request returns it unchanged.",
+        "operationId": "cancelNumberRequest",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The canceled number request"
+          },
+          "404": {
+            "description": "No number request with this id in the workspace"
+          },
+          "409": {
+            "description": "The purchase is in progress, the request already has a number, or it is closed; the message says which"
+          }
+        },
+        "summary": "Cancel a number request that has not bought a number",
+        "tags": [
+          "Numbers"
+        ]
+      }
+    },
+    "/v1/number-requests/{request_id}/confirm": {
+      "post": {
+        "description": "For a request returned after its price changed. Pass the first payment you showed the customer as expected_first_charge_minor; if the first payment is now different, nothing is confirmed. The request continues like a confirmed order: with too little balance it waits for funds (status payment_required). Confirming a request that is already moving returns it unchanged. A request saved without a purchase confirmation is not confirmed: cancel it and order the number again.",
+        "operationId": "confirmNumberRequest",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "expected_first_charge_minor": {
+                    "description": "The first payment you showed the customer, in minor units of the request's currency.",
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "description": "The confirmed number request with its next status"
+          },
+          "400": {
+            "description": "expected_first_charge_minor is not a whole number of 0 or more"
+          },
+          "404": {
+            "description": "No number request with this id in the workspace"
+          },
+          "409": {
+            "description": "The first payment differs from expected_first_charge_minor (the request shows the current total; confirm again), the request was saved without a purchase confirmation or its number must be chosen again (cancel it and order again), it was canceled, or it does not need confirmation; error inbound_coverage_missing as for POST /v1/number-requests"
+          }
+        },
+        "summary": "Confirm and pay for a number request that waits for confirmation",
+        "tags": [
+          "Numbers"
+        ]
+      }
+    },
     "/v1/numbers": {
       "get": {
         "description": "One bounded page, newest first, as an object: the items under `numbers` and `pagination`. Follow `pagination.next_cursor` while `pagination.has_more` is true; a walk returns every row that exists for the whole walk exactly once.",

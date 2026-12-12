@@ -205,6 +205,63 @@ country and type. If you also supply an exact-number cache ID, both must
 refer to the same range. Prices are resolved on the server and checked again
 with the carrier before ordering. A changed price requires confirmation.
 
+## Confirm or cancel an order
+
+An order that has not bought a number yet can be confirmed or canceled. On the
+Numbers page, open the order: it shows **Confirm and pay** with the first
+payment while the order waits for your confirmation, and **Cancel order** while
+nothing has been sent to the carrier.
+
+**Confirm** (`POST /v1/number-requests/{request_id}/confirm`, MCP
+`confirm_number_request`, scope `numbers:write`) is for an order you confirmed
+when you placed it whose price changed before purchase: the order shows the new
+total. Pass the first payment you showed the customer as
+`expected_first_charge_minor` (minor units, optional). Confirm charges exactly
+that amount, or nothing. The order then continues like a confirmed purchase:
+
+- With enough paid funds it is queued for purchase (`fulfillment_queued`), and
+  the first payment is charged once, when the number is bought.
+- With too little it waits for funds (`payment_required`) and continues after a
+  top-up.
+- If the first payment is no longer `expected_first_charge_minor`, the answer is
+  **409** "The price changed. Review the updated total and confirm again."
+  Nothing is confirmed, and the order shows the current total.
+- An order that is already moving is returned unchanged.
+
+Some waiting orders cannot be confirmed. Cancel them and order the number
+again. On the Numbers page they show only **Cancel order**, with the reason:
+
+- An order saved without `customer_purchase_confirmed`: **409** "This order was
+  saved without a purchase confirmation. Cancel it and order the number again."
+- An order for an exact number that Skysay can no longer find: **409** "This
+  order's number must be chosen again. Cancel it and order a new number."
+
+**Cancel** (`POST /v1/number-requests/{request_id}/cancel`, MCP
+`cancel_number_request`, scope `numbers:write`) closes an order that has not
+bought a number. Nothing is charged, retries stop, and the order never buys a
+number afterwards. The answer is the order with status `canceled`; canceling it
+again returns it unchanged. Cancel is refused with **409** when:
+
+- the purchase is being sent to the carrier: "This order is being purchased now.";
+- the order already has a number: "This order already has a number.";
+- Skysay orders the number by hand (numbers offered on request), or a carrier
+  order needs checking: contact support.
+
+For example, Dana orders a number, but the range sells out before the carrier
+fills it:
+
+> **Numbers page:** Finding an available number. **Cancel order**
+>
+> **Dana:** *Cancel order*, then *Cancel order* again in the question
+>
+> **Numbers page:** Request closed. You canceled this order. No number was
+> bought and nothing was charged.
+
+Dana can order another number right away. Both commands work only on your own
+workspace's orders; another workspace's order answers **404**. Status and the
+other lifecycle fields still cannot be changed with
+`PATCH /v1/number-requests/{request_id}`.
+
 ## Numbers Skysay cannot carry yet
 
 A confirmed purchase (`POST /v1/number-requests` with
