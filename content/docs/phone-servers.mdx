@@ -22,7 +22,7 @@ to any of them, and a number can send all its calls to one of them with the
 rule **Send the call to my phone server**, with no AI agent on the call (see
 [Send a number's calls to your phone server](#send-a-numbers-calls-to-your-phone-server)).
 
-<Diagram name="phone-server-test-call.svg" alt="A phone server test call: you enter an extension in Settings and select Test call; Skysay calls that extension on your phone system showing your Skysay number and says nothing before answer; when answered within 40 seconds, Skysay speaks a six-digit code twice in the workspace's language and hangs up; you enter that code in Settings within 5 minutes with at most three wrong tries. A match makes the server verified; unanswered, ended early, three wrong codes or 5 minutes passed leave it not verified." />
+<Diagram name="phone-server-test-call.svg" alt="A phone server test call: you enter an extension in Settings and select Test call; Skysay calls that extension on your phone system showing the server's number and says nothing before answer; when answered within 40 seconds, Skysay speaks a six-digit code twice in the workspace's language and hangs up; you enter that code in Settings within 5 minutes with at most three wrong tries. A match makes the server verified; unanswered, ended early, three wrong codes or 5 minutes passed leave it not verified." />
 
 ## Add your phone system
 
@@ -38,8 +38,10 @@ rule **Send the call to my phone server**, with no AI agent on the call (see
    - **SIP login** and **Password**, only if your phone system asks Skysay to
      log in. The password is stored sealed and never shown again; leave it
      empty on an edit to keep it.
-   - **Number your phone system sees**: one of your active Skysay numbers.
-     Every call Skysay makes to this phone system shows it.
+   - **Number your phone system sees**: one of your active Skysay numbers, or
+     a number on [your own SIP trunk](/docs/bring-your-own-sip-trunk) whose
+     ownership is confirmed. Test calls show it. Hand-overs from an AI agent
+     and calls a number rule sends show the other person's number.
 3. Select **Add phone server**.
 
 ### Remove a phone server
@@ -101,9 +103,11 @@ accepts the new addresses.
 ## Allow Skysay's calls
 
 Each phone server shows the addresses Skysay's calls come from, under
-**Allow our calls**. Allow them on your phone system, and route the number
-Skysay shows (or every caller from those addresses) to the extension you want
-to test.
+**Allow our calls**. Allow them on your phone system, and route each call from
+those addresses by the extension it dials, as the FreePBX inbound routes below
+do. Do not route by the caller's number: test calls show the server's number,
+while hand-overs and number-rule calls show the other person's number, for your
+staff to see.
 
 ### Set up FreePBX
 
@@ -207,8 +211,9 @@ one test call before the access-list entry was enough. If tests keep reading
 them.
 
 Skysay offers G.722 and G.711 audio and FusionPBX picks one; there is nothing
-to set. Your phones see the call coming from the number you chose under
-**Number your phone system sees**.
+to set. Your phones see test calls coming from the number you chose under
+**Number your phone system sees**, and hand-overs coming from the other
+person's number.
 
 #### Several tenants on one FusionPBX
 
@@ -265,8 +270,8 @@ the access list and inbound destinations above.
    not a menu or voicemail.
 2. Select **Test call**. The workspace never shows the code.
 3. Skysay calls that extension through the server's own connection, showing
-   the server's Skysay number, and rings for up to 40 seconds. Nothing is
-   said before the call is answered.
+   the server's number, and rings for up to 40 seconds. Nothing is said before
+   the call is answered.
 4. Answer the phone and stay on the line: Skysay says a short message with a
    six-digit code twice in the workspace's language (`en`, `et`, `de`, `es`,
    `fr`, `ru`, `it`, or `ar`), then hangs up.
@@ -448,8 +453,15 @@ its settings at the time. It reads **Not verified** again, **empties its
 tested extensions list**, and needs a new test call per extension when:
 
 - you change its address, port, transport, SIP login, password or number;
-- its Skysay number is released: the server then reads **Pick a number** until
-  you choose another one and test again.
+- its number is released: the server then reads **Pick a number** until you
+  choose another one and test again.
+
+If the server's number is on your own SIP trunk and its ownership is no longer
+confirmed (for example after you edit the trunk's addresses), the server reads
+**Pick a number**, and test calls and hand-overs to it are refused. Confirm the
+number again and the server is back as it was, with its tested extensions. If
+you changed its address, port, transport, SIP login or password meanwhile, it
+reads **Not verified**: run a test call. Or pick another number and test it.
 
 Changing only its name keeps it verified and keeps its tested extensions.
 
