@@ -213,21 +213,28 @@ payment while the order waits for your confirmation, and **Cancel order** while
 nothing has been sent to the carrier.
 
 **Confirm** (`POST /v1/number-requests/{request_id}/confirm`, MCP
-`confirm_number_request`, scope `numbers:write`) is for an order that waits for
-confirmation: it was saved without `customer_purchase_confirmed`, or the price
-changed before purchase and the order shows the new total. The order then
-continues like a confirmed purchase:
+`confirm_number_request`, scope `numbers:write`) is for an order you confirmed
+when you placed it whose price changed before purchase: the order shows the new
+total. Pass the first payment you showed the customer as
+`expected_first_charge_minor` (minor units, optional). Confirm charges exactly
+that amount, or nothing. The order then continues like a confirmed purchase:
 
 - With enough paid funds it is queued for purchase (`fulfillment_queued`), and
   the first payment is charged once, when the number is bought.
 - With too little it waits for funds (`payment_required`) and continues after a
   top-up.
-- If the price changed again, the answer is **409** "The price changed. Review
-  the updated total and confirm again." The order now shows the new total.
-- If the order names an exact number Skysay can no longer resolve, the answer is
-  **409** "This order's number must be chosen again. Cancel it and order a new
-  number."
+- If the first payment is no longer `expected_first_charge_minor`, the answer is
+  **409** "The price changed. Review the updated total and confirm again."
+  Nothing is confirmed, and the order shows the current total.
 - An order that is already moving is returned unchanged.
+
+Some waiting orders cannot be confirmed. Cancel them and order the number
+again. On the Numbers page they show only **Cancel order**, with the reason:
+
+- An order saved without `customer_purchase_confirmed`: **409** "This order was
+  saved without a purchase confirmation. Cancel it and order the number again."
+- An order for an exact number that Skysay can no longer find: **409** "This
+  order's number must be chosen again. Cancel it and order a new number."
 
 **Cancel** (`POST /v1/number-requests/{request_id}/cancel`, MCP
 `cancel_number_request`, scope `numbers:write`) closes an order that has not

@@ -24148,7 +24148,7 @@
     },
     "/v1/number-requests/{request_id}/confirm": {
       "post": {
-        "description": "The request continues like a confirmed order: with too little balance it waits for funds (status payment_required). Confirming a request that is already moving returns it unchanged.",
+        "description": "For a request returned after its price changed. Pass the first payment you showed the customer as expected_first_charge_minor; if the first payment is now different, nothing is confirmed. The request continues like a confirmed order: with too little balance it waits for funds (status payment_required). Confirming a request that is already moving returns it unchanged. A request saved without a purchase confirmation is not confirmed: cancel it and order the number again.",
         "operationId": "confirmNumberRequest",
         "parameters": [
           {
@@ -24160,15 +24160,36 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "expected_first_charge_minor": {
+                    "description": "The first payment you showed the customer, in minor units of the request's currency.",
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
         "responses": {
           "200": {
             "description": "The confirmed number request with its next status"
+          },
+          "400": {
+            "description": "expected_first_charge_minor is not a whole number of 0 or more"
           },
           "404": {
             "description": "No number request with this id in the workspace"
           },
           "409": {
-            "description": "The price changed (the request now shows the new total; confirm again), the request was canceled, or it does not need confirmation; error inbound_coverage_missing as for POST /v1/number-requests"
+            "description": "The first payment differs from expected_first_charge_minor (the request shows the current total; confirm again), the request was saved without a purchase confirmation or its number must be chosen again (cancel it and order again), it was canceled, or it does not need confirmation; error inbound_coverage_missing as for POST /v1/number-requests"
           }
         },
         "summary": "Confirm and pay for a number request that waits for confirmation",
