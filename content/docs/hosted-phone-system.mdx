@@ -208,3 +208,88 @@ Finally, choose the phone server and a tested extension in the AI agent's
 [Transfer to a human](/docs/transfer-to-a-human#hand-over-to-a-phone-server)
 settings. To offer several of the client's extensions, such as reception and
 accounts, give each its own name there.
+
+## What your phone system must handle
+
+### Use UDP
+
+Over TCP, each client's port holds its own connection, and your phone system
+holds one more to port `5060` for the replies and hang-ups inside calls.
+Skysay accepts at most **4 TCP connections at a time from one address**, so
+the fourth client's call is refused. UDP has no such limit.
+
+> Kestrel Voice sends four clinics over TCP, on ports `5101` to `5104`.
+> Harbour Vet, Northside Dental and a third clinic each hold a connection, and
+> the phone system holds a fourth to port `5060`. A caller dials the fourth
+> clinic: its connection is refused, and the caller hears silence and then the
+> phone system's failure tone.
+
+### Hang-ups inside a call
+
+- Skysay's answer names port `5060` as its contact address. Send the
+  acknowledgement (ACK), the hang-up (BYE) and every other request inside a
+  call to port `5060`.
+- Accept a request inside a call by the call's identity, whichever port it
+  comes from. While two clients' calls are up at once, the AI agent's hang-up
+  for one client can come from the other client's port.
+
+This only happens when your clients use different ports. If your phone system
+accepts a request inside a call only from the port it called, give all your
+clients port `5060`.
+
+> Harbour Vet's and Northside Dental's calls arrive on ports `5101` and `5102`
+> a moment apart. Harbour Vet's AI agent says goodbye and hangs up, and its
+> hang-up leaves Skysay from port `5102`, Northside Dental's port. A phone
+> system that matches the call ends Harbour Vet's call. One that takes requests
+> only from the port it called ignores the hang-up: Harbour Vet's caller hears
+> silence until they hang up, and the phone system keeps the line busy.
+
+### Limits shared by your clients
+
+All your clients on one address share Skysay's limits for that address, on
+port `5060` and ports `5100` to `5199` together:
+
+- 20 INVITE requests a second;
+- 40 SIP packets a second;
+- 4 TCP connections at a time.
+
+Requests above a limit are dropped, and your phone system sends them again.
+
+## Change your phone system's address
+
+To move your phone system to a new address without losing calls, do this on
+each client's connection:
+
+1. Save the old and the new address together.
+2. Wait until **Settings** reads **Saved** and **Skysay is open to your
+   carrier** reads **Open**.
+3. Move your phone system's calls to the new address.
+4. Once no call uses the old address, save the connection with only the new
+   address.
+5. Select **Check again** on each number to confirm it on the new address.
+
+Each change of addresses means every number needs a new check; until it
+passes, the 24-hour rule in
+[After the first 24 hours](#after-the-first-24-hours) applies from your last
+save. If **Settings** stays on **Setting up…**, save the connection again
+without changes to retry. **Check again** appears once the open check has
+closed, which can take up to two minutes. A workspace can save its
+connections 30 times an hour.
+
+If a client's phone server uses a domain name and the name now points to the
+new address, run a test call on that phone server so Skysay looks the name up
+again (see [A domain name as the address](/docs/phone-servers#a-domain-name-as-the-address)).
+
+## Over the API
+
+Everything above is also in the API; see
+[Bring your own SIP trunk](/docs/bring-your-own-sip-trunk) and
+[Test your phone system](/docs/phone-servers#over-the-api-and-mcp). The
+workspace words map to these fields:
+
+| Workspace | API |
+| --- | --- |
+| **Settings** reads **Saved** | `setup.state`: `applied` |
+| **Skysay is open to your carrier** reads **Open** | `setup.network`: `admitted` |
+| **Confirmed** | the number's `ownership.status`: `confirmed` |
+| **Check again** | `POST /v1/sip-connections/{connection_id}/numbers/{number_id}/ownership-checks` |
