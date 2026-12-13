@@ -21,14 +21,20 @@ each client's calls to Skysay, and **the number called chooses the client**.
 
 ## One workspace per client
 
-Sign up one workspace for each client company. A workspace keeps a client's
-AI agents, numbers, phone servers, calls, recordings and balance apart from
-every other client's:
+Sign up one workspace for each client company, each with its own sign-in
+(email address). Signing up again with a sign-in you already use opens the
+workspace you already have, so check which workspace you are in before you
+add a client's number.
 
-- Each workspace has its own balance and pays for its own calls (see
-  [Billing](/docs/billing)).
-- An AI agent can hand calls over only to a phone server in its own workspace,
-  so one client's callers never ring another client's staff.
+A workspace keeps a client's AI agents, numbers, phone servers, calls,
+recordings and balance apart from every other client's:
+
+- Each workspace has its own balance and pays for its own calls. Add funds, or
+  a plan that covers incoming calls, before real callers reach it: without
+  enough balance an incoming call is refused (see [Billing](/docs/billing)).
+- An AI agent can choose only a phone server in its own workspace. Which phone
+  rings is up to your phone system, so test each client's extensions (see
+  [Hand calls back to the client's staff](#hand-calls-back-to-the-clients-staff)).
 - One workspace that holds several client companies is not supported.
 
 The same phone system address can be on a SIP connection in every client's
@@ -44,9 +50,10 @@ Repeat these steps in each client's workspace.
 
 ### Create the client's AI agent
 
-Create and publish the AI agent that answers the client's calls: a
-Skysay-hosted AI agent, or one hosted outside Skysay that takes the call's
-audio over its [audio stream](/docs/audio-stream-protocol).
+Create and publish a Skysay-hosted AI agent that answers the client's calls.
+An AI agent hosted outside Skysay can answer the number too, over its
+[audio stream](/docs/audio-stream-protocol), but the hand-back to the client's
+staff below is for Skysay-hosted AI agents.
 
 </Step>
 
@@ -59,9 +66,13 @@ trunk**, then **Set up your SIP trunk**, and follow
 [Connect your carrier](/docs/sip-trunk-setup#connect-your-carrier) with your
 phone system in the carrier's place:
 
-- Choose **incoming calls**.
-- Under **Your carrier's IP addresses**, enter your phone system's public IPv4
-  address, such as `198.51.100.20`.
+- Enter a **Connection name**, such as the client's name, and the **Carrier's
+  country**.
+- Under **What this trunk carries**, keep **Incoming calls** and clear **Calls
+  out**: both are selected at first.
+- Under **Your carrier's IP addresses**, enter the public IPv4 address your
+  phone system sends calls from. (The example's `198.51.100.20` is a
+  documentation address and is refused: use your own.)
 - Under **Number formats your carrier sends on incoming calls**, choose the
   format your phone system sends the called number in.
 
@@ -137,10 +148,10 @@ from Skysay:
 
 For that, your phone system must:
 
-- **Keep the incoming caller ID**, or withhold it. If your phone system
-  replaces Skysay's check number with another number, such as the client's
-  main number, the check call reaches the client's AI agent like any call and
-  the check fails.
+- **Keep the incoming caller ID**, or withhold it. A different prefix in front
+  of Skysay's check number is fine. If your phone system replaces it with
+  another number, such as the client's main number, the check call reaches the
+  client's AI agent like any call and the check fails.
 - **Pass keypad tones after the call is answered**, as RFC 4733 events or as
   tones in the audio.
 
@@ -153,8 +164,12 @@ address, which takes up to about a minute after you add the first number. If
 it fails with "Our call didn't reach this connection", wait until **Settings**
 reads **Saved** and **Skysay is open to your carrier** reads **Open**, then
 select **Check again**. **Check again** appears once the open check has
-closed. A number can be checked three times an hour, and a workspace ten
-times an hour.
+closed.
+
+If the number reads "Not checked yet", Skysay could not start the check when
+you added it (for example, too many checks were running at once): select
+**Check again**. A number can be checked three times an hour; a workspace ten
+times an hour and thirty times a day.
 
 ### After the first 24 hours
 
@@ -163,6 +178,9 @@ phone system's address for this connection for **24 hours** after you last
 save the connection, add a number or select **Check again**. A confirmed
 number keeps it open for as long as the number stays confirmed. Saving the
 connection unchanged opens it for another 24 hours.
+
+A paused connection refuses its calls even with a confirmed number; see
+[Paused calls](/docs/sip-trunk-setup#paused-calls).
 
 Another client's connection with a confirmed number on the same address, or a
 verified phone server at that address, also keeps the address open. Do not
@@ -176,8 +194,11 @@ rely on that: confirm every client's number.
 > open: Harbour Vet's number was never confirmed and no other client is set up.
 > A caller dials Harbour Vet, hears ringing, then your phone system's failure
 > tone. Harbour Vet's AI agent never hears the call, and **Skysay is open to
-> your carrier** reads **Not open**. Selecting **Check again** opens the
-> address again and, once the route works, confirms the number.
+> your carrier** reads **Not open**.
+>
+> To recover, save Harbour Vet's connection without changes, wait until
+> **Skysay is open to your carrier** reads **Open**, then select **Check
+> again**. Checking straight away can race the opening, as on the first day.
 
 ## Hand calls back to the client's staff
 
@@ -192,22 +213,27 @@ workspace:
   name itself (`204@harbourvet.kestrel.example`), so your phone system knows
   which client the call is for (see
   [A domain name as the address](/docs/phone-servers#a-domain-name-as-the-address)).
-- **SIP login** and **Password**: a login in that client's domain, such as an
-  extension you create for Skysay.
+- **SIP login** and **Password**, if your phone system asks Skysay to log in:
+  a login in that client's domain, such as an extension you create for Skysay.
+  Otherwise allow the addresses under **Allow our calls** (see
+  [Allow Skysay's calls](/docs/phone-servers#allow-skysays-calls)).
 - **Number your phone system sees**: one of the client's numbers. A number on
-  the client's SIP connection can be chosen once it is **Confirmed**.
+  the client's SIP connection can be chosen once it is **Confirmed**. Test
+  calls show this number; a hand-over shows the caller's number, or this one
+  when the caller's is withheld.
 
-Then [run the test call](/docs/phone-servers#run-the-test-call) to one of the
-client's extensions: answer it and enter the six-digit code Skysay speaks
-within 5 minutes. Only the client's own phone should ring.
+Then [run the test call](/docs/phone-servers#run-the-test-call) for **each**
+extension the AI agent may hand over to: answer it, listen to the six-digit
+code Skysay speaks, and enter it in the workspace within 5 minutes. Only the
+client's own phone should ring.
 
 Changing the phone server's address, port, transport, login, password or
-number clears the test: run it again.
+number clears every extension's test: test each one again.
 
 Finally, choose the phone server and a tested extension in the AI agent's
 [Transfer to a human](/docs/transfer-to-a-human#hand-over-to-a-phone-server)
-settings. To offer several of the client's extensions, such as reception and
-accounts, give each its own name there.
+settings. To offer several of the client's tested extensions, such as
+reception and accounts, give each its own name there.
 
 ## What your phone system must handle
 
@@ -247,38 +273,58 @@ clients port `5060`.
 ### Limits shared by your clients
 
 All your clients on one address share Skysay's limits for that address, on
-port `5060` and ports `5100` to `5199` together:
+port `5060` and ports `5100` to `5199` together, counted for UDP and TCP
+separately:
 
-- 20 INVITE requests a second;
-- 40 SIP packets a second;
+- 20 INVITE requests a second, with bursts of up to 20;
+- 40 SIP packets a second, with bursts of up to 80;
 - 4 TCP connections at a time.
 
-Requests above a limit are dropped, and your phone system sends them again.
+Requests above a limit are dropped. Your phone system may send them again,
+but a call can still fail, for example when all four TCP connections are in
+use.
 
 ## Change your phone system's address
 
-To move your phone system to a new address without losing calls, do this on
-each client's connection:
+To move your phone system to a new address without losing calls:
 
-1. Save the old and the new address together.
+1. On **every** client's connection, save the old and the new address
+   together.
 2. Wait until **Settings** reads **Saved** and **Skysay is open to your
-   carrier** reads **Open**.
-3. Move your phone system's calls to the new address.
-4. Once no call uses the old address, save the connection with only the new
-   address.
+   carrier** reads **Open** on all of them. If **Settings** stays on
+   **Setting up…**, save that connection again without changes to retry.
+3. Move your phone system's calls to the new address, and make one incoming
+   call per client to check it.
+4. Once no call uses the old address, save each connection with only the new
+   address, and wait until **Settings** reads **Saved** again.
 5. Select **Check again** on each number to confirm it on the new address.
 
-Each change of addresses means every number needs a new check; until it
-passes, the 24-hour rule in
-[After the first 24 hours](#after-the-first-24-hours) applies from your last
-save. If **Settings** stays on **Setting up…**, save the connection again
-without changes to retry. **Check again** appears once the open check has
-closed, which can take up to two minutes. A workspace can save its
-connections 30 times an hour.
+Each change of addresses means every number needs a new check. Until it
+passes:
+
+- incoming calls follow the 24-hour rule in
+  [After the first 24 hours](#after-the-first-24-hours), counted from your
+  last save;
+- a client's phone server whose **Number your phone system sees** is a number
+  on that connection refuses hand-overs, so the AI agent cannot put callers
+  through to staff.
+
+> Kestrel Voice saves its new address on Harbour Vet's connection at 10:00,
+> and confirms the number again at 10:20. At 10:10 a caller asks Harbour Vet's
+> AI agent for reception. The hand-over is refused, and the AI agent tells
+> the caller it cannot put them through right now. After 10:20 hand-overs
+> work again.
+
+**Check again** appears once the open check has closed, which can take up to
+two minutes. A workspace has 30 saves an hour, shared by its SIP connections
+and phone servers; saving a connection that is already **Saved** without
+changes does not use one.
 
 If a client's phone server uses a domain name and the name now points to the
-new address, run a test call on that phone server so Skysay looks the name up
-again (see [A domain name as the address](/docs/phone-servers#a-domain-name-as-the-address)).
+new address, start a test call on that phone server so Skysay looks the name
+up again (see [A domain name as the address](/docs/phone-servers#a-domain-name-as-the-address)).
+If it says to try again in a minute, do so, and finish the test with its
+spoken code.
 
 ## Over the API
 
