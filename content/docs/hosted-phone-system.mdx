@@ -6,8 +6,9 @@ icon: Network
 
 Use this guide when you run one phone system (PBX) for many client companies
 and want each client's calls answered by that client's own AI agent. You set
-everything up yourself, in the workspace or over the API: there is no step
-for Skysay.
+everything up yourself: there is no step for Skysay. You sign up each
+client's workspace in the browser; everything inside it can be done in the
+workspace or over the API.
 
 For each client you create a workspace, an AI agent, a SIP connection from
 your phone system's address and the client's number. Your phone system sends
@@ -74,7 +75,9 @@ phone system in the carrier's place:
   phone system sends calls from. (The example's `198.51.100.20` is a
   documentation address and is refused: use your own.)
 - Under **Number formats your carrier sends on incoming calls**, choose the
-  format your phone system sends the called number in.
+  full international format, and have your phone system send the called
+  number that way. A national format can be the same digits as another
+  client's number elsewhere, and the second one is then refused.
 
 The settings for a FusionPBX gateway are in
 [From your own FusionPBX](/docs/sip-trunk-setup#from-your-own-fusionpbx).
@@ -148,10 +151,11 @@ from Skysay:
 
 For that, your phone system must:
 
-- **Keep the incoming caller ID**, or withhold it. A different prefix in front
-  of Skysay's check number is fine. If your phone system replaces it with
-  another number, such as the client's main number, the check call reaches the
-  client's AI agent like any call and the check fails.
+- **Keep the incoming caller ID**, or withhold it. Skysay compares the last
+  digits, so a different prefix in front of its check number is fine. If your
+  phone system replaces it with a different number, such as the client's main
+  number, the check call reaches the client's AI agent like any call and the
+  check fails.
 - **Pass keypad tones after the call is answered**, as RFC 4733 events or as
   tones in the audio.
 
@@ -163,8 +167,8 @@ The first check can run before Skysay has opened for your phone system's
 address, which takes up to about a minute after you add the first number. If
 it fails with "Our call didn't reach this connection", wait until **Settings**
 reads **Saved** and **Skysay is open to your carrier** reads **Open**, then
-select **Check again**. **Check again** appears once the open check has
-closed.
+select **Check again**. **Check again** is offered on a number that reads
+**Not confirmed**; while it reads **Checking…**, wait for the result.
 
 If the number reads "Not checked yet", Skysay could not start the check when
 you added it (for example, too many checks were running at once): select
@@ -213,14 +217,16 @@ workspace:
   name itself (`204@harbourvet.kestrel.example`), so your phone system knows
   which client the call is for (see
   [A domain name as the address](/docs/phone-servers#a-domain-name-as-the-address)).
-- **SIP login** and **Password**, if your phone system asks Skysay to log in:
-  a login in that client's domain, such as an extension you create for Skysay.
-  Otherwise allow the addresses under **Allow our calls** (see
-  [Allow Skysay's calls](/docs/phone-servers#allow-skysays-calls)).
+- **SIP login** and **Password**, if your phone system asks Skysay's calls for
+  a login: a login in that client's domain, such as an extension you create
+  for Skysay. Skysay sends it with each call and does not register. If your
+  phone system filters by address, also allow the addresses under **Allow our
+  calls** (see [Allow Skysay's calls](/docs/phone-servers#allow-skysays-calls)).
 - **Number your phone system sees**: one of the client's numbers. A number on
   the client's SIP connection can be chosen once it is **Confirmed**. Test
-  calls show this number; a hand-over shows the caller's number, or this one
-  when the caller's is withheld.
+  calls show this number. A hand-over of an incoming call shows the caller's
+  number, otherwise the client number they dialled, and this number only if
+  neither can be used.
 
 Then [run the test call](/docs/phone-servers#run-the-test-call) for **each**
 extension the AI agent may hand over to: answer it, listen to the six-digit
@@ -230,17 +236,23 @@ client's own phone should ring.
 Changing the phone server's address, port, transport, login, password or
 number clears every extension's test: test each one again.
 
-Finally, choose the phone server and a tested extension in the AI agent's
+Finally, turn on
 [Transfer to a human](/docs/transfer-to-a-human#hand-over-to-a-phone-server)
-settings. To offer several of the client's tested extensions, such as
-reception and accounts, give each its own name there.
+on the AI agent, choose the phone server and a tested extension, and publish
+the change. To offer several of the client's tested extensions, such as
+reception and accounts, give each its own name there. The AI agent's
+conversation engine must support Transfer to a human (Eleven Realtime does
+not), and an AI agent that runs a workflow hands over from its transfer
+step.
 
 ## What your phone system must handle
 
 ### Use UDP
 
-Over TCP, each client's port holds its own connection, and your phone system
-holds one more to port `5060` for the replies and hang-ups inside calls.
+Over TCP, each client's calls go over a connection to that client's port,
+and Skysay's answers come back on it. Your phone system holds one more
+connection, to port `5060`, for its requests inside answered calls, such as
+the acknowledgement (ACK) and hang-up (BYE).
 Skysay accepts at most **4 TCP connections at a time from one address**, so
 the fourth client's call is refused. UDP has no such limit.
 
@@ -261,7 +273,8 @@ the fourth client's call is refused. UDP has no such limit.
 
 This only happens when your clients use different ports. If your phone system
 accepts a request inside a call only from the port it called, give all your
-clients port `5060`.
+clients port `5060`. A phone system that needs both a different port per
+client and requests from that same port is not supported.
 
 > Harbour Vet's and Northside Dental's calls arrive on ports `5101` and `5102`
 > a moment apart. Harbour Vet's AI agent says goodbye and hangs up, and its
@@ -304,7 +317,7 @@ passes:
 
 - incoming calls follow the 24-hour rule in
   [After the first 24 hours](#after-the-first-24-hours), counted from your
-  last save;
+  last save, number added or **Check again**;
 - a client's phone server whose **Number your phone system sees** is a number
   on that connection refuses hand-overs, so the AI agent cannot put callers
   through to staff.
