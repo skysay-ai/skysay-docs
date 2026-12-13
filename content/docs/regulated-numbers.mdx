@@ -215,9 +215,11 @@ nothing has been sent to the carrier.
 **Confirm** (`POST /v1/number-requests/{request_id}/confirm`, MCP
 `confirm_number_request`, scope `numbers:write`) is for an order you confirmed
 when you placed it whose price changed before purchase: the order shows the new
-total. Pass the first payment you showed the customer as
-`expected_first_charge_minor` (minor units, optional). Confirm charges exactly
-that amount, or nothing. The order then continues like a confirmed purchase:
+total. `expected_first_charge_minor` is required: the first payment you showed
+the customer, in minor units. Without it, or with a value that is not a whole
+number of 0 or more, the answer is **400** and nothing is confirmed. Confirm
+charges exactly that amount, or nothing. The order then continues like a
+confirmed purchase:
 
 - With enough paid funds it is queued for purchase (`fulfillment_queued`), and
   the first payment is charged once, when the number is bought.
@@ -225,8 +227,16 @@ that amount, or nothing. The order then continues like a confirmed purchase:
   top-up.
 - If the first payment is no longer `expected_first_charge_minor`, the answer is
   **409** "The price changed. Review the updated total and confirm again."
-  Nothing is confirmed, and the order shows the current total.
+  with `reason` `first_payment_changed`, the current `first_charge_minor` and
+  its `currency`. Nothing is confirmed. Show the customer `first_charge_minor`
+  and confirm again with it.
 - An order that is already moving is returned unchanged.
+
+The order's own quote (`GET /v1/number-requests/{request_id}`) shows the full
+first payment. On a plan with an included number, confirm takes the included
+amount off, so the first payment it charges can be lower: an order whose
+quote is $15.00 on a plan that includes $10.00 confirms at 500 ($5.00). The
+409 above names that amount.
 
 Some waiting orders cannot be confirmed. Cancel them and order the number
 again. On the Numbers page they show only **Cancel order**, with the reason:
