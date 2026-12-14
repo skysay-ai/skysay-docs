@@ -24,6 +24,7 @@ Add the `<skysay-agent>` tag and the Skysay embed script to any website:
 | `position` | `inline`, `launcher` | `inline` | `launcher` renders a floating corner chat button that toggles the widget panel. |
 | `theme` | `light`, `dark` | `light` | Controls the iframe color scheme. |
 | `lang` | `en`, `ar`, `de`, `es`, `et`, `fr`, `it`, `ru` | Browser locale | Sets widget UI language and automatically flips to RTL for Arabic (`lang="ar"`). |
+| `auth-token` | One-use HS256 bootstrap JWT | Optional | Immediately stripped from the DOM and handed to the widget iframe over `postMessage` once ready (never placed in URL query strings). |
 
 ## Managing widget settings via API and MCP
 
@@ -37,8 +38,56 @@ Use `GET /v1/agents/{agent_id}/web-chat-widget` (`get_agent_web_chat_widget`) an
 - `max_sessions_per_ip_day`: per-visitor daily new-session cap (`1` to `500`, default `30`).
 - `voice_handoff_enabled`: controls whether the Switch to Voice button appears when live voice is enabled on the public link.
 
+## Signed-in visitor authentication (HS256 JWT)
+
+For logged-in customer portals and apps, you can authenticate website chat visitors without exposing Skysay API keys to the browser. Each signed-in visitor binds cleanly to a canonical person profile (reusing an existing phone/SMS/WhatsApp contact when `phone` is supplied) and keeps their conversation history across reloads.
+
+### 1. Create a per-agent HS256 signing key
+
+Manage signing keys in the agent's **Share & Website Chat** panel or via API / MCP:
+
+- `GET /v1/agents/{agent_id}/web-chat/signing-keys` (`list_agent_web_chat_signing_keys`, scope `agents:read`): list active and revoked key metadata plus active signed-in sessions (plaintext secrets are never returned after creation).
+- `POST /v1/agents/{agent_id}/web-chat/signing-keys` (`create_agent_web_chat_signing_key`, scope `agents:write`): create a per-agent HS256 signing key (`issuer`, optional `label`, optional `expires_in_days` up to `365`; max `5` active keys per agent). Store the one-time `signing_secret` securely on your backend.
+- `DELETE /v1/agents/{agent_id}/web-chat/signing-keys/{kid}` (`revoke_agent_web_chat_signing_key`, scope `agents:write`): revoke a signing key. Omit `revoke_sessions` to rotate cleanly while keeping existing sessions alive, or pass `?revoke_sessions=true` as an immediate kill switch.
+- `POST /v1/agents/{agent_id}/web-chat/sessions/{session_id}/revoke` (`revoke_agent_web_chat_session`, scope `agents:write`): immediately sign out one active website chat session.
+
+### 2. Mint a one-use bootstrap JWT on your backend
+
+Sign a short-lived HS256 JWT (`alg: "HS256"`, `typ: "JWT"`, `kid` set to the key's `kid`) with a TTL of at most `300` seconds:
+
+```json
+{
+  "iss": "https://portal.example.com",
+  "aud": "skysay:web_chat",
+  "sub": "user_42",
+  "jti": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+  "iat": 1796900000,
+  "exp": 1796900120,
+  "org_id": "org_...",
+  "project_id": "prj_...",
+  "agent_id": "agt_...",
+  "name": "Maya Lin",
+  "phone": "+14155550199",
+  "email": "maya@example.com"
+}
+```
+
+### 3. Pass the bootstrap JWT over `postMessage`
+
+Pass the one-use token via the `auth-token` attribute on `<skysay-agent>` or at runtime via `window.Skysay.setAuthToken(slug, jwt)`. Call `window.Skysay.logout(slug)` when your user signs out of your app (visitors can also click **Sign out** inside the chat widget).
+
+```html
+<skysay-agent link="aurora-clinic" mode="chat"></skysay-agent>
+<script src="https://skysay.ai/embed.js" async></script>
+<script>
+  window.Skysay.setAuthToken("aurora-clinic", bootstrapJwt);
+</script>
+```
+
+The widget exchanges the one-use JWT once (enforcing atomic `jti` replay protection) for a revocable opaque session token (`wcs_...`). Cross-channel `do_not_contact` suppressions immediately block authentication, sending, and active SSE streams.
+
 ## Visitor session security and human takeover
 
-- Visitors never receive workspace, project, agent, or API credentials. The web tier issues a short-lived signed visitor token scoped strictly to one slug and conversation ID.
+- Visitors never receive workspace, project, agent, or API credentials. Anonymous visitors receive a short-lived signed visitor token; signed-in visitors receive a revocable opaque session token scoped strictly to one agent and conversation.
 - When a team member takes over the thread in the Messages inbox, automated AI replies pause immediately and staff replies stream live into the visitor's open chat widget over SSE.
 - Clicking **Switch to Voice** lazily loads the voice call panel inside the same frame and logs a continuity note in the chat thread.
