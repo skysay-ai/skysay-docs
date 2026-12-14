@@ -6,8 +6,11 @@ icon: Forward
 
 `transfer_to_human` is a built-in tool your AI agent can invoke mid-call to
 hand the caller to a person. You enable it on the AI agent and give it one
-destination — either a phone number or a tested extension on a verified
-[phone server](/docs/phone-servers); the AI agent proposes when to use it. The
+default destination — either a phone number or a tested extension on a verified
+[phone server](/docs/phone-servers) — and, if callers ask for different teams,
+up to nine more destinations, each with a name (see
+[Several destinations](#several-destinations)). The AI agent proposes when to
+use it. The
 caller's request is the confirmation: there is no read-back before the
 destination is dialed (a workflow **Action** reads it back; see
 [In a workflow](#in-a-workflow)). See
@@ -27,7 +30,8 @@ With Eleven Realtime, while an action runs, the agent cannot hear or answer the 
 
 `transfer_to_human` takes **either** a phone number **or** a verified phone
 server and tested extension — exactly one of the two, never both and never half
-of a phone-server pair. It works on inbound calls, outbound calls, and in a
+of a phone-server pair. The same rule applies to each
+[named destination](#several-destinations). It works on inbound calls, outbound calls, and in a
 workflow's [Transfer step](/docs/agent-workflows#transfer-steps).
 
 In the agent editor, open **Tools → Transfer to a human** and choose **Hand
@@ -67,19 +71,134 @@ For a phone server, `extension` must be a string of **3 to 20 digits** (leading
 zeroes are kept, such as `"0204"`) that has already passed a test call on that
 verified server.
 
+## Several destinations
+
+An AI agent can hand calls to up to **ten** destinations: the default one and
+up to nine more, each with a name such as **Sales** or **Accounts**. During a
+call the AI agent picks the destination whose name fits what the caller asks
+for.
+
+> **Caller (Dana):** "I have a question about my invoice. Can I talk to
+> someone?"
+>
+> **AI agent:** "I'll put you through to Accounts."
+>
+> Extension `204` rings on Acme's phone system and Accounts answers. In
+> **Calls**, the drawer reads `Offered to Accounts: extension 204 on Acme office PBX`.
+
+### What you enter
+
+In the agent editor, open **Tools → Transfer to a human**. Under **Hand over
+to**, the **Other destinations** list holds the named destinations; select
+**Add destination** for each one. For each destination you enter:
+
+- a **name**, such as `Sales`, `Accounts` or `Night line`;
+- an optional **When to use it** line, such as `Invoices and payments`, for a
+  name that does not explain itself;
+- where the call goes: a phone number, or a tested extension on a verified
+  phone server, the same choice as for the default destination.
+
+Once there is another destination, the default destination needs a name too
+(**Name of the default destination**), so the AI agent can choose it.
+
+Skysay checks these rules when you save. The editor shows the broken rule on
+the destination and blocks **Publish**; the API and MCP refuse the save.
+
+- **At most 10 destinations**, the default included. **Add destination**
+  disappears at ten.
+- **Names** are 1 to 40 characters: letters and digits of any language,
+  spaces, and `& ' . , ( ) / -`.
+- **Each destination needs its own name.** Case and spacing are ignored, so
+  `Sales` and `sales` are the same name.
+- **At most 2 digits** in a name or a **When to use it** line, and at most
+  **160 characters** in a **When to use it** line. `Floor 2` and `Team 24` are
+  accepted; `Accounts (204)` or a phone number is refused. This keeps numbers
+  and extensions away from the AI agent, so do not spell one out in words
+  either.
+- **Every phone-server destination is checked like a single one:** a verified
+  phone server in the AI agent's workspace and project, and a tested extension.
+  The reasons in [Only tested extensions can be chosen](#only-tested-extensions-can-be-chosen)
+  apply to each.
+- The same number or extension may sit under two names.
+
+### How the AI agent chooses
+
+- The AI agent is given the names and their **When to use it** lines, never the
+  numbers or extensions.
+- It chooses the name that fits what the caller asks for. When no name fits, it
+  chooses the default destination.
+- The chosen destination is dialled exactly as a single destination is: the
+  same ringing, summary, hand-over limits, policy gate and office hours. Office
+  hours belong to the AI agent or the number and apply to every destination
+  alike; there are no office hours per destination.
+- If the AI agent names a destination that does not exist, the hand-over is
+  refused with `transfer_destination_unknown` and the list of names before
+  anything is dialled, and the AI agent can choose again from that list.
+
+> **Caller:** "Can I talk to someone about a parking ticket?"
+>
+> **AI agent** (no name fits, so it chooses the default): "I'll put you
+> through to our front desk."
+>
+> The front desk rings.
+
+When the chosen destination is refused before dialling, the AI agent tells the
+caller it could not put them through and offers to take a message. Outside
+office hours that holds for every destination. A refusal of one destination
+alone when the AI agent asks for it (a phone server that is no longer verified,
+or one at its hourly hand-over limit) uses no attempt: the AI agent is told to offer a callback
+rather than try another destination, and it can still ask for another one.
+The platform never switches destinations by itself.
+
+> **Caller:** "Accounts, please."
+>
+> Accounts' phone server is at its hourly hand-over limit, so the hand-over is
+> refused before anything rings.
+>
+> **AI agent:** "I couldn't put you through to Accounts just now. Shall I take
+> a message so they call you back?"
+
+### Through the API or MCP
+
+The default destination keeps its fields on the tool entry and gains `label`
+(its name) and an optional `when`. `other_destinations` holds up to nine more,
+each with a `label`, an optional `when`, and exactly one destination:
+`phone_number` (with an optional `country`), or `phone_server_id` and
+`extension`.
+
+```json
+{
+  "type": "builtin",
+  "name": "transfer_to_human",
+  "label": "Front desk",
+  "phone_number": "+12025550100",
+  "other_destinations": [
+    {"label": "Sales", "when": "New orders and prices", "phone_server_id": "psrv_...", "extension": "0201"},
+    {"label": "Accounts", "when": "Invoices and payments", "phone_server_id": "psrv_...", "extension": "0204"},
+    {"label": "Night line", "phone_number": "+12025550111"}
+  ]
+}
+```
+
+The field is the same, with the same checks, in `POST /v1/agents`,
+`PATCH /v1/agents/{agent_id}` and `PATCH /v1/agents/{agent_id}/voice-stack`
+(`tools`), and in the MCP tools `create_agent`, `update_agent` and
+`set_agent_voice_stack`. An AI agent without `other_destinations` works exactly
+as before.
+
 ## Hand over to a phone server
 
 An AI agent can hand a live call directly to an extension on your own phone
 system (PBX) that you have added and verified in
 [Settings → Phone servers](/docs/phone-servers#tested-extensions).
 
-<Diagram name="transfer-to-a-phone-server.svg" alt="A hand-over to a phone server: the caller asks for a person or says yes to an offer, your AI agent starts the hand-over while staying on the line, and Skysay checks that the phone server is verified, the extension is tested, and workspace limits allow it (refusing before dialling if not). Skysay dials the extension on your phone system showing the server's Skysay number for up to 25 seconds by default; when answered, the AI agent gives a one-sentence summary before connecting the caller and person to talk, and if nobody answers, the caller returns to the AI agent to leave a message." />
+<Diagram name="transfer-to-a-phone-server.svg" alt="A hand-over to a phone server: the caller asks for a person or says yes to an offer, your AI agent starts the hand-over while staying on the line, and Skysay checks that the phone server is verified, the extension is tested, and workspace limits allow it (refusing before dialling if not). Skysay dials the extension on your phone system showing the other person's number for up to 25 seconds by default; when answered, the AI agent gives a one-sentence summary before connecting the caller and person to talk, and if nobody answers, the caller returns to the AI agent to leave a message." />
 
 > Tom calls Acme and the AI agent answers. Tom disputes an invoice, so the AI
 > agent says it will put him through to billing. Extension `204` rings on
-> Acme's phone system, showing Acme's Skysay number (`+1 555 0100`). Anna picks
-> up, hears the AI agent tell her in one sentence why Tom is calling, and then
-> Tom and Anna talk.
+> Acme's phone system, showing Tom's own number. Anna picks up, hears the AI
+> agent tell her in one sentence why Tom is calling, and then Tom and Anna
+> talk.
 
 ### Only tested extensions can be chosen
 
@@ -97,7 +216,7 @@ target with `400` naming the reason:
 | `phone_server_not_found` | The phone server does not exist in this workspace or project. |
 | `phone_server_unavailable` | The phone server's connection is not ready. |
 | `phone_server_not_verified` | The phone server is not verified. |
-| `phone_server_number_invalid` | The phone server's Skysay number is no longer valid. |
+| `phone_server_number_invalid` | The phone server's number can no longer be used (released, or its ownership on your own SIP trunk is no longer confirmed). |
 | `phone_server_extension_invalid` | The extension is not a string of 3 to 20 digits. |
 | `phone_server_extension_not_tested` | The extension is not on the server's tested extensions list. |
 
@@ -105,8 +224,10 @@ target with `400` naming the reason:
 
 1. The AI agent tells the caller it will put them through.
 2. Skysay dials the extension through the phone server's own connection,
-   showing the phone server's Skysay number as caller ID (not the original
-   caller's number). The phone rings for up to **25 seconds** by default.
+   showing the other person's number as caller ID: the caller's on a call in,
+   the person the AI agent called on a call out. When that number is withheld
+   or incomplete, it shows your number on that call. The phone rings for up to
+   **25 seconds** by default.
 3. When the person answers, they hear the AI agent's one-sentence summary of
    why the caller is calling, and then the caller and the person talk. Either
    side can hang up.
@@ -114,7 +235,7 @@ target with `400` naming the reason:
    a message, the same as for a hand-over to a phone number.
 
 If the phone server changes between the hand-over starting and the dial — the
-server was edited, its Skysay number changed, or the extension is no longer on
+server was edited, its number changed, or the extension is no longer on
 the tested list — Skysay refuses the hand-over and the caller hears the AI
 agent's usual "could not transfer" path.
 
@@ -125,7 +246,10 @@ your own PBX websocket, the same as for phone numbers.
 In **Calls**, the call's drawer shows the extension and server name in the same
 form as a hand-over to a phone number:
 `Offered to extension 204 on Acme office PBX` (where a phone-number hand-over
-reads `Offered to +12025550100`).
+reads `Offered to +12025550100`). A hand-over to a
+[named destination](#several-destinations) names it first:
+`Offered to Accounts: extension 204 on Acme office PBX`, or
+`Offered to Front desk at +12025550100`.
 
 ### Limits, policy and billing
 
@@ -143,8 +267,8 @@ reads `Offered to +12025550100`).
   number.
 - **Tested extensions:** a phone server holds up to **20 tested extensions**.
   A 21st is refused until a change to the server's address, port, transport,
-  login, password or Skysay number clears the list; every extension then needs
-  a new test.
+  login, password or number clears the list; every extension then needs a new
+  test.
 - **Changing a phone server during a hand-over:** if you change a phone
   server's address at the very moment a hand-over to it is being dialled, that
   one call can ring the newly entered address before it has been tested. Change
@@ -152,10 +276,11 @@ reads `Offered to +12025550100`).
 - **Billing:** the handed-over leg has no fee of its own and no hold; the
   parent call is billed as before.
 
-Routing a number's incoming calls or backup directly to a phone server, sending
-the original caller's number as caller ID to your phone system, extensions
-shorter than 3 digits or containing letters, and phone-server hostnames are not
-supported.
+A number's phone backup going directly to a phone server, and extensions
+shorter than 3 digits or containing letters, are not supported. A number's
+incoming calls can go directly to a phone server with a number rule (see
+[Send a number's calls to your phone server](/docs/phone-servers#send-a-numbers-calls-to-your-phone-server)),
+and a phone server's address can be a domain name.
 
 ## When the agent decides to transfer
 
@@ -183,7 +308,10 @@ straight away. It does not read the destination back or ask a second yes-or-no
 question.
 
 The tool takes an optional `reason`, which the agent supplies to describe why
-it handed the call over.
+it handed the call over. On an AI agent with
+[named destinations](#several-destinations) it also takes an optional
+`destination`, one of the names; without it, the default destination is
+dialled.
 
 ## What the caller hears while it rings
 
@@ -239,7 +367,11 @@ transfer's outcome, so an answered transfer is not described as failed.
 
 Each call tries to reach a person once. After a transfer that was called off,
 the agent cannot transfer again on that call; it offers to save a callback
-instead.
+instead. After a hand-over has rung, the call does not ring a second
+destination. If the chosen destination is refused before it rings (for example
+a phone server that is no longer verified, or one at its hourly hand-over
+limit), the AI agent is told to offer a callback, and it can still ask for
+another destination.
 
 <Callout type="warn" title="Transfers are policy-gated">
   Every transfer passes your workspace's outbound policy gate and audit controls.
@@ -255,7 +387,8 @@ instead.
 An AI agent with a [workflow](/docs/agent-workflows) does not decide on its
 own: an **Action** using `transfer_to_human` reads back this same destination,
 waits for an explicit yes, and then permits one dial attempt per call through
-the same policy gate. See
+the same policy gate. A transfer step always dials the default destination; it
+does not choose one of the [named destinations](#several-destinations). See
 [Transfer steps](/docs/agent-workflows#transfer-steps).
 
 ## What the tool reports back

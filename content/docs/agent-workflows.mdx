@@ -1157,6 +1157,22 @@ number. A later explicit yes permits one dial attempt; a no or changed request
 does not. The workspace's outbound policy and the tool's destination
 restrictions still apply.
 
+A transfer step dials the AI agent's **default destination**. When the AI agent
+has [several named destinations](/docs/transfer-to-a-human#several-destinations),
+the step does not choose among them, and the read-back says the default
+destination's name instead of the step's name: with a default named
+“Front desk”, a step called “Transfer to reception” says “I'll connect you to
+Front desk”. A step whose arguments name a destination (possible only through
+the API) is refused with `policy_reason` `transfer_destination_unknown`: it
+takes `on_error` and dials nothing.
+
+> **Caller** (on a workflow AI agent that has Accounts as a named destination):
+> “I have a billing question, can I speak to someone?”
+>
+> The workflow reaches its “Transfer to reception” step. The AI agent says
+> “I'll connect you to Front desk. Shall I go ahead?”, the caller says yes, and
+> the front desk rings, not Accounts.
+
 After the dial is accepted, the workflow waits for its actual outcome. An
 answered call connects the caller and person, ending the workflow with status
 `transferred`. A busy line, no answer, rejection or failure takes `on_error`;
@@ -1172,8 +1188,9 @@ seconds, until the person answers or the ring time ends. The workflow says
 nothing over the ringing. A hand-over to a phone number dials from your number
 the caller reached (inbound) or the number the call was placed from (outbound);
 a hand-over to a phone server dials the tested extension through the phone
-server's own connection, showing the phone server's Skysay number. Transfer
-Actions run on Standard and GPT-Live workflows alike.
+server's own connection, showing the other person's number, or your number on
+that call when theirs is withheld. Transfer Actions run on Standard and
+GPT-Live workflows alike.
 
 The run's trace records how the step went: `tool_status` `success` when the
 person answered, otherwise `error` with a `policy_reason` such as
