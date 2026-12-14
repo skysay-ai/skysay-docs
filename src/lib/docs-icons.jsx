@@ -38,6 +38,7 @@ import {
   CreditCard,
   Cube,
   DatabaseSearch,
+  DatabaseCheck,
   DatabaseTag,
   DataTransferBoth,
   Dialpad,
@@ -216,6 +217,7 @@ const ICONS = {
 
   // --- Customer applications ---
   DataTransferBoth,
+  DatabaseCheck,
   Cube,
   Megaphone,
   Group,
