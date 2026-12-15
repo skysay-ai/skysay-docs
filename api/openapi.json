@@ -24115,6 +24115,92 @@
         ]
       }
     },
+    "/v1/number-requests/{request_id}/cancel": {
+      "post": {
+        "description": "Nothing is charged and the request never buys a number afterwards. Canceling a canceled request returns it unchanged.",
+        "operationId": "cancelNumberRequest",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The canceled number request"
+          },
+          "404": {
+            "description": "No number request with this id in the workspace"
+          },
+          "409": {
+            "description": "The purchase is in progress, the request already has a number, or it is closed; the message says which"
+          }
+        },
+        "summary": "Cancel a number request that has not bought a number",
+        "tags": [
+          "Numbers"
+        ]
+      }
+    },
+    "/v1/number-requests/{request_id}/confirm": {
+      "post": {
+        "description": "For a request returned after its price changed. expected_first_charge_minor is required: the first payment you showed the customer. If the first payment is now different, nothing is confirmed and the 409 (reason first_payment_changed) carries the current first_charge_minor and currency: show the customer first_charge_minor and confirm again with it. The request's own quote (GET /v1/number-requests/{request_id}) shows the gross first payment, before a plan's included number is taken off. The request continues like a confirmed order: with too little balance it waits for funds (status payment_required). Confirming a request that is already moving returns it unchanged. A request saved without a purchase confirmation is not confirmed: cancel it and order the number again.",
+        "operationId": "confirmNumberRequest",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "expected_first_charge_minor": {
+                    "description": "The first payment you showed the customer, in minor units of the request's currency.",
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "expected_first_charge_minor"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The confirmed number request with its next status"
+          },
+          "400": {
+            "description": "expected_first_charge_minor is missing or is not a whole number of 0 or more"
+          },
+          "404": {
+            "description": "No number request with this id in the workspace"
+          },
+          "409": {
+            "description": "The first payment differs from expected_first_charge_minor (reason first_payment_changed, with the current first_charge_minor and currency: show the customer first_charge_minor and confirm again with it), the request was saved without a purchase confirmation or its number must be chosen again (cancel it and order again), it was canceled, or it does not need confirmation; error inbound_coverage_missing as for POST /v1/number-requests"
+          }
+        },
+        "summary": "Confirm and pay for a number request that waits for confirmation",
+        "tags": [
+          "Numbers"
+        ]
+      }
+    },
     "/v1/numbers": {
       "get": {
         "description": "One bounded page, newest first, as an object: the items under `numbers` and `pagination`. Follow `pagination.next_cursor` while `pagination.has_more` is true; a walk returns every row that exists for the whole walk exactly once.",
