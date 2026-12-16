@@ -24,7 +24,7 @@ Add the `<skysay-agent>` tag and the Skysay embed script to any website:
 | `position` | `inline`, `launcher` | `inline` | `launcher` renders a floating corner chat button that toggles the widget panel. |
 | `theme` | `light`, `dark` | `light` | Controls the iframe color scheme. |
 | `lang` | `en`, `ar`, `de`, `es`, `et`, `fr`, `it`, `ru` | Browser locale | Sets widget UI language and automatically flips to RTL for Arabic (`lang="ar"`). |
-| `auth-token` | One-use HS256 bootstrap JWT | Optional | Immediately stripped from the DOM and handed to the widget iframe over `postMessage` once ready (never placed in URL query strings). |
+| `auth-token` | One-use HS256 bootstrap JWT | None | Signs the visitor in (see below). Immediately stripped from the DOM and handed to the widget iframe over `postMessage` once ready (never placed in URL query strings). |
 
 ## Managing widget settings via API and MCP
 
@@ -44,16 +44,16 @@ For logged-in customer portals and apps, you can authenticate website chat visit
 
 ### 1. Create a per-agent HS256 signing key
 
-Manage signing keys in the agent's **Share & Website Chat** panel or via API / MCP:
+In the workspace, open the AI agent's **Share** section. With **Website text chat widget** switched on, **Signed-in visitor identity** lists the keys and their active sessions and creates new keys. Over the API and MCP:
 
 - `GET /v1/agents/{agent_id}/web-chat/signing-keys` (`list_agent_web_chat_signing_keys`, scope `agents:read`): list active, expired, and revoked key metadata (plaintext secrets are never returned after creation). Active signed-in sessions (with optional `sessions_cursor` pagination and `subject` filtering) are included when the credential also holds `sms:read`.
 - `POST /v1/agents/{agent_id}/web-chat/signing-keys` (REST API only, scopes `agents:write`, `sms:read`, and `sms:send`): create a per-agent HS256 signing key (`issuer`, optional `label`, optional `expires_in_days` up to `365`; max `5` active keys per agent). Store the one-time `signing_secret` securely on your backend. Signing-key creation is intentionally REST-only so plaintext secrets never enter MCP model context.
 - `DELETE /v1/agents/{agent_id}/web-chat/signing-keys/{kid}` (`revoke_agent_web_chat_signing_key`, scope `agents:write`): revoke a signing key. Omit `revoke_sessions` to rotate cleanly while keeping existing sessions alive, or pass `?revoke_sessions=true` as an immediate kill switch.
-- `POST /v1/agents/{agent_id}/web-chat/sessions/{session_id}/revoke` (`revoke_agent_web_chat_session`, scope `agents:write`): immediately sign out one active website chat session and return a minimal revocation receipt (`id`, `status`, `revoked_at`).
+- `POST /v1/agents/{agent_id}/web-chat/sessions/{session_id}/revoke` (`revoke_agent_web_chat_session`, scope `agents:write`): immediately sign out one active website chat session. The response's `session` holds `id`, `status` (`revoked`) and `revoked_at`.
 
 ### 2. Mint a one-use bootstrap JWT on your backend
 
-Sign a short-lived HS256 JWT (`alg: "HS256"`, `typ: "JWT"`, `kid` set to the key's `kid`) with a TTL of at most `300` seconds. Include the optional `phone` claim (strict E.164) only when your backend has verified the user's phone number, because Skysay uses it to unify CRM identities across voice, SMS, WhatsApp, and website chat:
+Sign a short-lived HS256 JWT (`alg: "HS256"`, `kid` set to the key's `kid`; `typ`, if sent, is `"JWT"`) with a TTL (`exp` minus `iat`) of at most `300` seconds. `iss` must equal the key's issuer, `aud` is `skysay:web_chat`, and `org_id`, `project_id` and `agent_id` must be those of the AI agent. Include the optional `phone` claim (strict E.164) only when your backend has verified the user's phone number, because Skysay uses it to unify CRM identities across voice, SMS, WhatsApp, and website chat:
 
 ```json
 {
@@ -76,9 +76,11 @@ Sign a short-lived HS256 JWT (`alg: "HS256"`, `typ: "JWT"`, `kid` set to the key
 
 Pass the one-use token via the `auth-token` attribute on `<skysay-agent>` or at runtime via `window.Skysay.setAuthToken(slug, jwt)`. On pages mounting multiple chat frames for the same agent, pass an async provider function `window.Skysay.setAuthToken(slug, () => fetchFreshJwt())` so each frame receives its own one-use `jti`. Call `await window.Skysay.logout(slug)` before redirecting when your user signs out of your app so the iframe clears storage and revokes the server session first (visitors can also click **Sign out** inside the chat widget).
 
+`window.Skysay` exists once the embed script has run. Load it without `async` before you call it, as below, or call it from the script's `load` event.
+
 ```html
 <skysay-agent link="aurora-clinic" mode="chat"></skysay-agent>
-<script src="https://skysay.ai/embed.js" async></script>
+<script src="https://skysay.ai/embed.js"></script>
 <script>
   window.Skysay.setAuthToken("aurora-clinic", bootstrapJwt);
 </script>
