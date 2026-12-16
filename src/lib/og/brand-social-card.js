@@ -1,5 +1,5 @@
 // Canonical Skysay social preview card renderer (1200x630 Daylight Studio +
-// Sunrise-Lens Voice Orb).
+// 7B-4 Winged Flock Voice Orb).
 //
 // Owned by skysay/skysay and synced byte-for-byte into skysay-docs and
 // skysay-blog via scripts/brand/sync-social-card-kit.py (verified by SHA-256
@@ -16,7 +16,7 @@ import React from "react";
 const h = React.createElement;
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
-export const BRAND_SOCIAL_CARD_REV = "v2";
+export const BRAND_SOCIAL_CARD_REV = "v3";
 export const BRAND_SOCIAL_CARD_SIZE = { width: 1200, height: 630 };
 export const BRAND_SOCIAL_DOMAIN = "skysay.ai";
 
@@ -437,7 +437,7 @@ export function buildBrandSocialCardElement({
         ctaNode,
       ].filter(Boolean),
     ),
-    // Pre-rendered 2x Sunrise-Lens WebGL Voice Orb PNG
+    // Pre-rendered 2x 7B-4 Winged Flock Voice Orb PNG
     h(
       "div",
       {
