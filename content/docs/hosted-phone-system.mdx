@@ -116,9 +116,8 @@ In your phone system, add a route for this client to Skysay:
 
 Make sure the client's carrier sends calls to the client's number to your
 phone system, and your phone system sends them on to Skysay through the
-route above. Do this **before** you add the number: Skysay checks the number
-with a call through that path as soon as you add it (see
-[Confirm each number](#confirm-each-number)).
+route above. The first call that comes through that path confirms the number
+(see [Confirm each number](#confirm-each-number)).
 
 - Your phone system must accept the carrier's calls: its signalling and its
   media (audio), on your phone system and on your firewall, not only
@@ -151,83 +150,31 @@ Contact support to move it.
 
 ## Confirm each number
 
-When you add a number, Skysay checks it by itself, with no step from you or
-from Skysay:
+The first incoming call to the client's number through your phone system
+confirms it. After you add the number, call it once from any phone:
 
-1. Skysay calls the client's number over the public phone network from its own
-   check number.
-2. The carrier sends that call to your phone system, and your phone system
+1. The carrier sends the call to your phone system, and your phone system
    sends it on to Skysay through the client's route.
-3. Skysay answers it by itself and plays an eight-digit code twice as keypad
-   tones. When it hears the code on the client's connection, the number reads
-   **Confirmed**.
+2. The client's AI agent answers. The number reads **Confirmed**, and the
+   client's AI agent can now call out with it.
 
-For that, your phone system must:
+Until then the number reads **Waiting for the first incoming call**. Incoming
+calls work from the moment you add the number; only calls out wait for the
+confirmation.
 
-- **Keep the incoming caller ID**. Skysay compares the last digits, so a
-  different prefix in front of its check number is fine. A withheld caller ID
-  also works, but during a number's two-minute check a real caller with a
-  withheld number can reach the check instead of the AI agent and hear
-  silence. If your
-  phone system replaces it with a different number, such as the client's main
-  number, the check call reaches the client's AI agent like any call and the
-  check fails with "Our call didn’t reach this connection. Make sure your
-  carrier sends this number’s incoming calls to Skysay’s SIP server from the
-  addresses on this connection, then check again." even though the call
-  arrived. When you see that reason, check the caller ID your phone system
-  sends, not only the carrier's route.
-- **Pass keypad tones after the call is answered**, as RFC 4733 events or as
-  tones in the audio.
+A call Skysay refuses does not confirm the number, for example a call while
+the connection is paused (see
+[Paused calls](/docs/sip-trunk-setup#paused-calls)). A confirmed number stays
+confirmed when you later change your phone system's address.
 
-The check takes at most two minutes. If it fails, the number reads **Not
-confirmed** with the reason; the reasons are in
-[When something doesn't work](/docs/sip-trunk-setup#when-something-doesnt-work).
-Right after a number is confirmed, **Skysay is open to your carrier** can
-read **Opening…** for about half a minute; calls are not affected.
-
-The first check can run before Skysay has opened for your phone system's
-address, which takes up to about a minute after you add the first number. If
-it fails with "Our call didn't reach this connection", wait until **Settings**
-reads **Saved** and **Skysay is open to your carrier** reads **Open**, then
-select **Check again**. **Check again** is offered on a number that reads
-**Not confirmed**; while it reads **Checking…**, wait for the result.
-
-If the number reads "Not checked yet", Skysay could not start the check when
-you added it (for example, too many checks were running at once): select
-**Check again**.
-
-A number can be checked **three times an hour**: after three failed checks,
-wait before you try again, so fix the route before each check. A workspace
-can run ten checks an hour and thirty a day.
-
-### After the first 24 hours
-
-Until a number on the connection is confirmed, Skysay accepts calls from your
-phone system's address for this connection for **24 hours** after you last
-save the connection, add a number or select **Check again**. A confirmed
-number keeps it open for as long as the number stays confirmed. Saving the
-connection unchanged opens it for another 24 hours.
-
-A paused connection refuses its calls even with a confirmed number; see
-[Paused calls](/docs/sip-trunk-setup#paused-calls).
-
-Another client's connection with a confirmed number on the same address, or a
-verified phone server at that address, also keeps the address open. Do not
-rely on that: confirm every client's number.
-
-> Harbour Vet is Kestrel Voice's first client. Its number's check failed
-> because the carrier route was not ready yet, and nobody selected **Check
-> again**. On day one, a caller dials the clinic and the AI agent answers.
+> Harbour Vet is Kestrel Voice's first client. Kestrel Voice adds the clinic's
+> number and rings it from a desk phone.
 >
-> On day two, 25 hours after the number was added, nothing keeps the address
-> open: Harbour Vet's number was never confirmed and no other client is set up.
-> A caller dials Harbour Vet, hears ringing, then your phone system's failure
-> tone. Harbour Vet's AI agent never hears the call, and **Skysay is open to
-> your carrier** reads **Not open**.
+> AI agent: "Harbour Vet, how can I help?"
 >
-> To recover, save Harbour Vet's connection without changes, wait until
-> **Skysay is open to your carrier** reads **Open**, then select **Check
-> again**. Checking straight away can race the opening, as on the first day.
+> Kestrel Voice hangs up. The number now reads **Confirmed**, and the next
+> morning Harbour Vet's AI agent calls a pet owner back about an appointment,
+> with the clinic's number as caller ID.
 
 ## Hand calls back to the client's staff
 
@@ -339,28 +286,13 @@ To move your phone system to a new address without losing calls:
    accepts calls from either.
 4. Once no call uses the old address, save each connection with only the new
    address, and wait until **Settings** reads **Saved** again.
-5. Select **Check again** on each number to confirm it on the new address.
 
-Each change of addresses means every number needs a new check. Until it
-passes:
+Confirmed numbers stay confirmed: calls out and hand-overs to staff keep
+working through the move.
 
-- incoming calls follow the 24-hour rule in
-  [After the first 24 hours](#after-the-first-24-hours), counted from your
-  last save, number added or **Check again**;
-- a client's phone server whose **Number your phone system sees** is a number
-  on that connection refuses hand-overs, so the AI agent cannot put callers
-  through to staff.
-
-> Kestrel Voice saves its new address on Harbour Vet's connection at 10:00,
-> and confirms the number again at 10:20. At 10:10 a caller asks Harbour Vet's
-> AI agent for reception. The hand-over is refused, and the AI agent tells
-> the caller it cannot put them through right now. After 10:20 hand-overs
-> work again.
-
-**Check again** appears once the open check has closed, which can take up to
-two minutes. A workspace has 30 saves an hour, shared by its SIP connections
-and phone servers; saving a connection that is already **Saved** without
-changes does not use one.
+A workspace has 30 saves an hour, shared by its SIP connections and phone
+servers; saving a connection that is already **Saved** without changes does
+not use one.
 
 If a client's phone server uses a domain name and the name now points to the
 new address, start a test call on that phone server so Skysay looks the name
@@ -381,4 +313,4 @@ workspace words map to these fields:
 | **Settings** reads **Saved** | `setup.state`: `applied` |
 | **Skysay is open to your carrier** reads **Open** | `setup.network`: `admitted` |
 | **Confirmed** | the number's `ownership.status`: `confirmed` |
-| **Check again** | `POST /v1/sip-connections/{connection_id}/numbers/{number_id}/ownership-checks`; on a confirmed number it is refused with `409` `sip_ownership_already_confirmed` |
+| **Waiting for the first incoming call** | the number's `ownership.status`: `not_confirmed` |

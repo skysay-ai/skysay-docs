@@ -74,9 +74,8 @@ works.
 
 - **Settings** shows whether Skysay saved and set up the connection.
 - **Skysay is open to your carrier** opens automatically for your carrier's
-  addresses once you add a number for incoming calls. Until one of the
-  connection's numbers is confirmed, it stays open for 24 hours after you last
-  save the connection, add a number or check again.
+  addresses once you add a number for incoming calls, and stays open while
+  the connection has one.
 - **Calls out** shows where Skysay sends your calls.
 - **Skysay can reach your carrier:** select **Check reachability**. Within a
   few minutes the row shows the status your carrier's SIP server answered, in
@@ -98,18 +97,15 @@ audio agent costs a flat $0.05 per minute, plus $0.03 per minute for its
 transcript. A text-only AI agent can't answer
 on your own trunk.
 
-When you add a number, Skysay calls it once through the phone network to
-confirm it's yours. Nobody needs to answer: the call comes back to Skysay
-through your carrier, and the check usually takes under a minute. The
-**Ownership** column then shows one of:
+The first incoming call to a number through your carrier confirms it's
+yours: call the number once, and let its AI agent answer. The **Ownership**
+column shows one of:
 
+- **Waiting for the first incoming call:** the number can't call out yet.
 - **Confirmed:** the number can call out. Calls out always show that number
   as caller ID.
-- **Checking…:** the check call is on its way. The page updates by itself.
-- **Not confirmed:** the check didn't succeed. The row says why; fix it at
-  your carrier, then select **Check again**.
 - **Needs support:** the number takes no incoming calls on this connection,
-  so Skysay can't call it to confirm it. Contact support to confirm it.
+  so no call can confirm it. Contact support to confirm it.
 
 Incoming calls work as soon as the number is added. Calls out with a number
 start once it's confirmed.
@@ -221,9 +217,9 @@ step 4. In FusionPBX:
    leave FusionPBX from port `5080` unless you changed it. Allow the Skysay addresses from the panel to answer
    on that port, and allow your audio ports (RTP; `16384`–`32768` UDP unless
    you changed them).
-4. **Your carrier's calls to the number.** For the ownership check, and for
-   real callers, the carrier's calls to the number must reach FusionPBX and
-   go on to the gateway:
+4. **Your carrier's calls to the number.** For the first call that confirms
+   the number, and for every real caller, the carrier's calls to the number
+   must reach FusionPBX and go on to the gateway:
    - **Accept the carrier.** Add each network the carrier sends calls from to
      **Advanced** > **Access Controls** > **providers** as a node with type
      `allow`. Without it, FusionPBX asks every carrier call for a login (`407`)
@@ -240,7 +236,7 @@ step 4. In FusionPBX:
      step 1, and the number in a format you chose on the connection.
    - **Not through an outbound route.** FusionPBX's outbound routes set
      `effective_caller_id_number=${outbound_caller_id_number}`, which replaces
-     Skysay's check number as caller ID, and the check fails.
+     the real caller's number as caller ID.
 
 To have the call show its caller in Skysay, set **Outbound Caller ID Number**
 on the extensions that call the AI agent and **Caller ID In From** to `True`
@@ -264,20 +260,15 @@ showed in Skysay.
   names, ranges wider than `/16`, and private, reserved or documentation
   addresses are refused, as are addresses Skysay's own carriers use. A range
   starts at its first address (`a.b.c.0/24`, not `a.b.c.1/24`).
-- **Not confirmed, "Our call didn't reach this connection":** make sure your
-  carrier sends the number's incoming calls to the Skysay SIP server, from the
+- **Still waiting for the first incoming call after you called the
+  number:** the call didn't reach this connection. Make sure your carrier
+  sends the number's incoming calls to the Skysay SIP server, from the
   addresses on the connection, in a number format the connection lists. Then
-  select **Check again**.
-- **Not confirmed, "its code wasn't heard":** the call arrived, but the keypad
-  tones on it didn't. Ask your carrier to pass keypad tones (DTMF) on calls,
-  then check again.
-- **Too many checks:** checks are limited per number and per workspace; the
-  message says when to try again.
+  call the number again.
 - **Already connected:** a number can be on one connection in all of Skysay.
   If it's connected somewhere you don't recognise, contact support.
-- **Changing the carrier's addresses or SIP server:** every number is checked
-  again after the change, and calls out with a number wait for its new
-  confirmation.
+- **Changing the carrier's addresses or SIP server:** confirmed numbers stay
+  confirmed and keep calling out.
 
 ## Paused calls
 
