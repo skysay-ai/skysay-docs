@@ -1,0 +1,135 @@
+---
+title: Shopify order confirmation calls
+description: Call every new cash-on-delivery order in your Shopify store to confirm it, and get the answer back on the order as a tag and a note line.
+icon: ShoppingCart
+---
+
+Install the Skysay app in your Shopify store and switch on **Order
+confirmation calls**. Each new cash-on-delivery order is called once to
+confirm it. The answer goes back on the order as one tag and one note line,
+so you can filter your orders by it before you ship.
+
+## Switch the calls on
+
+1. Open the Skysay app in your Shopify admin.
+2. Under **Order confirmation calls**, choose the language and the voice of
+   the call. The call is offered in English, Estonian and Arabic today;
+   more languages appear here as they become available.
+3. Choose the calling hours: the days and the time of day calls may go out.
+   They start as Monday to Saturday, 9:00 to 19:00, in the store's own time
+   zone, which Skysay takes from your Shopify settings.
+4. Choose how many minutes to wait after an order before calling (10 by
+   default) and the payment methods that count as cash on delivery. Shopify's
+   **Cash on Delivery (COD)** is selected for you.
+5. Tick **Permission to call** to confirm that your shoppers gave you their
+   phone number for calls about their order.
+6. Choose **Switch on**.
+
+You need an active caller number in the store's Skysay workspace. Calls are
+placed only while your balance covers them. Normal Skysay calling rules, the
+do-not-call list and billing apply.
+
+Choose the language before you switch the calls on for the first time; it
+stays fixed after that. To change the voice or calling hours, switch the calls
+off first. You can change the waiting time and the payment methods at any
+time.
+
+## Which orders are called
+
+An order is called when all of these are true:
+
+- It was placed after you switched the calls on.
+- One of its payment methods is in your list.
+- It has a phone number: the order's, then the shipping address's, then the
+  billing address's.
+- That number is not on your workspace's do-not-call list.
+
+Just before the call, Skysay reads the order again. An order that was
+cancelled or fulfilled in the meantime is not called.
+
+An order that arrives while Skysay is briefly unreachable is still found: the
+app checks for new orders every five minutes as well.
+
+## What the shopper hears
+
+The call says it is your store's automated assistant, greets the shopper by
+first name, names the items and the total, then asks the shopper to confirm.
+It does not say the delivery address. For example:
+
+> **Agent:** Hello Mia, this is the automated assistant of Corner Bakery
+> calling about your order of 2 x Sourdough loaf for 12.00 EUR, cash on
+> delivery. Can I confirm the order?
+>
+> **Mia:** Who is this?
+>
+> **Agent:** This is the automated assistant of Corner Bakery, calling about
+> the order you just placed. Can I confirm the order?
+>
+> **Mia:** Yes, that's right.
+>
+> **Agent:** Thank you, your order is confirmed. Goodbye.
+
+The whole call is in the language you chose. A shopper who answers in
+another language is not followed into it: the agent asks again in the call's
+language, and when no clear answer comes the order gets `skysay-no-decision`.
+
+When nobody answers, or the line is busy, Skysay tries again two hours later,
+up to three calls in all.
+
+## Read the answer on the order
+
+| Tag | What happened |
+| --- | --- |
+| `skysay-confirmed` | The shopper confirmed the order. |
+| `skysay-cancel-requested` | The shopper asked to cancel. Cancel it in Shopify yourself. |
+| `skysay-no-decision` | The shopper answered but gave no clear yes or no, or asked not to be called again. |
+| `skysay-not-reached` | Nobody answered after the last call, or the call could not be placed. |
+
+The note line reads, for example, `Skysay: confirmed by phone, 8 Sep 10:20`,
+in the store's time zone. Your own tags and note stay as they are.
+
+When a shopper asks not to be called again, their number goes on your
+workspace's do-not-call list, and their later orders are not called.
+
+## Switch off or uninstall
+
+Choose **Switch off** to stop. Orders waiting for their first call, or for
+another try, are not called. A call that is already ringing finishes, and its
+answer still goes on the order.
+
+Uninstalling the app does the same. When you install it again, the calls stay
+off until you switch them on.
+
+## Use the API or MCP
+
+The same settings are available to an API key or an MCP client of the store's
+workspace:
+
+- `GET /v1/store-triggers` (`calls:read`) reads the connected store and its
+  order calls. `payment_method_options` lists each payment method name
+  offered, and any saved name no option matches, as `{name, selected}`;
+  `selected` is true when orders paid with it are called (names match with
+  spaces trimmed and letter case ignored).
+- `PATCH /v1/store-triggers/cod_confirmation` (`calls:write`) changes
+  `delay_minutes`, `payment_methods`, `calling_windows`, `time_zone`,
+  `language`, `voice`, `attested` (with an optional `attestation_language`,
+  the language the statement was read in; by default the call's language,
+  and Skysay records its own statement in that language) or `enabled`. `language` is one of the codes in the
+  trigger's `language_options` (today `en`, `et` and `ar`); another is
+  refused with the reason `language_not_offered`, and a change after the
+  first switch-on with `language_fixed`. A refused switch-on names its `reason`: `not_attested`, `no_voice`,
+  `order_access_missing`, `no_caller_number` or `not_authorized` (calls are
+  not allowed for the workspace right now, or its first launch is held for
+  review). A switch-on whose call campaign was ended in Campaigns answers 409:
+  delete that campaign in Campaigns to switch the calls on again. A switch-on
+  while the calls are on but their campaign is not running answers 409:
+  switch the calls off, then on. A new language once the call campaign has
+  run answers 409.
+- The MCP tools are `list_store_triggers` and `update_store_trigger`.
+
+```bash
+curl -X PATCH https://api.skysay.ai/v1/store-triggers/cod_confirmation \
+  -H "Authorization: Bearer sky_..." \
+  -H "Content-Type: application/json" \
+  -d '{"delay_minutes": 20}'
+```
