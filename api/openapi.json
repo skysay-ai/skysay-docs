@@ -220,6 +220,20 @@
             "maxItems": 10,
             "type": "array"
           },
+          "telegram_channel_account_id": {
+            "maxLength": 120,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "telegram_chat_id": {
+            "maxLength": 40,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "trigger_mode": {
             "default": "every_call",
             "enum": [
@@ -233,6 +247,34 @@
           "webhook_enabled": {
             "default": false,
             "type": "boolean"
+          },
+          "whatsapp_channel_account_id": {
+            "maxLength": 120,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "whatsapp_recipient_phone": {
+            "maxLength": 40,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "whatsapp_template_language": {
+            "maxLength": 48,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "whatsapp_template_name": {
+            "maxLength": 128,
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "type": "object"
@@ -2870,7 +2912,7 @@
         "type": "object"
       },
       "BuiltinAgentTool": {
-        "description": "A built-in tool the AI agent can invoke during a call. For `transfer_to_human`, set exactly one destination: either `phone_number` (full E.164, e.g. `+12025550100`) or `phone_server_id` plus `extension` (3 to 20 ASCII digits, leading zeroes kept, e.g. `0204`) on a verified phone server whose extension passed a test call at its current revision; the phone system sees the server's Skysay number.",
+        "description": "A built-in tool the AI agent can invoke during a call. For `transfer_to_human`, set exactly one destination: either `phone_number` (full E.164, e.g. `+12025550100`) or `phone_server_id` plus `extension` (3 to 20 ASCII digits, leading zeroes kept, e.g. `0204`) on a verified phone server whose extension passed a test call at its current revision; the phone system sees the other person's number, or the call's own number when theirs is withheld. That destination is the default. Up to nine `other_destinations` can be added, each with its own `label` and the same choice of destination; the AI agent then hands the call to the one whose name fits what the caller asks for, and to the default when none does. The model is given the names, never the numbers or extensions.",
         "examples": [
           {
             "name": "transfer_to_human",
@@ -2881,6 +2923,26 @@
             "extension": "0204",
             "name": "transfer_to_human",
             "phone_server_id": "psrv_example",
+            "type": "builtin"
+          },
+          {
+            "label": "Front desk",
+            "name": "transfer_to_human",
+            "other_destinations": [
+              {
+                "extension": "0201",
+                "label": "Sales",
+                "phone_server_id": "psrv_example",
+                "when": "New orders and prices"
+              },
+              {
+                "extension": "0204",
+                "label": "Accounts",
+                "phone_server_id": "psrv_example",
+                "when": "Invoices and payments"
+              }
+            ],
+            "phone_number": "+12025550100",
             "type": "builtin"
           }
         ],
@@ -2898,6 +2960,11 @@
             "pattern": "^[0-9]{3,20}$",
             "type": "string"
           },
+          "label": {
+            "description": "The default destination's name for `transfer_to_human` (for example `Front desk`). Required once `other_destinations` is set. 1 to 40 characters: letters, digits, spaces and & ' . , ( ) / - only, at most 2 digits in total, unique among the destinations ignoring case and spacing.",
+            "maxLength": 40,
+            "type": "string"
+          },
           "name": {
             "enum": [
               "end_call",
@@ -2911,12 +2978,20 @@
             ],
             "type": "string"
           },
+          "other_destinations": {
+            "description": "Named destinations of `transfer_to_human` besides the default. Each needs a unique `label` and exactly one destination, as on the tool itself. Every phone server must be verified in the agent's workspace with the extension tested. Once a hand-over has rung, the call does not ring a second destination. A hand-over refused when the AI agent asks for it (for example a phone server that is no longer verified, or one at its hourly hand-over limit) uses no attempt; the AI agent is told to offer a callback rather than try another destination.",
+            "items": {
+              "$ref": "#/components/schemas/TransferDestination"
+            },
+            "maxItems": 9,
+            "type": "array"
+          },
           "phone_number": {
             "description": "Phone-number destination for `transfer_to_human`, mutually exclusive with `phone_server_id` and `extension` (set exactly one). Must be full E.164 including the leading `+` and country code (for example `+12025550100`); a blank, partial, or non-dialable number is rejected when the agent is created or updated, rather than failing mid-call. Ignored by `end_call` and `send_sms`.",
             "type": "string"
           },
           "phone_server_id": {
-            "description": "Phone-server destination for `transfer_to_human`, paired with `extension` and mutually exclusive with `phone_number` (set exactly one). Must name a verified phone server in the agent's workspace and project (or with no project); the phone system sees the server's Skysay number.",
+            "description": "Phone-server destination for `transfer_to_human`, paired with `extension` and mutually exclusive with `phone_number` (set exactly one). Must name a verified phone server in the agent's workspace and project (or with no project); the phone system sees the other person's number, or the call's own number when theirs is withheld.",
             "type": "string"
           },
           "ref": {
@@ -2926,6 +3001,11 @@
           },
           "type": {
             "const": "builtin"
+          },
+          "when": {
+            "description": "Optional hint to the AI agent about when to choose the default destination; at most 160 characters and 2 digits.",
+            "maxLength": 160,
+            "type": "string"
           }
         },
         "required": [
@@ -7073,7 +7153,7 @@
             "writeOnly": true
           },
           "phone_number_id": {
-            "description": "The workspace's active Skysay number the phone system sees on test calls and on hand-overs from an AI agent. Calls a number rule sends to the phone server show the caller's own number instead, or the called Skysay number when the caller withholds theirs.",
+            "description": "The workspace's active Skysay number, or a number on its own SIP trunk whose ownership is confirmed. Test calls show it. Hand-overs from an AI agent and calls a number rule sends to the phone server show the other person's number, or the call's own number when theirs is withheld.",
             "type": "string"
           },
           "port": {
@@ -8886,6 +8966,50 @@
         ],
         "type": "object"
       },
+      "TransferDestination": {
+        "description": "One named destination in `other_destinations`: `phone_number` (full E.164), or `phone_server_id` plus `extension`, exactly one of the two.",
+        "examples": [
+          {
+            "extension": "0204",
+            "label": "Accounts",
+            "phone_server_id": "psrv_example",
+            "when": "Invoices and payments"
+          }
+        ],
+        "properties": {
+          "country": {
+            "description": "Optional country hint for `phone_number`.",
+            "type": "string"
+          },
+          "extension": {
+            "description": "A tested extension on `phone_server_id` (3 to 20 ASCII digits).",
+            "pattern": "^[0-9]{3,20}$",
+            "type": "string"
+          },
+          "label": {
+            "description": "The destination's name, as the AI agent chooses it (for example `Accounts`). Same rules as the tool's `label`.",
+            "maxLength": 40,
+            "type": "string"
+          },
+          "phone_number": {
+            "description": "Full E.164 phone number, mutually exclusive with `phone_server_id` and `extension`.",
+            "type": "string"
+          },
+          "phone_server_id": {
+            "description": "A verified phone server in the agent's workspace, paired with `extension`.",
+            "type": "string"
+          },
+          "when": {
+            "description": "Optional hint about when to choose this destination; at most 160 characters and 2 digits.",
+            "maxLength": 160,
+            "type": "string"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "type": "object"
+      },
       "TranslationPolicy": {
         "additionalProperties": false,
         "properties": {
@@ -9382,6 +9506,170 @@
         ],
         "type": "object"
       },
+      "WebChatSession": {
+        "properties": {
+          "agent_id": {
+            "type": "string"
+          },
+          "conversation_id": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "external_subject": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "last_seen_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "person_id": {
+            "type": "string"
+          },
+          "revoked_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "signing_key_id": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "revoked"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "agent_id",
+          "conversation_id",
+          "person_id",
+          "signing_key_id",
+          "issuer",
+          "external_subject",
+          "origin",
+          "status",
+          "expires_at",
+          "created_at",
+          "revoked_at",
+          "last_seen_at"
+        ],
+        "type": "object"
+      },
+      "WebChatSessionRevocation": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "revoked_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "revoked"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "revoked_at"
+        ],
+        "type": "object"
+      },
+      "WebChatSigningKey": {
+        "properties": {
+          "active_session_count": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "agent_id": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "issuer": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "kid": {
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 120,
+            "type": "string"
+          },
+          "revoked_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "secret_preview": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "expired",
+              "revoked"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kid",
+          "agent_id",
+          "label",
+          "issuer",
+          "secret_preview",
+          "status",
+          "expires_at",
+          "created_at",
+          "revoked_at",
+          "active_session_count"
+        ],
+        "type": "object"
+      },
       "WebhookAgentTool": {
         "properties": {
           "description": {
@@ -9479,6 +9767,18 @@
           },
           "messaging_limit_tier": {
             "type": "string"
+          },
+          "monthly_ai_spend_cap_minor": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "monthly_ai_spend_used_minor": {
+            "type": "integer"
+          },
+          "monthly_ai_turn_count": {
+            "type": "integer"
           },
           "name_status": {
             "type": "string"
@@ -9627,6 +9927,15 @@
           "display_name": {
             "maxLength": 160,
             "type": "string"
+          },
+          "monthly_ai_spend_cap_minor": {
+            "description": "Optional monthly AI reply spend cap in USD cents (null or 0 removes the cap).",
+            "maximum": 10000000,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "phone_number_record_id": {
             "type": [
@@ -11303,7 +11612,7 @@
     },
     "/v1/agents/{agent_id}/alerts": {
       "get": {
-        "description": "Returns whether post-call alerts are enabled, which trigger rule fires (every_call, leads_only, urgent_only, or needs_follow_up), whether workspace owners and/or extra email addresses receive alerts, and whether signed call.alert.triggered webhooks are emitted.",
+        "description": "Returns whether post-call alerts are enabled, which trigger rule fires (every_call, leads_only, urgent_only, or needs_follow_up), whether workspace owners and/or extra email addresses receive alerts, whether signed call.alert.triggered webhooks are emitted, and any optional WhatsApp template or Telegram bot team alert targets.",
         "operationId": "getAgentAlerts",
         "parameters": [
           {
@@ -11336,7 +11645,7 @@
         ]
       },
       "put": {
-        "description": "Updates who receives post-call alerts after answered calls and which trigger rule applies. Alerts are idempotent per call, localized to the agent's language, and carry one-click unsubscribe links for email recipients.",
+        "description": "Updates who receives post-call alerts after answered calls (email, signed webhook, optional WhatsApp approved template, and/or optional Telegram bot chat) and which trigger rule applies. Alerts are idempotent per call, localized to the agent's language, and carry one-click unsubscribe links for email recipients. Setting, changing, or enabling WhatsApp or Telegram team alert targets also requires the sms:send scope.",
         "operationId": "updateAgentAlerts",
         "parameters": [
           {
@@ -12521,6 +12830,196 @@
         ]
       }
     },
+    "/v1/agents/{agent_id}/proactive-messages": {
+      "get": {
+        "operationId": "listProactiveMessages",
+        "parameters": [
+          {
+            "description": "Hosted AI agent identifier.",
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size (1 to 50).",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "maximum": 50,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Pagination cursor.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dispatches": {
+                      "items": {
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "pagination": {
+                      "properties": {
+                        "has_more": {
+                          "type": "boolean"
+                        },
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "next_cursor": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "returned": {
+                          "type": "integer"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bounded page of proactive message dispatches."
+          },
+          "404": {
+            "description": "AI agent not found in workspace."
+          }
+        },
+        "summary": "List non-call proactive message dispatches for an AI agent",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "agents:read",
+          "sms:read"
+        ]
+      },
+      "post": {
+        "description": "Dispatches one proactive message for an enabled agent rule whose triggers include proactive. Enforces standing person opt-ins, 2-level suppressions, the cross-channel rolling frequency cap, and provider enforcement gates. Missed-call messages are sent by Skysay itself.",
+        "operationId": "sendProactiveMessage",
+        "parameters": [
+          {
+            "description": "Hosted AI agent identifier.",
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "call_id": {
+                    "type": "string"
+                  },
+                  "from_phone_number_id": {
+                    "type": "string"
+                  },
+                  "idempotency_key": {
+                    "maxLength": 160,
+                    "type": "string"
+                  },
+                  "language": {
+                    "maxLength": 48,
+                    "type": "string"
+                  },
+                  "origin": {
+                    "default": "api",
+                    "enum": [
+                      "api"
+                    ],
+                    "type": "string"
+                  },
+                  "person_id": {
+                    "type": "string"
+                  },
+                  "rule_id": {
+                    "type": "string"
+                  },
+                  "to_phone_number": {
+                    "maxLength": 40,
+                    "type": "string"
+                  },
+                  "variables": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "rule_id"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Idempotent replay of an earlier proactive dispatch."
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Proactive dispatch outcome."
+          },
+          "400": {
+            "description": "Invalid recipient, trigger, or variables."
+          },
+          "404": {
+            "description": "AI agent, rule, person, or call not found."
+          },
+          "409": {
+            "description": "Rule disabled or idempotency key conflict."
+          }
+        },
+        "summary": "Send a non-call proactive message from an AI agent rule",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "agents:read",
+          "sms:send"
+        ]
+      }
+    },
     "/v1/agents/{agent_id}/public-link": {
       "get": {
         "description": "Requires agents:read. A link may be unset, private, or public. The shared conversations (recordings, recordings_etag) are included only with recordings:read.",
@@ -13652,7 +14151,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "The AI agent's messages (at most 16), each with its revision, the sender name, the workspace's default send time, the agent's languages and the fields a text can use.",
+                  "description": "The AI agent's messages (at most 16), each with its revision, the sender name (is_default true while it is the platform's default), the workspace's default send time, the agent's languages and the fields a text can use.",
                   "properties": {
                     "agent_id": {
                       "type": "string"
@@ -13668,6 +14167,10 @@
                     },
                     "default_timing": {
                       "type": "string"
+                    },
+                    "is_default": {
+                      "description": "true when the project has saved no name and texts go out under the platform's default name, 'Skysay'; false for a saved name, including a saved 'Skysay'.",
+                      "type": "boolean"
                     },
                     "languages": {
                       "items": {
@@ -13696,14 +14199,27 @@
                     "sender_name": {
                       "type": "string"
                     },
+                    "telegram_accounts": {
+                      "items": {
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
                     "tool_budget_available": {
                       "type": "boolean"
+                    },
+                    "whatsapp_accounts": {
+                      "items": {
+                        "type": "object"
+                      },
+                      "type": "array"
                     }
                   },
                   "required": [
                     "agent_id",
                     "project_id",
                     "sender_name",
+                    "is_default",
                     "rules",
                     "available_fields"
                   ],
@@ -13789,11 +14305,13 @@
                         "caller_request",
                         "booking_confirmed",
                         "agent_offer",
-                        "flow_step"
+                        "flow_step",
+                        "missed_call",
+                        "proactive"
                       ],
                       "type": "string"
                     },
-                    "maxItems": 4,
+                    "maxItems": 6,
                     "type": "array"
                   }
                 },
@@ -13832,6 +14350,7 @@
                           "type": "boolean"
                         },
                         "expected_display": {
+                          "description": "What the recipient's phone is expected to show: submitted (the sender above), operator_dependent (the sender or a number, by network) or carrier_rewritten (a sender the network sets).",
                           "type": "string"
                         },
                         "reason": {
@@ -13841,6 +14360,7 @@
                           "type": "integer"
                         },
                         "sender": {
+                          "description": "The sender submitted to the carrier for this destination: a name (on a default route, the project's sender name or the platform's default name while none is saved), a number or a short code. It is not always what the phone shows; see expected_display.",
                           "type": "string"
                         },
                         "sender_kind": {
@@ -13929,11 +14449,13 @@
                 "additionalProperties": false,
                 "properties": {
                   "channel_mode": {
-                    "description": "Delivery channel: sms_only (default), whatsapp_only, or whatsapp_with_sms_fallback.",
+                    "description": "Delivery channel: sms_only (default), whatsapp_only, whatsapp_with_sms_fallback, telegram_only, or telegram_with_sms_fallback.",
                     "enum": [
                       "sms_only",
                       "whatsapp_only",
-                      "whatsapp_with_sms_fallback"
+                      "whatsapp_with_sms_fallback",
+                      "telegram_only",
+                      "telegram_with_sms_fallback"
                     ],
                     "type": "string"
                   },
@@ -13978,6 +14500,11 @@
                     ],
                     "type": "string"
                   },
+                  "telegram_account_id": {
+                    "description": "Connected Telegram bot channel account id when channel_mode includes Telegram.",
+                    "maxLength": 120,
+                    "type": "string"
+                  },
                   "timing": {
                     "description": "during: while the call runs; end: when the call ends; later: delay_minutes after the call ends. inherit: the workspace default.",
                     "enum": [
@@ -13995,11 +14522,13 @@
                         "caller_request",
                         "booking_confirmed",
                         "agent_offer",
-                        "flow_step"
+                        "flow_step",
+                        "missed_call",
+                        "proactive"
                       ],
                       "type": "string"
                     },
-                    "maxItems": 4,
+                    "maxItems": 6,
                     "type": "array"
                   },
                   "whatsapp_account_id": {
@@ -14040,7 +14569,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "The AI agent's messages (at most 16), each with its revision, the sender name, the workspace's default send time, the agent's languages and the fields a text can use.",
+                  "description": "The AI agent's messages (at most 16), each with its revision, the sender name (is_default true while it is the platform's default), the workspace's default send time, the agent's languages and the fields a text can use.",
                   "properties": {
                     "agent_id": {
                       "type": "string"
@@ -14056,6 +14585,10 @@
                     },
                     "default_timing": {
                       "type": "string"
+                    },
+                    "is_default": {
+                      "description": "true when the project has saved no name and texts go out under the platform's default name, 'Skysay'; false for a saved name, including a saved 'Skysay'.",
+                      "type": "boolean"
                     },
                     "languages": {
                       "items": {
@@ -14084,14 +14617,27 @@
                     "sender_name": {
                       "type": "string"
                     },
+                    "telegram_accounts": {
+                      "items": {
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
                     "tool_budget_available": {
                       "type": "boolean"
+                    },
+                    "whatsapp_accounts": {
+                      "items": {
+                        "type": "object"
+                      },
+                      "type": "array"
                     }
                   },
                   "required": [
                     "agent_id",
                     "project_id",
                     "sender_name",
+                    "is_default",
                     "rules",
                     "available_fields"
                   ],
@@ -14506,6 +15052,426 @@
           }
         },
         "summary": "Update an AI agent's website chat widget settings",
+        "tags": [
+          "Messages"
+        ]
+      }
+    },
+    "/v1/agents/{agent_id}/web-chat/sessions/{session_id}/revoke": {
+      "post": {
+        "description": "Requires agents:write. Immediately revokes the signed-in website chat session so further messages and live event streams using its token are rejected.",
+        "operationId": "revokeAgentWebChatSession",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "When supplied, the AI agent must belong to this project.",
+            "in": "query",
+            "name": "project_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "session": {
+                      "$ref": "#/components/schemas/WebChatSessionRevocation"
+                    }
+                  },
+                  "required": [
+                    "session"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Signed-in website chat session revoked"
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Missing permission or workspace binding"
+          },
+          "404": {
+            "description": "AI agent, signing key, or session not found in this workspace"
+          }
+        },
+        "summary": "Revoke an active signed-in website chat session",
+        "tags": [
+          "Messages"
+        ]
+      }
+    },
+    "/v1/agents/{agent_id}/web-chat/signing-keys": {
+      "get": {
+        "description": "Requires agents:read. Returns metadata for per-agent HS256 signing keys (never plaintext secrets). Active signed-in website chat sessions (paginated via sessions_cursor and filterable by subject) are returned only when the credential also holds sms:read; otherwise active_sessions is empty and sessions_accessible is false.",
+        "operationId": "listAgentWebChatSigningKeys",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "When supplied, the AI agent must belong to this project.",
+            "in": "query",
+            "name": "project_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Opaque cursor returned in signing_keys_next_cursor for the next signing key page.",
+            "in": "query",
+            "name": "keys_cursor",
+            "schema": {
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Opaque cursor returned in active_sessions_next_cursor for the next session page.",
+            "in": "query",
+            "name": "sessions_cursor",
+            "schema": {
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional exact external_subject filter for active signed-in sessions.",
+            "in": "query",
+            "name": "subject",
+            "schema": {
+              "maxLength": 160,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "active_sessions": {
+                      "items": {
+                        "$ref": "#/components/schemas/WebChatSession"
+                      },
+                      "type": "array"
+                    },
+                    "active_sessions_has_more": {
+                      "type": "boolean"
+                    },
+                    "active_sessions_next_cursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "active_sessions_total": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "agent_id": {
+                      "type": "string"
+                    },
+                    "audience": {
+                      "example": "skysay:web_chat",
+                      "type": "string"
+                    },
+                    "max_bootstrap_ttl_seconds": {
+                      "example": 300,
+                      "type": "integer"
+                    },
+                    "organization_id": {
+                      "type": "string"
+                    },
+                    "project_id": {
+                      "type": "string"
+                    },
+                    "sessions_accessible": {
+                      "type": "boolean"
+                    },
+                    "signing_keys": {
+                      "items": {
+                        "$ref": "#/components/schemas/WebChatSigningKey"
+                      },
+                      "type": "array"
+                    },
+                    "signing_keys_has_more": {
+                      "type": "boolean"
+                    },
+                    "signing_keys_next_cursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "version": {
+                      "const": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "version",
+                    "agent_id",
+                    "organization_id",
+                    "project_id",
+                    "audience",
+                    "max_bootstrap_ttl_seconds",
+                    "signing_keys",
+                    "signing_keys_has_more",
+                    "signing_keys_next_cursor",
+                    "sessions_accessible",
+                    "active_sessions",
+                    "active_sessions_total",
+                    "active_sessions_has_more",
+                    "active_sessions_next_cursor"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Signing keys and active signed-in website chat sessions"
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Missing permission or workspace binding"
+          },
+          "404": {
+            "description": "AI agent, signing key, or session not found in this workspace"
+          }
+        },
+        "summary": "List an AI agent's website chat signing keys and active signed-in sessions",
+        "tags": [
+          "Messages"
+        ]
+      },
+      "post": {
+        "description": "Requires agents:write, sms:read, and sms:send. Creates a per-agent HS256 signing key used by your backend to mint short-lived one-use bootstrap JWTs (max 300s TTL, aud=skysay:web_chat). The plaintext signing_secret is returned once in this response.",
+        "operationId": "createAgentWebChatSigningKey",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "When supplied, the AI agent must belong to this project.",
+            "in": "query",
+            "name": "project_id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "expires_in_days": {
+                    "description": "Optional key expiry in days (1 to 365).",
+                    "maximum": 365,
+                    "minimum": 1,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "issuer": {
+                    "description": "Exact JWT iss claim your backend will stamp on bootstrap tokens.",
+                    "maxLength": 200,
+                    "minLength": 2,
+                    "type": "string"
+                  },
+                  "label": {
+                    "description": "Optional human-readable label for key rotation tracking.",
+                    "maxLength": 120,
+                    "type": "string"
+                  },
+                  "project_id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "issuer"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "agent_id": {
+                      "type": "string"
+                    },
+                    "audience": {
+                      "type": "string"
+                    },
+                    "max_bootstrap_ttl_seconds": {
+                      "type": "integer"
+                    },
+                    "organization_id": {
+                      "type": "string"
+                    },
+                    "project_id": {
+                      "type": "string"
+                    },
+                    "signing_key": {
+                      "$ref": "#/components/schemas/WebChatSigningKey"
+                    },
+                    "signing_secret": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "signing_key",
+                    "signing_secret",
+                    "audience",
+                    "organization_id",
+                    "project_id",
+                    "agent_id",
+                    "max_bootstrap_ttl_seconds"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Signing key created with one-time plaintext secret"
+          },
+          "400": {
+            "description": "Invalid key settings or non-hosted AI agent"
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Missing permission or workspace binding"
+          },
+          "404": {
+            "description": "AI agent, signing key, or session not found in this workspace"
+          },
+          "409": {
+            "description": "Active signing key limit reached for this AI agent"
+          }
+        },
+        "summary": "Create an HS256 signing key for signed-in website chat",
+        "tags": [
+          "Messages"
+        ]
+      }
+    },
+    "/v1/agents/{agent_id}/web-chat/signing-keys/{kid}": {
+      "delete": {
+        "description": "Requires agents:write. Revokes the signing key so new bootstrap JWTs signed with it are refused. Pass revoke_sessions=true to immediately revoke all active chat sessions minted by this key.",
+        "operationId": "revokeAgentWebChatSigningKey",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "When supplied, the AI agent must belong to this project.",
+            "in": "query",
+            "name": "project_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "kid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "When true, immediately revokes all active chat sessions created with this signing key.",
+            "in": "query",
+            "name": "revoke_sessions",
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "revoked_sessions_count": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "signing_key": {
+                      "$ref": "#/components/schemas/WebChatSigningKey"
+                    }
+                  },
+                  "required": [
+                    "signing_key",
+                    "revoked_sessions_count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Signing key revoked"
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Missing permission or workspace binding"
+          },
+          "404": {
+            "description": "AI agent, signing key, or session not found in this workspace"
+          }
+        },
+        "summary": "Revoke an AI agent's website chat signing key",
         "tags": [
           "Messages"
         ]
@@ -23636,6 +24602,132 @@
         ]
       }
     },
+    "/v1/messaging/frequency-policy": {
+      "get": {
+        "operationId": "getMessagingFrequencyPolicy",
+        "parameters": [
+          {
+            "description": "Optional project identifier (defaults to the workspace's first project).",
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "max_messages": {
+                      "type": "integer"
+                    },
+                    "organization_id": {
+                      "type": "string"
+                    },
+                    "project_id": {
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "window_hours": {
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Cross-channel proactive frequency policy for the project."
+          }
+        },
+        "summary": "Get the cross-channel proactive messaging frequency policy",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:read"
+        ]
+      },
+      "put": {
+        "description": "Configures a rolling per-contact proactive message cap enforced atomically across WhatsApp, Telegram, and SMS.",
+        "operationId": "updateMessagingFrequencyPolicy",
+        "parameters": [
+          {
+            "description": "Optional project identifier (defaults to the workspace's first project).",
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "max_messages": {
+                    "maximum": 100,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "project_id": {
+                    "type": "string"
+                  },
+                  "window_hours": {
+                    "maximum": 720,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Saved cross-channel proactive frequency policy."
+          },
+          "400": {
+            "description": "Invalid cap values."
+          },
+          "404": {
+            "description": "Project not found in workspace."
+          }
+        },
+        "summary": "Update the cross-channel proactive messaging frequency policy",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:send"
+        ]
+      }
+    },
     "/v1/messaging/people": {
       "get": {
         "operationId": "listMessagingPeople",
@@ -23772,6 +24864,136 @@
         ],
         "x-required-scopes": [
           "sms:read"
+        ]
+      }
+    },
+    "/v1/messaging/people/{person_id}/opt-ins": {
+      "post": {
+        "operationId": "grantPersonOptIn",
+        "parameters": [
+          {
+            "description": "Canonical person identifier.",
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "channel": {
+                    "enum": [
+                      "whatsapp",
+                      "sms",
+                      "telegram"
+                    ],
+                    "type": "string"
+                  },
+                  "evidence": {
+                    "maxLength": 500,
+                    "type": "string"
+                  },
+                  "project_id": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "enum": [
+                      "manual",
+                      "dashboard",
+                      "api",
+                      "import",
+                      "web_form",
+                      "call",
+                      "inbound_message"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "channel"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Active standing opt-in record."
+          },
+          "400": {
+            "description": "Invalid channel or source."
+          },
+          "404": {
+            "description": "Person or project not found in workspace."
+          }
+        },
+        "summary": "Record a standing channel opt-in for a person",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:send"
+        ]
+      }
+    },
+    "/v1/messaging/people/{person_id}/opt-ins/{opt_in_id}": {
+      "delete": {
+        "operationId": "revokePersonOptIn",
+        "parameters": [
+          {
+            "description": "Canonical person identifier.",
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Opt-in identifier.",
+            "in": "path",
+            "name": "opt_in_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Revoked opt-in record."
+          },
+          "404": {
+            "description": "Opt-in not found in workspace."
+          }
+        },
+        "summary": "Revoke a standing channel opt-in",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:send"
         ]
       }
     },
@@ -25415,7 +26637,7 @@
     },
     "/v1/phone-servers/{phone_server_id}/test-calls": {
       "post": {
-        "description": "Skysay calls the extension on your phone system through the server's trunk, presenting the server's Skysay number. When answered, Skysay speaks a six-digit code twice in the chosen language (default en) and hangs up; the code is never returned here. The person who answered passes the code on to enter with POST /v1/phone-servers/{phone_server_id}/test-calls/{test_call_id}/code within 5 minutes, with at most 3 wrong tries. Status moves from calling to awaiting_code (with tries_left and code_expires_at), then verified, failed (with its reason) or expired. Verified means the call reached that phone system and the person who answered passed the code on; the extension is then one a number's send_to_my_phone_server rule can ring. Allow calls from the server's allow_calls_from addresses first. One active call at a time per server, at most three an hour, and at most 20 distinct tested extensions at the server's current revision (re-testing an already tested extension is allowed).",
+        "description": "Skysay calls the extension on your phone system through the server's trunk, presenting the server's number. When answered, Skysay speaks a six-digit code twice in the chosen language (default en) and hangs up; the code is never returned here. The person who answered passes the code on to enter with POST /v1/phone-servers/{phone_server_id}/test-calls/{test_call_id}/code within 5 minutes, with at most 3 wrong tries. Status moves from calling to awaiting_code (with tries_left and code_expires_at), then verified, failed (with its reason) or expired. Verified means the call reached that phone system and the person who answered passed the code on; the extension is then one a number's send_to_my_phone_server rule can ring. Allow calls from the server's allow_calls_from addresses first. One active call at a time per server, at most three an hour, and at most 20 distinct tested extensions at the server's current revision (re-testing an already tested extension is allowed).",
         "operationId": "startPhoneServerTestCall",
         "parameters": [
           {
@@ -25481,7 +26703,7 @@
             "description": "No such phone server in your workspace"
           },
           "409": {
-            "description": "phone_server_edge_pending: Skysay is preparing the connection to your phone system; try again in a minute. phone_server_test_in_progress, phone_server_number_invalid (pick an active Skysay number), phone_server_extensions_full (at most 20 distinct tested extensions at the server's current revision; re-testing an already tested extension is allowed), or the server's setup failed (its setup.reason)"
+            "description": "phone_server_edge_pending: Skysay is preparing the connection to your phone system; try again in a minute. phone_server_test_in_progress, phone_server_number_invalid (pick an active Skysay number or a confirmed number on your own SIP trunk), phone_server_extensions_full (at most 20 distinct tested extensions at the server's current revision; re-testing an already tested extension is allowed), or the server's setup failed (its setup.reason)"
           },
           "429": {
             "description": "phone_server_test_rate_limited or phone_server_test_busy, with retry_after_seconds"
@@ -28348,7 +29570,7 @@
     },
     "/v1/sms/sender-name": {
       "get": {
-        "description": "Requires sms:read. The project's sender name for AI agent texts (empty when none is set).",
+        "description": "Requires sms:read. The name the project's AI agent texts go out under: its saved name, or the platform's default name, 'Skysay', with is_default true while none is saved. Reading it saves nothing.",
         "operationId": "getSmsSenderName",
         "parameters": [
           {
@@ -28366,6 +29588,10 @@
               "application/json": {
                 "schema": {
                   "properties": {
+                    "is_default": {
+                      "description": "true when the project has saved no name and texts go out under the platform's default name, 'Skysay'; false for a saved name, including a saved 'Skysay'.",
+                      "type": "boolean"
+                    },
                     "project_id": {
                       "type": "string"
                     },
@@ -28382,7 +29608,8 @@
                   },
                   "required": [
                     "project_id",
-                    "sender_name"
+                    "sender_name",
+                    "is_default"
                   ],
                   "type": "object"
                 }
@@ -28409,7 +29636,7 @@
         ]
       },
       "put": {
-        "description": "Requires sms:read and sms:send. Sets the name AI agent texts go out under. Each change is audited. A text a caller agreed to under the earlier name is not sent.",
+        "description": "Requires sms:read and sms:send. Sets the name AI agent texts go out under, in place of the platform's default name. Each change is audited. A text a caller agreed to under the earlier name, the default included, is not sent.",
         "operationId": "setSmsSenderName",
         "parameters": [
           {
@@ -28449,6 +29676,10 @@
               "application/json": {
                 "schema": {
                   "properties": {
+                    "is_default": {
+                      "description": "true when the project has saved no name and texts go out under the platform's default name, 'Skysay'; false for a saved name, including a saved 'Skysay'.",
+                      "type": "boolean"
+                    },
                     "project_id": {
                       "type": "string"
                     },
@@ -28458,7 +29689,8 @@
                   },
                   "required": [
                     "project_id",
-                    "sender_name"
+                    "sender_name",
+                    "is_default"
                   ],
                   "type": "object"
                 }
@@ -28551,6 +29783,7 @@
                       "type": "boolean"
                     },
                     "expected_display": {
+                      "description": "What the recipient's phone is expected to show: submitted (the sender above), operator_dependent (the sender or a number, by network) or carrier_rewritten (a sender the network sets).",
                       "type": "string"
                     },
                     "reason": {
@@ -28560,6 +29793,7 @@
                       "type": "integer"
                     },
                     "sender": {
+                      "description": "The sender submitted to the carrier for this destination: a name (on a default route, the project's sender name or the platform's default name while none is saved), a number or a short code. It is not always what the phone shows; see expected_display.",
                       "type": "string"
                     },
                     "sender_kind": {
