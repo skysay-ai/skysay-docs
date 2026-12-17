@@ -40,38 +40,59 @@ Manage templates from **Numbers → WhatsApp Business → Templates**:
 
 With **Coexistence** turned on, staff replies sent from the WhatsApp Business mobile app are recorded in **Messages** with a **WhatsApp Business app** badge and immediately switch that conversation to human handling so the AI agent does not send a conflicting reply. Select **Hand back to AI** in **Messages** whenever you want the AI agent to resume.
 
-## Opt-ins, opt-outs, and account safety
+## Opt-ins, opt-outs, spend caps, and account safety
 
-- Proactive AI agent messages on WhatsApp require an active standing WhatsApp opt-in for that contact in the project. Record or revoke a contact's WhatsApp opt-in from **Contacts → All contacts**, or through the `grant_person_opt_in` / `revoke_person_opt_in` MCP tools.
+- Proactive AI agent messages on WhatsApp require an active standing WhatsApp opt-in for that contact in the project. Record or revoke a contact's WhatsApp opt-in from **Contacts → All contacts**, through `POST /v1/messaging/people/{person_id}/opt-ins` and `DELETE /v1/messaging/people/{person_id}/opt-ins/{opt_in_id}`, or through the `grant_person_opt_in` / `revoke_person_opt_in` MCP tools.
 - A customer replying `STOP` opts out of proactive WhatsApp templates until they reply `START`.
 - You can also opt a contact out of WhatsApp (or resume WhatsApp, or block all channels) and open their WhatsApp threads from **Contacts → All contacts**.
 - Contacts marked **Do not contact** cannot receive any outbound WhatsApp reply or template.
 - If Meta sends an account restriction update on your WhatsApp Business Account, Skysay halts outbound dispatch on that account until Meta reinstates it.
+- **Monthly AI reply spend cap:** Optional, per WhatsApp account. Set **Monthly AI reply spend cap (USD, optional)** in the account's settings under **Numbers → WhatsApp Business**, or `monthly_ai_spend_cap_minor` in US cents over the API and MCP (`null` or `0` removes it). Skysay adds the estimated cost of each AI reply to the account's month.
+  - The AI reply that reaches the cap still goes out. Then that conversation goes to your team, unassigned, with a note in the thread (`handler_mode: "human"`).
+  - For the rest of the month, a new message in any other AI conversation on the account goes to your team the same way, without an AI reply.
+  - Staff replies are never blocked.
+- **Cross-channel proactive frequency cap:** Optional, per project, off until you turn it on. Under **Messages → AI agent messages → Proactive frequency cap**, set **Max proactive messages per contact** (up to 100) in a **Rolling window (hours)** (up to 720). Over the API and MCP: `GET`/`PUT /v1/messaging/frequency-policy`, `get_messaging_frequency_policy` / `update_messaging_frequency_policy`.
+  - It counts the messages of the missed-call and proactive triggers across WhatsApp, Telegram and SMS. A message that failed does not count.
+  - Over the cap, the next such message is skipped with **Frequency cap reached**.
+  - Messages a caller agreed to during an answered call, the customer's own messages, the AI agent's replies to them and staff replies are never counted or blocked.
 
-## AI agent messages on WhatsApp with SMS fallback
+## AI agent messages on WhatsApp, Telegram and SMS
 
-Each named message rule on an AI agent (the AI agent's **Tools** section under **Send SMS**, `PUT /v1/agents/{agent_id}/sms-messages/{message_id}`, or `save_agent_sms_message`) supports three delivery modes under **Send on**:
+Each named message rule on an AI agent (the AI agent's **Tools** section under **Send SMS**, `PUT /v1/agents/{agent_id}/sms-messages/{message_id}`, or `save_agent_sms_message`) supports five delivery modes under **Send on**:
 
 - **SMS only:** Sends through your workspace's SMS route.
 - **WhatsApp (fall back to SMS):** Sends your chosen WhatsApp Business number's Meta-approved template (with explicit ordered body fields `message.whatsapp_params`) when the contact has an active WhatsApp opt-in, and automatically falls back to SMS if the contact has no WhatsApp opt-in or opted out of WhatsApp.
 - **WhatsApp only:** Sends only over WhatsApp and skips cleanly if the contact has no WhatsApp opt-in.
+- **Telegram (fall back to SMS):** Sends through your chosen connected Telegram bot (`telegram_account_id`) when the contact has a linked Telegram chat and a standing Telegram opt-in, and falls back to SMS otherwise.
+- **Telegram only:** Sends only through your connected Telegram bot and skips the message with **No Telegram link** when the contact has no linked chat or Telegram opt-in.
+
+Besides the call triggers, a rule can use two triggers that work without a caller agreeing on the call:
+
+- **Inbound call is missed** (`missed_call`): when an inbound call goes unanswered or fails before connecting, Skysay sends the message once for that call, at the rule's send time.
+- **Proactive trigger (API or MCP)** (`proactive`): your system sends the message with `POST /v1/agents/{agent_id}/proactive-messages` (MCP `send_proactive_message`), naming the rule and a contact (`person_id`) or a phone number (`to_phone_number`). It goes out at once. Send the same `idempotency_key` when you retry, so the message is sent only once.
+
+Both triggers send only to a contact with a standing opt-in for the channel the message goes out on, never to a contact who opted out of that channel or is marked **Do not contact**, and both obey the frequency cap above. `GET /v1/agents/{agent_id}/proactive-messages` (MCP `list_proactive_messages`) lists the AI agent's recent messages from both triggers with their outcome.
 
 Templates still in Meta review (`PENDING` or `IN_APPEAL`) can be saved on a rule ahead of time; at send time Skysay skips them with **Template in review** until Meta approves them. Skysay also enforces each connected WhatsApp number's rolling 24-hour unique-recipient allowance (such as 250 or 1,000 people) atomically before dispatch while allowing follow-ups to recipients already counted in that 24-hour window.
 
-Inspect outcomes in **Recent message activity** on **Messages → AI agent messages** and inside each connected number's **Numbers → WhatsApp Business** detail panel, showing **Time**, **To**, **Message**, **Sent on** (`WhatsApp` or `SMS`), and **Outcome** (`Delivered`, `No WhatsApp opt-in` with **Why**, `Template in review`, or `Limit of {limit} people reached`).
+Inspect outcomes in **Recent message activity** on **Messages → AI agent messages** and inside each connected number's **Numbers → WhatsApp Business** detail panel, showing **Time**, **To**, **Message**, **Sent on** (`WhatsApp`, `Telegram`, or `SMS`), and **Outcome** (for example `Carrier reported delivery`, `Submitted`, `No WhatsApp opt-in`, `WhatsApp opted out`, `No Telegram link`, `Telegram opted out`, `Frequency cap reached`, `Template in review`, `Limit of {limit} people reached` or `Retrying`).
 
 ## REST endpoints and MCP tools
 
-All WhatsApp management operations are exposed through both REST and MCP under the `sms:read` and `sms:send` scopes:
+The WhatsApp, proactive message and frequency-cap operations need `sms:read` to read and `sms:send` to change or send; the two proactive message operations also need `agents:read`.
 
 | Operation | REST endpoint | MCP tool |
 | --- | --- | --- |
 | List connected WhatsApp accounts | `GET /v1/messaging/channels/whatsapp/accounts` | `list_whatsapp_accounts` |
 | Connect a WhatsApp account | `POST /v1/messaging/channels/whatsapp/accounts` | Not exposed |
-| Update AI agent, Coexistence, or pause state | `PATCH /v1/messaging/channels/whatsapp/accounts/{id}` | `update_whatsapp_account` |
+| Update AI agent, Coexistence, monthly AI spend cap, or pause state | `PATCH /v1/messaging/channels/whatsapp/accounts/{id}` | `update_whatsapp_account` |
 | Sync Meta quality, tier, and templates | `POST /v1/messaging/channels/whatsapp/accounts/{id}/sync` | `sync_whatsapp_account` |
 | Disconnect and erase credentials | `DELETE /v1/messaging/channels/whatsapp/accounts/{id}` | `disconnect_whatsapp_account` |
 | List templates | `GET /v1/messaging/channels/whatsapp/accounts/{id}/templates` | `list_whatsapp_templates` |
 | Submit a new template to Meta | `POST /v1/messaging/channels/whatsapp/accounts/{id}/templates` | `create_whatsapp_template` |
 | Delete a template | `DELETE /v1/messaging/channels/whatsapp/accounts/{id}/templates/{template_id}` | `delete_whatsapp_template` |
 | Send an approved template | `POST /v1/messaging/channels/whatsapp/accounts/{id}/send-template` | `send_whatsapp_template_message` |
+| Send a message from a rule's proactive trigger | `POST /v1/agents/{agent_id}/proactive-messages` | `send_proactive_message` |
+| List an AI agent's missed-call and proactive messages | `GET /v1/agents/{agent_id}/proactive-messages` | `list_proactive_messages` |
+| Read the proactive frequency cap | `GET /v1/messaging/frequency-policy` | `get_messaging_frequency_policy` |
+| Change the proactive frequency cap | `PUT /v1/messaging/frequency-policy` | `update_messaging_frequency_policy` |

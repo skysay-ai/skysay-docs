@@ -1,0 +1,340 @@
+---
+title: Connect clients from your hosted phone system
+description: Run one phone system for many client companies and give each client its own AI agent on its own number, set up entirely in the workspace.
+icon: Network
+---
+
+Use this guide when you run one phone system (PBX) for many client companies
+and want each client's calls answered by that client's own AI agent. You set
+everything up yourself: there is no step for Skysay. You sign up each
+client's workspace in the browser (and buy a plan there, if you use one); its
+AI agent, SIP connection, numbers and phone server can be set up in the
+workspace or over the API.
+
+For each client you create a workspace, an AI agent, a SIP connection from
+your phone system's address and the client's number. Your phone system sends
+each client's calls to Skysay, and **the number called chooses the client**.
+
+> **Example.** Kestrel Voice runs one phone system at `198.51.100.20` for two
+> clinics: Harbour Vet (`+1 202 555 0181`) and Northside Dental
+> (`+1 202 555 0182`). Each clinic gets its own workspace and its own AI agent.
+> A caller who dials Harbour Vet's number reaches Harbour Vet's AI agent; a
+> caller who dials Northside Dental's number reaches Northside Dental's.
+
+## One workspace per client
+
+Sign up one workspace for each client company, each with its own sign-in
+(email address). Signing up again with a sign-in you already use opens the
+workspace you already have, so check which workspace you are in before you
+add a client's number.
+
+A workspace keeps a client's AI agents, numbers, phone servers, calls,
+recordings and balance apart from every other client's:
+
+- Each workspace has its own balance and pays for its own calls. Before real
+  callers reach it, add funds or a plan that covers incoming calls: an
+  incoming call is answered while the plan has allowance left for it, and
+  otherwise needs enough balance, or it is refused (see [Billing](/docs/billing)).
+- An AI agent can choose only a phone server in its own workspace. Which phone
+  rings is up to your phone system, so test each client's extensions (see
+  [Hand calls back to the client's staff](#hand-calls-back-to-the-clients-staff)).
+- One workspace that holds several client companies is not supported.
+
+The same phone system address can be on a SIP connection in every client's
+workspace.
+
+## Set up each client
+
+Repeat these steps in each client's workspace.
+
+<Steps>
+
+<Step>
+
+### Create the client's AI agent
+
+Create and publish a Skysay-hosted AI agent that answers the client's calls.
+An AI agent hosted outside Skysay can answer the number too, over its
+[audio stream](/docs/audio-stream-protocol), but the hand-back to the client's
+staff below is for Skysay-hosted AI agents.
+
+</Step>
+
+<Step>
+
+### Create a SIP connection from your phone system
+
+Open **Numbers → Import a number**, choose **Any carrier: your own SIP
+trunk**, then **Set up your SIP trunk**, and follow
+[Connect your carrier](/docs/sip-trunk-setup#connect-your-carrier) with your
+phone system in the carrier's place:
+
+- Enter a **Connection name**, such as the client's name, and the **Carrier's
+  country**.
+- Under **What this trunk carries**, keep **Incoming calls** and clear **Calls
+  out**: both are selected at first.
+- Under **Your carrier's IP addresses**, enter the public IPv4 address your
+  phone system sends calls from. (The example's `198.51.100.20` is a
+  documentation address and is refused: use your own.)
+- Under **Number formats your carrier sends on incoming calls**, choose the
+  full international format, and have your phone system send the called
+  number that way. A national format can be the same digits as another
+  client's number elsewhere, and the second one is then refused.
+
+The settings for a FusionPBX gateway are in
+[From your own FusionPBX](/docs/sip-trunk-setup#from-your-own-fusionpbx).
+
+</Step>
+
+<Step>
+
+### Route the client's calls to Skysay
+
+In your phone system, add a route for this client to Skysay:
+
+- **Address and port.** The **At your carrier** panel's **Send incoming calls
+  to** gives Skysay's address with port `5060`. Give each client its own port
+  from `5100` to `5199` instead, so each client has its own route at your
+  phone system: replace `5060` with that port. Ports 5100 to 5199 lead to the
+  same service as 5060; the port carries no meaning, the number called chooses
+  the client.
+- **Called number.** Send the client's public number as the called number, in
+  a format you chose on the connection.
+- **Transport.** Use UDP (see [Use UDP](#use-udp)).
+
+> Kestrel Voice routes Harbour Vet's calls to Skysay's address on port `5101`
+> and Northside Dental's on port `5102`, both over UDP. A call to Harbour Vet's
+> number sent on port `5102` would still reach Harbour Vet's AI agent: the
+> number decides.
+
+</Step>
+
+<Step>
+
+### Route the number from the carrier
+
+Make sure the client's carrier sends calls to the client's number to your
+phone system, and your phone system sends them on to Skysay through the
+route above. The first call that comes through that path confirms the number
+(see [Confirm each number](#confirm-each-number)).
+
+- Your phone system must accept the carrier's calls: its signalling and its
+  media (audio), on your phone system and on your firewall, not only
+  Skysay's.
+- Call the number from any phone and watch the call arrive at your phone
+  system. A number the carrier cannot deliver yet, for example one with no
+  call capacity assigned at the carrier, shows in Skysay only as "Our call
+  didn't reach this connection".
+- On FusionPBX, the carrier access list, the inbound route and the caller ID
+  are in step 4 of
+  [From your own FusionPBX](/docs/sip-trunk-setup#from-your-own-fusionpbx).
+
+</Step>
+
+<Step>
+
+### Add the client's number in the client's workspace
+
+Add the number to the connection and choose the client's AI agent, as in
+[Add your numbers](/docs/sip-trunk-setup#add-your-numbers).
+
+Add each number in **that client's** workspace. A number added in the wrong
+workspace stays held there: detaching it frees it only for that workspace, and
+adding it in another workspace is refused with `number_already_connected`.
+Contact support to move it.
+
+</Step>
+
+</Steps>
+
+## Confirm each number
+
+The first incoming call to the client's number through your phone system
+confirms it. After you add the number, call it once from any phone:
+
+1. The carrier sends the call to your phone system, and your phone system
+   sends it on to Skysay through the client's route.
+2. The client's AI agent answers. The number reads **Confirmed**, and the
+   client's AI agent can now call out with it.
+
+Until then the number reads **Waiting for the first incoming call**. Incoming
+calls work from the moment you add the number; only calls out wait for the
+confirmation.
+
+A call Skysay refuses does not confirm the number, for example a call while
+the connection is paused (see
+[Paused calls](/docs/sip-trunk-setup#paused-calls)). A confirmed number stays
+confirmed when you later change your phone system's address.
+
+> Harbour Vet is Kestrel Voice's first client. Kestrel Voice adds the clinic's
+> number and rings it from a desk phone.
+>
+> AI agent: "Harbour Vet, how can I help?"
+>
+> Kestrel Voice hangs up. The number now reads **Confirmed**, and the next
+> morning Harbour Vet's AI agent calls a pet owner back about an appointment,
+> with the clinic's number as caller ID.
+
+## Hand calls back to the client's staff
+
+To let a client's AI agent put callers through to the client's own
+extensions, add your phone system as a
+[phone server](/docs/phone-servers#add-your-phone-system) in **that client's**
+workspace:
+
+- **Address**: the client's own SIP domain name on your phone system, such as
+  `harbourvet.kestrel.example`, not your phone system's shared IP address. The
+  name must point to your phone system's public IPv4 address. Skysay dials the
+  name itself (`204@harbourvet.kestrel.example`), so your phone system knows
+  which client the call is for (see
+  [A domain name as the address](/docs/phone-servers#a-domain-name-as-the-address)).
+- **SIP login** and **Password**: a login in that client's domain, such as an
+  extension you create for Skysay. Every client needs its own login, and your
+  phone system must ask Skysay's calls for it (see
+  [One login per client](#one-login-per-client)). Skysay sends it with each
+  call and does not register. If your phone system filters by address, also
+  allow the addresses under **Allow our calls** (see
+  [Allow Skysay's calls](/docs/phone-servers#allow-skysays-calls)).
+- **Number your phone system sees**: one of the client's numbers. A number on
+  the client's SIP connection can be chosen once it is **Confirmed**. Test
+  calls show this number. A hand-over of an incoming call shows the caller's
+  number, otherwise the client number they dialled, and this number only if
+  neither can be used.
+
+Then [run the test call](/docs/phone-servers#run-the-test-call) for **each**
+extension the AI agent may hand over to: answer it, listen to the six-digit
+code Skysay speaks, and enter it in the workspace within 5 minutes. Only the
+client's own phone should ring. If starting the test call says "We are
+preparing the connection to your phone system. Try again in a minute.", start
+it again after about a minute.
+
+Changing the phone server's address, port, transport, login, password or
+number clears every extension's test: test each one again.
+
+Finally, turn on
+[Transfer to a human](/docs/transfer-to-a-human#hand-over-to-a-phone-server)
+on the AI agent, choose the phone server and a tested extension, and publish
+the change. To offer several of the client's tested extensions, such as
+reception and accounts, give each its own name there. The AI agent's
+conversation engine must support Transfer to a human (Eleven Realtime does
+not). If the AI agent runs a workflow, give it an **Action** step that uses
+**Transfer to a human** and publish the workflow.
+
+## What your phone system must handle
+
+### One login per client
+
+All your clients' hand-overs come from the same Skysay address, and from port
+`5060`. Only the login tells your phone system which client a hand-over is
+for:
+
+- Give every client its own port and its own login.
+- Make your phone system ask Skysay's calls for the login, for every client.
+- Do not accept Skysay's calls for any client by Skysay's address alone, for
+  example on port `5060` without a login. Your phone system would then match
+  every client's hand-over to that client.
+
+> Kestrel Voice accepts Skysay's calls for Northside Dental by address, with
+> no login, and asks for Harbour Vet's login. A caller asks Harbour Vet's AI
+> agent for the front desk. The hand-over comes from Skysay's address on port
+> `5060`, Kestrel's phone system matches Northside Dental's entry and rings
+> Northside's desk: "Northside Dental front desk, this is Anna."
+
+### Use UDP
+
+Over TCP, each client's calls go over a connection to that client's port,
+and Skysay's answers come back on it. Your phone system holds one more
+connection, to port `5060`, for its requests inside answered calls, such as
+the acknowledgement (ACK) and hang-up (BYE).
+Skysay accepts at most **4 TCP connections at a time from one address**, so
+the fourth client's call is refused. UDP has no such limit.
+
+> Kestrel Voice sends four clinics over TCP, on ports `5101` to `5104`.
+> Harbour Vet, Northside Dental and a third clinic each hold a connection, and
+> the phone system holds a fourth to port `5060`. A caller dials the fourth
+> clinic: its connection is refused, and the caller hears silence and then the
+> phone system's failure tone.
+
+### Hang-ups inside a call
+
+- Skysay's answer names port `5060` as its contact address. Send the
+  acknowledgement (ACK), the hang-up (BYE) and every other request inside a
+  call to port `5060`.
+- Skysay's own requests inside a call, such as the AI agent's hang-up, come
+  from port `5060` (over TCP, on a connection Skysay opens), whichever port
+  the call came in on. Accept them by the call's identity.
+- Give every call a Contact Skysay can reach from the internet, or a
+  Record-Route through your phone system. A private Contact without a
+  Record-Route never gets Skysay's hang-up.
+
+A phone system that accepts a request inside a call only from the port it
+called is not supported on ports `5100` to `5199`.
+
+> Harbour Vet's call arrives on port `5101`. Its AI agent says goodbye and
+> hangs up, and the hang-up leaves Skysay from port `5060`. A phone system
+> that matches the call ends it. One that takes requests only from port
+> `5101` ignores the hang-up: the caller hears silence until they hang up,
+> and the phone system keeps the line busy.
+
+> Kestrel Voice passes a caller to Harbour Vet with no Record-Route, and its
+> INVITE's Contact is a private address, `10.0.0.9`. The caller says "That's
+> all, bye", and the AI agent says goodbye and hangs up. The hang-up goes to
+> `10.0.0.9` and never arrives: the caller hears silence until they hang up.
+
+### Limits shared by your clients
+
+All your clients on one address share Skysay's limits for that address, on
+port `5060` and ports `5100` to `5199` together, counted for UDP and TCP
+separately:
+
+- 20 INVITE requests a second, with bursts of up to 20;
+- 40 SIP packets a second, with bursts of up to 80;
+- 4 TCP connections at a time.
+
+Requests above a limit are dropped. Your phone system may send them again,
+but a call can still fail, for example when all four TCP connections are in
+use.
+
+## Change your phone system's address
+
+To move your phone system to a new address without losing calls:
+
+1. On **every** client's connection, save the old and the new address
+   together.
+2. Wait until **Settings** reads **Saved** and **Skysay is open to your
+   carrier** reads **Open** on all of them. If **Settings** stays on
+   **Setting up…**, save that connection again without changes to retry.
+3. Move your phone system's calls to the new address, and make one incoming
+   call per client. On your phone system (or its NAT gateway), check that each
+   call left from the new address: while both addresses are saved, Skysay
+   accepts calls from either.
+4. Once no call uses the old address, save each connection with only the new
+   address, and wait until **Settings** reads **Saved** again.
+
+Confirmed numbers stay confirmed: calls out and hand-overs to staff keep
+working through the move.
+
+A workspace has 30 saves an hour, shared by its SIP connections and phone
+servers; saving a connection that is already **Saved** without changes does
+not use one.
+
+If a client's phone server uses a domain name and the name now points to the
+new address, start a test call on that phone server so Skysay looks the name
+up again (see [A domain name as the address](/docs/phone-servers#a-domain-name-as-the-address)).
+If it says to try again in a minute, do so, and finish the test with its
+spoken code.
+
+## Over the API
+
+The SIP connection, its numbers and checks, and the phone server and its
+tests are also in the API; see
+[Bring your own SIP trunk](/docs/bring-your-own-sip-trunk) and
+[Test your phone system](/docs/phone-servers#over-the-api-and-mcp). The
+workspace words map to these fields:
+
+| Workspace | API |
+| --- | --- |
+| **Settings** reads **Saved** | `setup.state`: `applied` |
+| **Skysay is open to your carrier** reads **Open** | `setup.network`: `admitted` |
+| **Confirmed** | the number's `ownership.status`: `confirmed` |
+| **Waiting for the first incoming call** | the number's `ownership.status`: `not_confirmed` |
