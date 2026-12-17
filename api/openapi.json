@@ -104,6 +104,11 @@
             "maxLength": 100,
             "type": "string"
           },
+          "reply_to_texts": {
+            "default": true,
+            "description": "Whether this AI agent answers texts sent to the numbers it answers. On by default; send false to turn automatic replies off. Each reply is charged to the workspace per SMS part, up to three parts, and comes from the project's SMS sender for the recipient's country. An AI agent whose model uses the workspace's own credential does not answer texts.",
+            "type": "boolean"
+          },
           "require_published": {
             "default": false,
             "description": "Hosted agents. End with a published AI agent or with nothing: a refusal anywhere in this request, publication included, creates no agent, attachment or result fields. Without it a hosted agent whose setup cannot be published yet is kept unpublished with the reason in publication.",
@@ -215,6 +220,20 @@
             "maxItems": 10,
             "type": "array"
           },
+          "telegram_channel_account_id": {
+            "maxLength": 120,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "telegram_chat_id": {
+            "maxLength": 40,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "trigger_mode": {
             "default": "every_call",
             "enum": [
@@ -228,6 +247,34 @@
           "webhook_enabled": {
             "default": false,
             "type": "boolean"
+          },
+          "whatsapp_channel_account_id": {
+            "maxLength": 120,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "whatsapp_recipient_phone": {
+            "maxLength": 40,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "whatsapp_template_language": {
+            "maxLength": 48,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "whatsapp_template_name": {
+            "maxLength": 128,
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "type": "object"
@@ -1702,6 +1749,10 @@
           "name": {
             "type": "string"
           },
+          "reply_to_texts": {
+            "description": "Whether this AI agent answers texts sent to the numbers it answers. Leave it out to keep the saved value; send false to turn automatic replies off. Each reply is charged to the workspace per SMS part, up to three parts, and comes from the project's SMS sender for the recipient's country. An AI agent whose model uses the workspace's own credential does not answer texts.",
+            "type": "boolean"
+          },
           "status": {
             "description": "Whether this agent is offered to callers. `inactive` stops it being admitted on every call path -- inbound and outbound telephony, the browser test, and the public homepage demo -- while keeping the agent, its configuration and its number attachments intact; a call already in progress is not torn down. `active` removes that gate and nothing else: no configuration is snapshotted or restored, so the agent is then admitted on its CURRENT published configuration and readiness, which may have changed while it was inactive. Accepts these two values only; any other is refused with 400, as is any change to an agent whose stored status is not already one of them (an agent suspended by Skysay is reinstated by Skysay only).",
             "enum": [
@@ -2861,7 +2912,7 @@
         "type": "object"
       },
       "BuiltinAgentTool": {
-        "description": "A built-in tool the AI agent can invoke during a call. For `transfer_to_human`, set exactly one destination: either `phone_number` (full E.164, e.g. `+12025550100`) or `phone_server_id` plus `extension` (3 to 20 ASCII digits, leading zeroes kept, e.g. `0204`) on a verified phone server whose extension passed a test call at its current revision; the phone system sees the server's Skysay number.",
+        "description": "A built-in tool the AI agent can invoke during a call. For `transfer_to_human`, set exactly one destination: either `phone_number` (full E.164, e.g. `+12025550100`) or `phone_server_id` plus `extension` (3 to 20 ASCII digits, leading zeroes kept, e.g. `0204`) on a verified phone server whose extension passed a test call at its current revision; the phone system sees the other person's number, or the call's own number when theirs is withheld. That destination is the default. Up to nine `other_destinations` can be added, each with its own `label` and the same choice of destination; the AI agent then hands the call to the one whose name fits what the caller asks for, and to the default when none does. The model is given the names, never the numbers or extensions.",
         "examples": [
           {
             "name": "transfer_to_human",
@@ -2872,6 +2923,26 @@
             "extension": "0204",
             "name": "transfer_to_human",
             "phone_server_id": "psrv_example",
+            "type": "builtin"
+          },
+          {
+            "label": "Front desk",
+            "name": "transfer_to_human",
+            "other_destinations": [
+              {
+                "extension": "0201",
+                "label": "Sales",
+                "phone_server_id": "psrv_example",
+                "when": "New orders and prices"
+              },
+              {
+                "extension": "0204",
+                "label": "Accounts",
+                "phone_server_id": "psrv_example",
+                "when": "Invoices and payments"
+              }
+            ],
+            "phone_number": "+12025550100",
             "type": "builtin"
           }
         ],
@@ -2889,6 +2960,11 @@
             "pattern": "^[0-9]{3,20}$",
             "type": "string"
           },
+          "label": {
+            "description": "The default destination's name for `transfer_to_human` (for example `Front desk`). Required once `other_destinations` is set. 1 to 40 characters: letters, digits, spaces and & ' . , ( ) / - only, at most 2 digits in total, unique among the destinations ignoring case and spacing.",
+            "maxLength": 40,
+            "type": "string"
+          },
           "name": {
             "enum": [
               "end_call",
@@ -2902,12 +2978,20 @@
             ],
             "type": "string"
           },
+          "other_destinations": {
+            "description": "Named destinations of `transfer_to_human` besides the default. Each needs a unique `label` and exactly one destination, as on the tool itself. Every phone server must be verified in the agent's workspace with the extension tested. Once a hand-over has rung, the call does not ring a second destination. A hand-over refused when the AI agent asks for it (for example a phone server that is no longer verified, or one at its hourly hand-over limit) uses no attempt; the AI agent is told to offer a callback rather than try another destination.",
+            "items": {
+              "$ref": "#/components/schemas/TransferDestination"
+            },
+            "maxItems": 9,
+            "type": "array"
+          },
           "phone_number": {
             "description": "Phone-number destination for `transfer_to_human`, mutually exclusive with `phone_server_id` and `extension` (set exactly one). Must be full E.164 including the leading `+` and country code (for example `+12025550100`); a blank, partial, or non-dialable number is rejected when the agent is created or updated, rather than failing mid-call. Ignored by `end_call` and `send_sms`.",
             "type": "string"
           },
           "phone_server_id": {
-            "description": "Phone-server destination for `transfer_to_human`, paired with `extension` and mutually exclusive with `phone_number` (set exactly one). Must name a verified phone server in the agent's workspace and project (or with no project); the phone system sees the server's Skysay number.",
+            "description": "Phone-server destination for `transfer_to_human`, paired with `extension` and mutually exclusive with `phone_number` (set exactly one). Must name a verified phone server in the agent's workspace and project (or with no project); the phone system sees the other person's number, or the call's own number when theirs is withheld.",
             "type": "string"
           },
           "ref": {
@@ -2917,6 +3001,11 @@
           },
           "type": {
             "const": "builtin"
+          },
+          "when": {
+            "description": "Optional hint to the AI agent about when to choose the default destination; at most 160 characters and 2 digits.",
+            "maxLength": 160,
+            "type": "string"
           }
         },
         "required": [
@@ -5344,6 +5433,11 @@
             "format": "date-time",
             "type": "string"
           },
+          "stays_open": {
+            "default": false,
+            "description": "An open campaign's launch calls nobody: its run starts with an empty queue (its contact list may hold contacts; launch queues none of them). It is not completed when its queue is empty, and is fed one event at a time through POST /v1/campaigns/{campaign_id}/events. It starts when it is launched: not with manual_waves or scheduled_start_at (each event has its own not_before); a draft setting.",
+            "type": "boolean"
+          },
           "time_zone": {
             "default": "UTC",
             "description": "IANA time zone (default UTC), matched and stored like a contact's time_zone",
@@ -5491,6 +5585,11 @@
           "scheduled_start_at": {
             "format": "date-time",
             "type": "string"
+          },
+          "stays_open": {
+            "default": false,
+            "description": "An open campaign's launch calls nobody: its run starts with an empty queue (its contact list may hold contacts; launch queues none of them). It is not completed when its queue is empty, and is fed one event at a time through POST /v1/campaigns/{campaign_id}/events. It starts when it is launched: not with manual_waves or scheduled_start_at (each event has its own not_before); a draft setting.",
+            "type": "boolean"
           },
           "time_zone": {
             "description": "IANA time zone (default UTC), matched and stored like a contact's time_zone",
@@ -6688,6 +6787,11 @@
               "agent_id": {
                 "type": "string"
               },
+              "extension": {
+                "description": "The extension Skysay rings on `phone_server_id` when `when_called` is `send_to_my_phone_server` (3 to 20 ASCII digits; leading zeroes are kept, for example `0204`). Must be one of the server's `tested_extensions` from a passing test call at its current revision.",
+                "pattern": "^[0-9]{3,20}$",
+                "type": "string"
+              },
               "phone_number": {
                 "description": "Forward target when forwarding to another phone number.",
                 "type": "string"
@@ -7049,7 +7153,7 @@
             "writeOnly": true
           },
           "phone_number_id": {
-            "description": "The workspace's active Skysay number the phone system sees on every call.",
+            "description": "The workspace's active Skysay number, or a number on its own SIP trunk whose ownership is confirmed. Test calls show it. Hand-overs from an AI agent and calls a number rule sends to the phone server show the other person's number, or the call's own number when theirs is withheld.",
             "type": "string"
           },
           "port": {
@@ -7061,7 +7165,7 @@
             "type": "string"
           },
           "server_address": {
-            "description": "The public IPv4 address of the customer's phone system (an IP address, not a domain name).",
+            "description": "The address of the customer's phone system: a public IPv4 address, or a domain name that resolves only to public IPv4 addresses. A name is looked up when the server is saved and again before each call; a name that does not resolve, or resolves to a private or special-purpose address, is refused.",
             "type": "string"
           },
           "transport": {
@@ -7287,7 +7391,7 @@
             "type": "integer"
           },
           "server_address": {
-            "description": "The public IPv4 address of the customer's phone system (an IP address, not a domain name).",
+            "description": "The address of the customer's phone system: a public IPv4 address, or a domain name that resolves only to public IPv4 addresses. A name is looked up when the server is saved and again before each call; a name that does not resolve, or resolves to a private or special-purpose address, is refused.",
             "type": "string"
           },
           "transport": {
@@ -7900,7 +8004,7 @@
           "setup": {
             "properties": {
               "network": {
-                "description": "admitted once every Skysay SIP edge host has applied this connection's source networks. not_admitted: no number is confirmed and the 24-hour admission window since the last save, attach or check has passed. paused: calls are refused for unusual call volume, until paused.paused_until (10 minutes, then 30 and 60 for repeat trips within a day; more calls in the meantime extend it).",
+                "description": "admitted once every Skysay SIP edge host has applied this connection's source networks. not_admitted: no number is attached for incoming calls, or the connection is disabled. paused: calls are refused for unusual call volume, until paused.paused_until (10 minutes, then 30 and 60 for repeat trips within a day; more calls in the meantime extend it).",
                 "enum": [
                   "admitted",
                   "pending",
@@ -8063,19 +8167,9 @@
                 ],
                 "type": "string"
               },
-              "last_check": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/SipOwnershipCheck"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
               "status": {
+                "description": "not_confirmed: waiting for the first incoming call over this connection. needs_support: attached for outbound only; support confirms it.",
                 "enum": [
-                  "checking",
                   "confirmed",
                   "not_confirmed",
                   "needs_support"
@@ -8158,42 +8252,6 @@
             "enum": [
               "calling",
               "answered",
-              "failed"
-            ],
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "SipOwnershipCheck": {
-        "description": "One verification call. The code is never returned.",
-        "properties": {
-          "created_at": {
-            "type": "string"
-          },
-          "expires_at": {
-            "type": "string"
-          },
-          "finished_at": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "hint": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "reason": {
-            "description": "not_received, code_not_heard, connection_paused, call_not_placed or detached when failed; empty while the check is calling.",
-            "type": "string"
-          },
-          "status": {
-            "enum": [
-              "calling",
-              "confirmed",
               "failed"
             ],
             "type": "string"
@@ -8862,6 +8920,50 @@
         ],
         "type": "object"
       },
+      "TransferDestination": {
+        "description": "One named destination in `other_destinations`: `phone_number` (full E.164), or `phone_server_id` plus `extension`, exactly one of the two.",
+        "examples": [
+          {
+            "extension": "0204",
+            "label": "Accounts",
+            "phone_server_id": "psrv_example",
+            "when": "Invoices and payments"
+          }
+        ],
+        "properties": {
+          "country": {
+            "description": "Optional country hint for `phone_number`.",
+            "type": "string"
+          },
+          "extension": {
+            "description": "A tested extension on `phone_server_id` (3 to 20 ASCII digits).",
+            "pattern": "^[0-9]{3,20}$",
+            "type": "string"
+          },
+          "label": {
+            "description": "The destination's name, as the AI agent chooses it (for example `Accounts`). Same rules as the tool's `label`.",
+            "maxLength": 40,
+            "type": "string"
+          },
+          "phone_number": {
+            "description": "Full E.164 phone number, mutually exclusive with `phone_server_id` and `extension`.",
+            "type": "string"
+          },
+          "phone_server_id": {
+            "description": "A verified phone server in the agent's workspace, paired with `extension`.",
+            "type": "string"
+          },
+          "when": {
+            "description": "Optional hint about when to choose this destination; at most 160 characters and 2 digits.",
+            "maxLength": 160,
+            "type": "string"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "type": "object"
+      },
       "TranslationPolicy": {
         "additionalProperties": false,
         "properties": {
@@ -9358,6 +9460,170 @@
         ],
         "type": "object"
       },
+      "WebChatSession": {
+        "properties": {
+          "agent_id": {
+            "type": "string"
+          },
+          "conversation_id": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "external_subject": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "last_seen_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "person_id": {
+            "type": "string"
+          },
+          "revoked_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "signing_key_id": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "revoked"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "agent_id",
+          "conversation_id",
+          "person_id",
+          "signing_key_id",
+          "issuer",
+          "external_subject",
+          "origin",
+          "status",
+          "expires_at",
+          "created_at",
+          "revoked_at",
+          "last_seen_at"
+        ],
+        "type": "object"
+      },
+      "WebChatSessionRevocation": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "revoked_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "revoked"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "revoked_at"
+        ],
+        "type": "object"
+      },
+      "WebChatSigningKey": {
+        "properties": {
+          "active_session_count": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "agent_id": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "issuer": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "kid": {
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 120,
+            "type": "string"
+          },
+          "revoked_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "secret_preview": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "expired",
+              "revoked"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kid",
+          "agent_id",
+          "label",
+          "issuer",
+          "secret_preview",
+          "status",
+          "expires_at",
+          "created_at",
+          "revoked_at",
+          "active_session_count"
+        ],
+        "type": "object"
+      },
       "WebhookAgentTool": {
         "properties": {
           "description": {
@@ -9396,6 +9662,495 @@
           "url",
           "operation_kind"
         ],
+        "type": "object"
+      },
+      "WhatsAppAccount": {
+        "properties": {
+          "agent_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "channel": {
+            "const": "whatsapp",
+            "type": "string"
+          },
+          "coexistence_enabled": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "display_phone_number": {
+            "type": "string"
+          },
+          "e164": {
+            "type": "string"
+          },
+          "enforcement_reason": {
+            "type": "string"
+          },
+          "enforcement_state": {
+            "type": "string"
+          },
+          "external_account_id": {
+            "type": "string"
+          },
+          "graph_api_version": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "is_on_biz_app": {
+            "description": "Whether Meta reports this number as paired with the WhatsApp Business mobile app (Coexistence).",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "last_synced_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "messaging_limit_tier": {
+            "type": "string"
+          },
+          "monthly_ai_spend_cap_minor": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "monthly_ai_spend_used_minor": {
+            "type": "integer"
+          },
+          "monthly_ai_turn_count": {
+            "type": "integer"
+          },
+          "name_status": {
+            "type": "string"
+          },
+          "organization_id": {
+            "type": "string"
+          },
+          "phone_number_id": {
+            "type": "string"
+          },
+          "phone_number_record_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "phone_status": {
+            "description": "Meta Graph phone number status (for example CONNECTED or PENDING).",
+            "type": "string"
+          },
+          "platform_type": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "provider": {
+            "const": "meta",
+            "type": "string"
+          },
+          "quality_rating": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "paused",
+              "disconnected"
+            ],
+            "type": "string"
+          },
+          "template_count": {
+            "type": "integer"
+          },
+          "updated_at": {
+            "type": "string"
+          },
+          "verified_name": {
+            "type": "string"
+          },
+          "waba_id": {
+            "type": "string"
+          },
+          "webhook_subscribed": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "WhatsAppAccountConnect": {
+        "properties": {
+          "access_token": {
+            "description": "Optional development/sandbox Meta access token (stored encrypted, never returned).",
+            "type": "string"
+          },
+          "agent_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "code": {
+            "description": "Embedded Signup v4 authorization code exchanged server-side.",
+            "type": "string"
+          },
+          "coexistence_enabled": {
+            "default": false,
+            "type": "boolean"
+          },
+          "display_name": {
+            "maxLength": 160,
+            "type": "string"
+          },
+          "is_on_biz_app": {
+            "description": "Optional Meta Embedded Signup indicator for WhatsApp Business App Coexistence.",
+            "type": "boolean"
+          },
+          "onboarding_event": {
+            "description": "Optional Meta Embedded Signup v4 completion event name.",
+            "enum": [
+              "FINISH",
+              "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING"
+            ],
+            "type": "string"
+          },
+          "phone_number_id": {
+            "type": "string"
+          },
+          "phone_number_record_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pin": {
+            "description": "Optional 6-digit Meta two-step verification / registration PIN for fresh Cloud API numbers (stored encrypted, never returned). If omitted for a new number, Skysay generates one securely.",
+            "pattern": "^[0-9]{6}$",
+            "type": "string",
+            "writeOnly": true
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "redirect_uri": {
+            "type": "string"
+          },
+          "subscribe_webhooks": {
+            "default": true,
+            "type": "boolean"
+          },
+          "sync_templates": {
+            "default": true,
+            "type": "boolean"
+          },
+          "waba_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "waba_id",
+          "phone_number_id"
+        ],
+        "type": "object"
+      },
+      "WhatsAppAccountUpdate": {
+        "properties": {
+          "agent_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "coexistence_enabled": {
+            "type": "boolean"
+          },
+          "display_name": {
+            "maxLength": 160,
+            "type": "string"
+          },
+          "monthly_ai_spend_cap_minor": {
+            "description": "Optional monthly AI reply spend cap in USD cents (null or 0 removes the cap).",
+            "maximum": 10000000,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "phone_number_record_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "active",
+              "paused"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "WhatsAppAccountsResponse": {
+        "properties": {
+          "accounts": {
+            "items": {
+              "$ref": "#/components/schemas/WhatsAppAccount"
+            },
+            "type": "array"
+          },
+          "embedded_signup": {
+            "$ref": "#/components/schemas/WhatsAppEmbeddedSignupConfig"
+          }
+        },
+        "type": "object"
+      },
+      "WhatsAppEmbeddedSignupConfig": {
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "config_id": {
+            "type": "string"
+          },
+          "configured": {
+            "type": "boolean"
+          },
+          "graph_api_version": {
+            "type": "string"
+          },
+          "webhook_callback_url": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "WhatsAppSyncResponse": {
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/WhatsAppAccount"
+          },
+          "synced_count": {
+            "type": "integer"
+          },
+          "templates": {
+            "items": {
+              "$ref": "#/components/schemas/WhatsAppTemplate"
+            },
+            "type": "array"
+          },
+          "total_count": {
+            "type": "integer"
+          },
+          "webhook_subscription_check": {
+            "enum": [
+              "confirmed",
+              "unconfirmed",
+              "unavailable"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "WhatsAppTemplate": {
+        "properties": {
+          "body_text": {
+            "type": "string"
+          },
+          "category": {
+            "enum": [
+              "UTILITY",
+              "MARKETING",
+              "AUTHENTICATION"
+            ],
+            "type": "string"
+          },
+          "channel_account_id": {
+            "type": "string"
+          },
+          "components": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "language": {
+            "type": "string"
+          },
+          "last_synced_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "meta_template_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "organization_id": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "rejection_reason": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          },
+          "waba_id": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "WhatsAppTemplateCreate": {
+        "properties": {
+          "body_text": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "type": "string"
+          },
+          "category": {
+            "default": "UTILITY",
+            "enum": [
+              "UTILITY",
+              "MARKETING",
+              "AUTHENTICATION"
+            ],
+            "type": "string"
+          },
+          "example_values": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "language": {
+            "default": "en_US",
+            "type": "string"
+          },
+          "name": {
+            "pattern": "^[a-z0-9_]{1,512}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "body_text"
+        ],
+        "type": "object"
+      },
+      "WhatsAppTemplateCreateResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/WhatsAppTemplate"
+          },
+          {
+            "properties": {
+              "total_count": {
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          }
+        ]
+      },
+      "WhatsAppTemplateDeleteResponse": {
+        "properties": {
+          "deleted": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "language": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "total_count": {
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "WhatsAppTemplateSend": {
+        "properties": {
+          "body_parameters": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "conversation_id": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "idempotency_key": {
+            "maxLength": 160,
+            "type": "string"
+          },
+          "language": {
+            "default": "en_US",
+            "type": "string"
+          },
+          "template_id": {
+            "type": "string"
+          },
+          "template_name": {
+            "type": "string"
+          },
+          "to_phone_number": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "WhatsAppTemplatesResponse": {
+        "properties": {
+          "templates": {
+            "items": {
+              "$ref": "#/components/schemas/WhatsAppTemplate"
+            },
+            "type": "array"
+          },
+          "total_count": {
+            "type": "integer"
+          }
+        },
         "type": "object"
       },
       "WorkflowActionStep": {
@@ -9684,7 +10439,7 @@
             "type": "object"
           },
           "silence_hold_ms": {
-            "description": "Additional silence after the physical speech endpoint before a workflow caller turn is submitted.",
+            "description": "Additional silence after the physical speech endpoint before a workflow caller turn is submitted. A turn answering a question marked `long_answer` waits at least 1,500 ms instead.",
             "maximum": 3000,
             "minimum": 300,
             "type": "integer"
@@ -10595,6 +11350,29 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Case-insensitive substring filter on the AI agent name. Applies on every page of a walk.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only AI agents in this status (`active` or `inactive`). Deleted agents are never returned.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "active",
+                "inactive"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -10788,7 +11566,7 @@
     },
     "/v1/agents/{agent_id}/alerts": {
       "get": {
-        "description": "Returns whether post-call alerts are enabled, which trigger rule fires (every_call, leads_only, urgent_only, or needs_follow_up), whether workspace owners and/or extra email addresses receive alerts, and whether signed call.alert.triggered webhooks are emitted.",
+        "description": "Returns whether post-call alerts are enabled, which trigger rule fires (every_call, leads_only, urgent_only, or needs_follow_up), whether workspace owners and/or extra email addresses receive alerts, whether signed call.alert.triggered webhooks are emitted, and any optional WhatsApp template or Telegram bot team alert targets.",
         "operationId": "getAgentAlerts",
         "parameters": [
           {
@@ -10821,7 +11599,7 @@
         ]
       },
       "put": {
-        "description": "Updates who receives post-call alerts after answered calls and which trigger rule applies. Alerts are idempotent per call, localized to the agent's language, and carry one-click unsubscribe links for email recipients.",
+        "description": "Updates who receives post-call alerts after answered calls (email, signed webhook, optional WhatsApp approved template, and/or optional Telegram bot chat) and which trigger rule applies. Alerts are idempotent per call, localized to the agent's language, and carry one-click unsubscribe links for email recipients. Setting, changing, or enabling WhatsApp or Telegram team alert targets also requires the sms:send scope.",
         "operationId": "updateAgentAlerts",
         "parameters": [
           {
@@ -10894,7 +11672,7 @@
                     "type": "string"
                   },
                   "draft": {
-                    "description": "Only read when snapshot is 'draft'. `first_message`, `instructions` and `language` apply to an agent without a selected language set (a published set pins the per-locale greeting, prompt and language). `stack` applies to every draft test and names its conversation engine in `stack.voice_frontend` (a declared engine) plus that engine's own fields: for cascade the optional `tool_wait` choice for this test (mode off suppresses the saved choice, omission keeps it), and the `transcriber`, `model` and `voice` selections (`{provider, model, voice_id}`; leaving GPT-Live needs all three); for GPT-Live the `voice` (`{provider: 'openai', model: 'gpt-live-1.1', voice_id}`) and `model` (`{provider: 'openai', model: <backend>}`) -- no transcriber, a cascade one riding along is refused. A stack with no `voice_frontend` is a partial cascade overlay on the stored engine. Gemini Live uses its own model and voice. Eleven Realtime uses provider elevenlabs and model eleven_realtime_v1_max; it requires a literal first_message and an agent-first opening. It bills a flat $0.15 per connected minute, and its instructions, including Skysay's tool instructions, are limited to 8,000 bytes. While Follow the caller is published for the agent, a draft stack is tested in the test's one language, without following the caller.",
+                    "description": "Only read when snapshot is 'draft'. `first_message`, `instructions` and `language` apply to an agent without a selected language set (a published set pins the per-locale greeting, prompt and language). `stack` applies to every draft test and names its conversation engine in `stack.voice_frontend` (a declared engine) plus that engine's own fields: for cascade the optional `tool_wait` choice for this test (mode off suppresses the saved choice, omission keeps it), and the `transcriber`, `model` and `voice` selections (`{provider, model, voice_id}`; leaving GPT-Live needs all three); for GPT-Live the `voice` (`{provider: 'openai', model: 'gpt-live-1.1', voice_id}`) and `model` (`{provider: 'openai', model: <backend>}`) -- no transcriber, a cascade one riding along is refused. A stack with no `voice_frontend` is a partial cascade overlay on the stored engine. Gemini Live uses its own model and voice. Eleven Realtime uses provider elevenlabs and model eleven_realtime_v1_max; it requires a literal first_message and an agent-first opening. It bills a flat $0.15 per connected minute, and its instructions, including Skysay's tool instructions, are limited to 8,000 bytes. While Follow the caller is published for the agent, a draft test without a workflow starts in the test's one language and Follow the caller is not applied to it, whether or not the draft has a stack.",
                     "properties": {
                       "first_message": {
                         "type": "string"
@@ -12003,6 +12781,196 @@
         ],
         "x-required-scopes": [
           "agents:write"
+        ]
+      }
+    },
+    "/v1/agents/{agent_id}/proactive-messages": {
+      "get": {
+        "operationId": "listProactiveMessages",
+        "parameters": [
+          {
+            "description": "Hosted AI agent identifier.",
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size (1 to 50).",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "maximum": 50,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Pagination cursor.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dispatches": {
+                      "items": {
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "pagination": {
+                      "properties": {
+                        "has_more": {
+                          "type": "boolean"
+                        },
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "next_cursor": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "returned": {
+                          "type": "integer"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bounded page of proactive message dispatches."
+          },
+          "404": {
+            "description": "AI agent not found in workspace."
+          }
+        },
+        "summary": "List non-call proactive message dispatches for an AI agent",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "agents:read",
+          "sms:read"
+        ]
+      },
+      "post": {
+        "description": "Dispatches one proactive message for an enabled agent rule whose triggers include proactive. Enforces standing person opt-ins, 2-level suppressions, the cross-channel rolling frequency cap, and provider enforcement gates. Missed-call messages are sent by Skysay itself.",
+        "operationId": "sendProactiveMessage",
+        "parameters": [
+          {
+            "description": "Hosted AI agent identifier.",
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "call_id": {
+                    "type": "string"
+                  },
+                  "from_phone_number_id": {
+                    "type": "string"
+                  },
+                  "idempotency_key": {
+                    "maxLength": 160,
+                    "type": "string"
+                  },
+                  "language": {
+                    "maxLength": 48,
+                    "type": "string"
+                  },
+                  "origin": {
+                    "default": "api",
+                    "enum": [
+                      "api"
+                    ],
+                    "type": "string"
+                  },
+                  "person_id": {
+                    "type": "string"
+                  },
+                  "rule_id": {
+                    "type": "string"
+                  },
+                  "to_phone_number": {
+                    "maxLength": 40,
+                    "type": "string"
+                  },
+                  "variables": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "rule_id"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Idempotent replay of an earlier proactive dispatch."
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Proactive dispatch outcome."
+          },
+          "400": {
+            "description": "Invalid recipient, trigger, or variables."
+          },
+          "404": {
+            "description": "AI agent, rule, person, or call not found."
+          },
+          "409": {
+            "description": "Rule disabled or idempotency key conflict."
+          }
+        },
+        "summary": "Send a non-call proactive message from an AI agent rule",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "agents:read",
+          "sms:send"
         ]
       }
     },
@@ -13137,7 +14105,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "The AI agent's messages (at most 16), each with its revision, the sender name, the workspace's default send time, the agent's languages and the fields a text can use.",
+                  "description": "The AI agent's messages (at most 16), each with its revision, the sender name (is_default true while it is the platform's default), the workspace's default send time, the agent's languages and the fields a text can use.",
                   "properties": {
                     "agent_id": {
                       "type": "string"
@@ -13153,6 +14121,10 @@
                     },
                     "default_timing": {
                       "type": "string"
+                    },
+                    "is_default": {
+                      "description": "true when the project has saved no name and texts go out under the platform's default name, 'Skysay'; false for a saved name, including a saved 'Skysay'.",
+                      "type": "boolean"
                     },
                     "languages": {
                       "items": {
@@ -13181,14 +14153,27 @@
                     "sender_name": {
                       "type": "string"
                     },
+                    "telegram_accounts": {
+                      "items": {
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
                     "tool_budget_available": {
                       "type": "boolean"
+                    },
+                    "whatsapp_accounts": {
+                      "items": {
+                        "type": "object"
+                      },
+                      "type": "array"
                     }
                   },
                   "required": [
                     "agent_id",
                     "project_id",
                     "sender_name",
+                    "is_default",
                     "rules",
                     "available_fields"
                   ],
@@ -13274,11 +14259,13 @@
                         "caller_request",
                         "booking_confirmed",
                         "agent_offer",
-                        "flow_step"
+                        "flow_step",
+                        "missed_call",
+                        "proactive"
                       ],
                       "type": "string"
                     },
-                    "maxItems": 4,
+                    "maxItems": 6,
                     "type": "array"
                   }
                 },
@@ -13317,6 +14304,7 @@
                           "type": "boolean"
                         },
                         "expected_display": {
+                          "description": "What the recipient's phone is expected to show: submitted (the sender above), operator_dependent (the sender or a number, by network) or carrier_rewritten (a sender the network sets).",
                           "type": "string"
                         },
                         "reason": {
@@ -13326,6 +14314,7 @@
                           "type": "integer"
                         },
                         "sender": {
+                          "description": "The sender submitted to the carrier for this destination: a name (on a default route, the project's sender name or the platform's default name while none is saved), a number or a short code. It is not always what the phone shows; see expected_display.",
                           "type": "string"
                         },
                         "sender_kind": {
@@ -13413,6 +14402,17 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "channel_mode": {
+                    "description": "Delivery channel: sms_only (default), whatsapp_only, whatsapp_with_sms_fallback, telegram_only, or telegram_with_sms_fallback.",
+                    "enum": [
+                      "sms_only",
+                      "whatsapp_only",
+                      "whatsapp_with_sms_fallback",
+                      "telegram_only",
+                      "telegram_with_sms_fallback"
+                    ],
+                    "type": "string"
+                  },
                   "condition": {
                     "description": "When to offer it, in your words; may be empty.",
                     "maxLength": 300,
@@ -13454,6 +14454,11 @@
                     ],
                     "type": "string"
                   },
+                  "telegram_account_id": {
+                    "description": "Connected Telegram bot channel account id when channel_mode includes Telegram.",
+                    "maxLength": 120,
+                    "type": "string"
+                  },
                   "timing": {
                     "description": "during: while the call runs; end: when the call ends; later: delay_minutes after the call ends. inherit: the workspace default.",
                     "enum": [
@@ -13471,12 +14476,29 @@
                         "caller_request",
                         "booking_confirmed",
                         "agent_offer",
-                        "flow_step"
+                        "flow_step",
+                        "missed_call",
+                        "proactive"
                       ],
                       "type": "string"
                     },
-                    "maxItems": 4,
+                    "maxItems": 6,
                     "type": "array"
+                  },
+                  "whatsapp_account_id": {
+                    "description": "Connected WhatsApp channel account id when channel_mode includes WhatsApp.",
+                    "maxLength": 120,
+                    "type": "string"
+                  },
+                  "whatsapp_template_language": {
+                    "description": "WhatsApp template language code, for example en_US.",
+                    "maxLength": 48,
+                    "type": "string"
+                  },
+                  "whatsapp_template_name": {
+                    "description": "WhatsApp template name on the selected account.",
+                    "maxLength": 128,
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -13501,7 +14523,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "The AI agent's messages (at most 16), each with its revision, the sender name, the workspace's default send time, the agent's languages and the fields a text can use.",
+                  "description": "The AI agent's messages (at most 16), each with its revision, the sender name (is_default true while it is the platform's default), the workspace's default send time, the agent's languages and the fields a text can use.",
                   "properties": {
                     "agent_id": {
                       "type": "string"
@@ -13517,6 +14539,10 @@
                     },
                     "default_timing": {
                       "type": "string"
+                    },
+                    "is_default": {
+                      "description": "true when the project has saved no name and texts go out under the platform's default name, 'Skysay'; false for a saved name, including a saved 'Skysay'.",
+                      "type": "boolean"
                     },
                     "languages": {
                       "items": {
@@ -13545,14 +14571,27 @@
                     "sender_name": {
                       "type": "string"
                     },
+                    "telegram_accounts": {
+                      "items": {
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
                     "tool_budget_available": {
                       "type": "boolean"
+                    },
+                    "whatsapp_accounts": {
+                      "items": {
+                        "type": "object"
+                      },
+                      "type": "array"
                     }
                   },
                   "required": [
                     "agent_id",
                     "project_id",
                     "sender_name",
+                    "is_default",
                     "rules",
                     "available_fields"
                   ],
@@ -13972,6 +15011,426 @@
         ]
       }
     },
+    "/v1/agents/{agent_id}/web-chat/sessions/{session_id}/revoke": {
+      "post": {
+        "description": "Requires agents:write. Immediately revokes the signed-in website chat session so further messages and live event streams using its token are rejected.",
+        "operationId": "revokeAgentWebChatSession",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "When supplied, the AI agent must belong to this project.",
+            "in": "query",
+            "name": "project_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "session": {
+                      "$ref": "#/components/schemas/WebChatSessionRevocation"
+                    }
+                  },
+                  "required": [
+                    "session"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Signed-in website chat session revoked"
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Missing permission or workspace binding"
+          },
+          "404": {
+            "description": "AI agent, signing key, or session not found in this workspace"
+          }
+        },
+        "summary": "Revoke an active signed-in website chat session",
+        "tags": [
+          "Messages"
+        ]
+      }
+    },
+    "/v1/agents/{agent_id}/web-chat/signing-keys": {
+      "get": {
+        "description": "Requires agents:read. Returns metadata for per-agent HS256 signing keys (never plaintext secrets). Active signed-in website chat sessions (paginated via sessions_cursor and filterable by subject) are returned only when the credential also holds sms:read; otherwise active_sessions is empty and sessions_accessible is false.",
+        "operationId": "listAgentWebChatSigningKeys",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "When supplied, the AI agent must belong to this project.",
+            "in": "query",
+            "name": "project_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Opaque cursor returned in signing_keys_next_cursor for the next signing key page.",
+            "in": "query",
+            "name": "keys_cursor",
+            "schema": {
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Opaque cursor returned in active_sessions_next_cursor for the next session page.",
+            "in": "query",
+            "name": "sessions_cursor",
+            "schema": {
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional exact external_subject filter for active signed-in sessions.",
+            "in": "query",
+            "name": "subject",
+            "schema": {
+              "maxLength": 160,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "active_sessions": {
+                      "items": {
+                        "$ref": "#/components/schemas/WebChatSession"
+                      },
+                      "type": "array"
+                    },
+                    "active_sessions_has_more": {
+                      "type": "boolean"
+                    },
+                    "active_sessions_next_cursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "active_sessions_total": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "agent_id": {
+                      "type": "string"
+                    },
+                    "audience": {
+                      "example": "skysay:web_chat",
+                      "type": "string"
+                    },
+                    "max_bootstrap_ttl_seconds": {
+                      "example": 300,
+                      "type": "integer"
+                    },
+                    "organization_id": {
+                      "type": "string"
+                    },
+                    "project_id": {
+                      "type": "string"
+                    },
+                    "sessions_accessible": {
+                      "type": "boolean"
+                    },
+                    "signing_keys": {
+                      "items": {
+                        "$ref": "#/components/schemas/WebChatSigningKey"
+                      },
+                      "type": "array"
+                    },
+                    "signing_keys_has_more": {
+                      "type": "boolean"
+                    },
+                    "signing_keys_next_cursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "version": {
+                      "const": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "version",
+                    "agent_id",
+                    "organization_id",
+                    "project_id",
+                    "audience",
+                    "max_bootstrap_ttl_seconds",
+                    "signing_keys",
+                    "signing_keys_has_more",
+                    "signing_keys_next_cursor",
+                    "sessions_accessible",
+                    "active_sessions",
+                    "active_sessions_total",
+                    "active_sessions_has_more",
+                    "active_sessions_next_cursor"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Signing keys and active signed-in website chat sessions"
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Missing permission or workspace binding"
+          },
+          "404": {
+            "description": "AI agent, signing key, or session not found in this workspace"
+          }
+        },
+        "summary": "List an AI agent's website chat signing keys and active signed-in sessions",
+        "tags": [
+          "Messages"
+        ]
+      },
+      "post": {
+        "description": "Requires agents:write, sms:read, and sms:send. Creates a per-agent HS256 signing key used by your backend to mint short-lived one-use bootstrap JWTs (max 300s TTL, aud=skysay:web_chat). The plaintext signing_secret is returned once in this response.",
+        "operationId": "createAgentWebChatSigningKey",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "When supplied, the AI agent must belong to this project.",
+            "in": "query",
+            "name": "project_id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "expires_in_days": {
+                    "description": "Optional key expiry in days (1 to 365).",
+                    "maximum": 365,
+                    "minimum": 1,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "issuer": {
+                    "description": "Exact JWT iss claim your backend will stamp on bootstrap tokens.",
+                    "maxLength": 200,
+                    "minLength": 2,
+                    "type": "string"
+                  },
+                  "label": {
+                    "description": "Optional human-readable label for key rotation tracking.",
+                    "maxLength": 120,
+                    "type": "string"
+                  },
+                  "project_id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "issuer"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "agent_id": {
+                      "type": "string"
+                    },
+                    "audience": {
+                      "type": "string"
+                    },
+                    "max_bootstrap_ttl_seconds": {
+                      "type": "integer"
+                    },
+                    "organization_id": {
+                      "type": "string"
+                    },
+                    "project_id": {
+                      "type": "string"
+                    },
+                    "signing_key": {
+                      "$ref": "#/components/schemas/WebChatSigningKey"
+                    },
+                    "signing_secret": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "signing_key",
+                    "signing_secret",
+                    "audience",
+                    "organization_id",
+                    "project_id",
+                    "agent_id",
+                    "max_bootstrap_ttl_seconds"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Signing key created with one-time plaintext secret"
+          },
+          "400": {
+            "description": "Invalid key settings or non-hosted AI agent"
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Missing permission or workspace binding"
+          },
+          "404": {
+            "description": "AI agent, signing key, or session not found in this workspace"
+          },
+          "409": {
+            "description": "Active signing key limit reached for this AI agent"
+          }
+        },
+        "summary": "Create an HS256 signing key for signed-in website chat",
+        "tags": [
+          "Messages"
+        ]
+      }
+    },
+    "/v1/agents/{agent_id}/web-chat/signing-keys/{kid}": {
+      "delete": {
+        "description": "Requires agents:write. Revokes the signing key so new bootstrap JWTs signed with it are refused. Pass revoke_sessions=true to immediately revoke all active chat sessions minted by this key.",
+        "operationId": "revokeAgentWebChatSigningKey",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "When supplied, the AI agent must belong to this project.",
+            "in": "query",
+            "name": "project_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "kid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "When true, immediately revokes all active chat sessions created with this signing key.",
+            "in": "query",
+            "name": "revoke_sessions",
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "revoked_sessions_count": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "signing_key": {
+                      "$ref": "#/components/schemas/WebChatSigningKey"
+                    }
+                  },
+                  "required": [
+                    "signing_key",
+                    "revoked_sessions_count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Signing key revoked"
+          },
+          "401": {
+            "description": "Missing or invalid credential"
+          },
+          "403": {
+            "description": "Missing permission or workspace binding"
+          },
+          "404": {
+            "description": "AI agent, signing key, or session not found in this workspace"
+          }
+        },
+        "summary": "Revoke an AI agent's website chat signing key",
+        "tags": [
+          "Messages"
+        ]
+      }
+    },
     "/v1/agents/{agent_id}/webhook-secret/rotate": {
       "post": {
         "description": "Makes a new signing secret for the agent's requests (webhook tools, actions, event deliveries and the audio stream) and returns it once. The old secret stops working at once; there is no grace period. A request already on its way keeps the old signature. Another agent sharing the same connection gets the new secret too. Bound to the authenticated workspace. Available over REST only. Keep the secret out of logs.",
@@ -14164,6 +15623,11 @@
                                     "precise"
                                   ],
                                   "type": "string"
+                                },
+                                "long_answer": {
+                                  "const": true,
+                                  "description": "Optional on an ask step, and on a say step with ends_turn true: the caller may need time to answer this question (a number, a date, a code, an email address, a spelled name). On a phone call the agent then waits at least 1,500 ms of silence before it takes the caller's answer as finished, instead of the agent's own end-of-turn wait when that is shorter; every other turn uses the agent's own wait. Only true is accepted; omit it for an ordinary question.",
+                                  "type": "boolean"
                                 },
                                 "type": {
                                   "enum": [
@@ -15321,7 +16785,7 @@
         "operationId": "getBillingSettings",
         "responses": {
           "200": {
-            "description": "Billing settings"
+            "description": "Billing settings. `payment_provider` is `stripe`, or `shopify` for a workspace a store installation created."
           }
         },
         "summary": "Read wallet billing settings and auto-recharge readiness",
@@ -18201,7 +19665,7 @@
         ]
       },
       "post": {
-        "description": "Adds contacts to a scheduled, running or paused campaign: the rows join the campaign's own contact list (the same validation and per-row report as POST /v1/contact-lists/{contact_list_id}/contacts, at most 10,000 rows per request and 50,000 contacts per list) and its run's queue in one transaction, so they are called inside their calling hours like the contacts the campaign launched with. A number on the do-not-call register is enrolled marked `do_not_call` and never dialed. Idempotent: a contact already in the queue is not added again (`already_enrolled`); a number already in the list but not in the queue is enrolled. The audience with the new contacts is authorized as at launch; if it would need review (for example a new destination country) the request is refused with 409 and nothing is added. A campaign that is a draft, completed or cancelled answers 409.",
+        "description": "Adds contacts to a scheduled, running or paused campaign that is not an open campaign (an open campaign answers 409 and takes each event through POST /v1/campaigns/{campaign_id}/events): the rows join the campaign's own contact list (the same validation and per-row report as POST /v1/contact-lists/{contact_list_id}/contacts, at most 10,000 rows per request and 50,000 contacts per list) and its run's queue in one transaction, so they are called inside their calling hours like the contacts the campaign launched with. A number on the do-not-call register is enrolled marked `do_not_call` and never dialed. Idempotent: a contact already in the queue is not added again (`already_enrolled`); a number already in the list but not in the queue is enrolled. The audience with the new contacts is authorized as at launch; if it would need review (for example a new destination country) the request is refused with 409 and nothing is added. A campaign that is a draft, completed or cancelled answers 409.",
         "operationId": "enrollCampaignContacts",
         "parameters": [
           {
@@ -18248,7 +19712,7 @@
             "description": "The campaign is not in the authenticated workspace"
           },
           "409": {
-            "description": "The campaign is not scheduled, running or paused, or the audience with these contacts would need review"
+            "description": "The campaign is not scheduled, running or paused, or is an open campaign (send its events to POST /v1/campaigns/{campaign_id}/events), or the audience with these contacts would need review"
           }
         },
         "summary": "Enroll contacts into a launched campaign",
@@ -18362,6 +19826,132 @@
           }
         },
         "summary": "Copy a campaign's configuration into a new draft",
+        "tags": [
+          "Campaigns"
+        ],
+        "x-required-scopes": [
+          "calls:write"
+        ]
+      }
+    },
+    "/v1/campaigns/{campaign_id}/events": {
+      "post": {
+        "description": "An open campaign (created with `stays_open: true`) calls nobody at launch: its run starts with an empty queue (its contact list may hold contacts; launch queues none of them). It is not completed when its queue is empty, and is fed one event at a time. `event_key` identifies the event within the campaign (an order or booking number); the event becomes its own queue row, called inside the campaign's calling hours with the event's own name, language, time zone and variables, and not before `not_before` when given. The call's `external_reference` is the event key. The same phone number is called again for a later event, one call at a time per number. The request is validated like any other, and the route is closed during a maintenance window like every write; a valid request for an event key already enrolled answers 200 with the stored enrolment and `created: false`, and nothing changes. The number joins the campaign's contact list (at most 50,000 contacts; a new number beyond that is refused with 400). A campaign that is not open, or not running or paused, answers 409. An open campaign starts when it is launched and has no scheduled_start_at.",
+        "operationId": "enrollCampaignEvent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "campaign_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "event_key": {
+                    "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+                    "type": "string"
+                  },
+                  "first_name": {
+                    "type": "string"
+                  },
+                  "language": {
+                    "maxLength": 12,
+                    "type": "string"
+                  },
+                  "name": {
+                    "maxLength": 160,
+                    "type": "string"
+                  },
+                  "not_before": {
+                    "description": "The first call is placed no earlier than this. Up to six fractional digits (more is a 400); a fraction of a second rounds up to the next second.",
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "phone_e164": {
+                    "type": "string"
+                  },
+                  "time_zone": {
+                    "maxLength": 80,
+                    "type": "string"
+                  },
+                  "variables": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "event_key",
+                  "phone_e164"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The event key was already enrolled: the stored enrolment, and created: false"
+          },
+          "201": {
+            "description": "The enrolment: id, campaign_id, run_id, event_key, phone_e164, status (pending, scheduled, dispatched, completed, failed, skipped, do_not_call), skip_reason (event_cancelled, no_longer_due, campaign_cancelled, ...), next_attempt_at, attempt_count, last_call_id, disposition, cancelled, created_at, updated_at, and created: true"
+          },
+          "400": {
+            "description": "An invalid event key, number, time or variable, an unknown field, or the contact list is full"
+          },
+          "404": {
+            "description": "The campaign is not in the authenticated workspace"
+          },
+          "409": {
+            "description": "The campaign is not open, or not running or paused, or its audience with this number would need review"
+          }
+        },
+        "summary": "Enrol one event into an open campaign",
+        "tags": [
+          "Campaigns"
+        ],
+        "x-required-scopes": [
+          "calls:write"
+        ]
+      }
+    },
+    "/v1/campaigns/{campaign_id}/events/{event_key}": {
+      "delete": {
+        "description": "The event is not called: pending work is closed with skip_reason `event_cancelled` and a call still queued for it is cancelled. A call already ringing or in progress continues, and the event is never retried (`cancelled: true`, status `dispatched` until that call ends). Repeating the cancel answers the same.",
+        "operationId": "cancelCampaignEvent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "campaign_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "event_key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The enrolment: id, campaign_id, run_id, event_key, phone_e164, status (pending, scheduled, dispatched, completed, failed, skipped, do_not_call), skip_reason (event_cancelled, no_longer_due, campaign_cancelled, ...), next_attempt_at, attempt_count, last_call_id, disposition, cancelled, created_at, updated_at"
+          },
+          "404": {
+            "description": "The campaign is not in the authenticated workspace, or it has no event with this key"
+          }
+        },
+        "summary": "Cancel one event of an open campaign",
         "tags": [
           "Campaigns"
         ],
@@ -18852,7 +20442,7 @@
     },
     "/v1/campaigns/{campaign_id}/test-call": {
       "post": {
-        "description": "One real, billed outbound call to one contact of the draft's own list, with the campaign's AI agent, the caller ID its first attempt would use, and that contact's own values and built-ins, placed through the same admission as POST /v1/calls: the do-not-call register, the workspace's policy and caps, and the balance. The campaign's calling hours are checked first, in the zone the run would give the contact. The campaign stays a draft: no run, no attempt, and the contact is not marked done, so a launch calls it again. The call carries the campaign id as its external_group_reference. 409 with reason campaign_not_draft for a launched campaign, outside_calling_window (with next_window_at) outside its hours, or test_call_in_progress while a test call for this campaign is not finished; 400 for a contact outside the draft's list; 403 for a number on the do-not-call register.",
+        "description": "One real, billed outbound call to one contact of the draft's own list, with the campaign's AI agent, the caller ID its first attempt would use, and that contact's own values and built-ins, placed through the same admission as POST /v1/calls: the do-not-call register, the workspace's policy and caps, and the balance. The campaign's calling hours are checked first, in the zone the run would give the contact. The campaign stays a draft: no run, no attempt, and the contact is not marked done, so a launch calls it again (an open campaign's launch calls nobody: it calls the events it receives). The call carries the campaign id as its external_group_reference. 409 with reason campaign_not_draft for a launched campaign, outside_calling_window (with next_window_at) outside its hours, or test_call_in_progress while a test call for this campaign is not finished; 400 for a contact outside the draft's list; 403 for a number on the do-not-call register.",
         "operationId": "createCampaignTestCall",
         "parameters": [
           {
@@ -19079,6 +20669,516 @@
         ],
         "x-required-scopes": [
           "calls:read"
+        ]
+      }
+    },
+    "/v1/close/actions/contacts": {
+      "post": {
+        "description": "Use an existing administrator-connected Close CRM organization. Never invent contact, lead or phone IDs. List contacts (25 per page, newest first) before selecting an exact phone. start_close_call places one billed Skysay AI call only with the user's explicit authorization; reuse request_key after uncertain results. Finished calls are logged to Close with their true status, AI summary and authenticated Skysay recording/transcript link. log_close_call exports an existing finished inbound or outbound call whose phone matches the selected contact. This sends call information to Close. An unconfirmed delivery may already exist remotely and is never automatically replayed. No SMS synchronization or Close dialer replacement.",
+        "operationId": "listCloseContacts",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "lead_id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "offset": {
+                    "default": 0,
+                    "maximum": 15000,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "project_id": {
+                    "description": "The workspace project the Close account is connected to.",
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "project_id"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": {
+                            "maxLength": 128,
+                            "minLength": 1,
+                            "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                            "type": "string"
+                          },
+                          "lead_id": {
+                            "maxLength": 128,
+                            "minLength": 1,
+                            "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                            "type": "string"
+                          },
+                          "name": {
+                            "maxLength": 200,
+                            "type": "string"
+                          },
+                          "phones": {
+                            "items": {
+                              "maxLength": 16,
+                              "pattern": "^\\+[1-9][0-9]{6,14}$",
+                              "type": "string"
+                            },
+                            "maxItems": 100,
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "lead_id",
+                          "name",
+                          "phones"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 25,
+                      "type": "array"
+                    },
+                    "pagination": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "has_more": {
+                          "type": "boolean"
+                        },
+                        "limit": {
+                          "const": 25,
+                          "type": "integer"
+                        },
+                        "next_offset": {
+                          "maximum": 15025,
+                          "minimum": 0,
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "returned": {
+                          "maximum": 25,
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "has_more",
+                        "next_offset",
+                        "returned",
+                        "limit"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "pagination"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bounded Close contact page or original Skysay call and delivery state"
+          },
+          "400": {
+            "description": "Invalid action or contact changed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing scope or explicit call authorization"
+          },
+          "404": {
+            "description": "Bound account or call not found"
+          },
+          "409": {
+            "description": "Installation changed, request-key conflict or refresh in progress"
+          }
+        },
+        "summary": "List close contacts",
+        "tags": [
+          "Integrations"
+        ],
+        "x-required-scopes": [
+          "agents:write"
+        ]
+      }
+    },
+    "/v1/close/actions/log": {
+      "post": {
+        "description": "Use an existing administrator-connected Close CRM organization. Never invent contact, lead or phone IDs. List contacts (25 per page, newest first) before selecting an exact phone. start_close_call places one billed Skysay AI call only with the user's explicit authorization; reuse request_key after uncertain results. Finished calls are logged to Close with their true status, AI summary and authenticated Skysay recording/transcript link. log_close_call exports an existing finished inbound or outbound call whose phone matches the selected contact. This sends call information to Close. An unconfirmed delivery may already exist remotely and is never automatically replayed. No SMS synchronization or Close dialer replacement.",
+        "operationId": "logCloseCall",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "call_id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "contact_id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "lead_id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "project_id": {
+                    "description": "The workspace project the Close account is connected to.",
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "project_id",
+                  "contact_id",
+                  "lead_id",
+                  "call_id"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "activity_id": {
+                      "maxLength": 128,
+                      "type": "string"
+                    },
+                    "call_id": {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                      "type": "string"
+                    },
+                    "delivery_status": {
+                      "enum": [
+                        "waiting",
+                        "queued",
+                        "submitting",
+                        "delivered",
+                        "failed",
+                        "unconfirmed",
+                        "cancelled"
+                      ],
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "call_id",
+                    "status",
+                    "delivery_status",
+                    "activity_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bounded Close contact page or original Skysay call and delivery state"
+          },
+          "400": {
+            "description": "Invalid action or contact changed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing scope or explicit call authorization"
+          },
+          "404": {
+            "description": "Bound account or call not found"
+          },
+          "409": {
+            "description": "Installation changed, request-key conflict or refresh in progress"
+          }
+        },
+        "summary": "Log close call",
+        "tags": [
+          "Integrations"
+        ],
+        "x-required-scopes": [
+          "agents:write",
+          "calls:write",
+          "recordings:read"
+        ]
+      }
+    },
+    "/v1/close/actions/outcome": {
+      "post": {
+        "description": "Use an existing administrator-connected Close CRM organization. Never invent contact, lead or phone IDs. List contacts (25 per page, newest first) before selecting an exact phone. start_close_call places one billed Skysay AI call only with the user's explicit authorization; reuse request_key after uncertain results. Finished calls are logged to Close with their true status, AI summary and authenticated Skysay recording/transcript link. log_close_call exports an existing finished inbound or outbound call whose phone matches the selected contact. This sends call information to Close. An unconfirmed delivery may already exist remotely and is never automatically replayed. No SMS synchronization or Close dialer replacement.",
+        "operationId": "getCloseCallOutcome",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "call_id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "project_id": {
+                    "description": "The workspace project the Close account is connected to.",
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "project_id",
+                  "call_id"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "activity_id": {
+                      "maxLength": 128,
+                      "type": "string"
+                    },
+                    "call_id": {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                      "type": "string"
+                    },
+                    "delivery_status": {
+                      "enum": [
+                        "waiting",
+                        "queued",
+                        "submitting",
+                        "delivered",
+                        "failed",
+                        "unconfirmed",
+                        "cancelled"
+                      ],
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "call_id",
+                    "status",
+                    "delivery_status",
+                    "activity_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bounded Close contact page or original Skysay call and delivery state"
+          },
+          "400": {
+            "description": "Invalid action or contact changed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing scope or explicit call authorization"
+          },
+          "404": {
+            "description": "Bound account or call not found"
+          },
+          "409": {
+            "description": "Installation changed, request-key conflict or refresh in progress"
+          }
+        },
+        "summary": "Get close call outcome",
+        "tags": [
+          "Integrations"
+        ],
+        "x-required-scopes": [
+          "calls:read"
+        ]
+      }
+    },
+    "/v1/close/actions/start": {
+      "post": {
+        "description": "Use an existing administrator-connected Close CRM organization. Never invent contact, lead or phone IDs. List contacts (25 per page, newest first) before selecting an exact phone. start_close_call places one billed Skysay AI call only with the user's explicit authorization; reuse request_key after uncertain results. Finished calls are logged to Close with their true status, AI summary and authenticated Skysay recording/transcript link. log_close_call exports an existing finished inbound or outbound call whose phone matches the selected contact. This sends call information to Close. An unconfirmed delivery may already exist remotely and is never automatically replayed. No SMS synchronization or Close dialer replacement.",
+        "operationId": "startCloseCall",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "authorized": {
+                    "const": true,
+                    "type": "boolean"
+                  },
+                  "contact_id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "lead_id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "phone": {
+                    "maxLength": 16,
+                    "pattern": "^\\+[1-9][0-9]{6,14}$",
+                    "type": "string"
+                  },
+                  "project_id": {
+                    "description": "The workspace project the Close account is connected to.",
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "request_key": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "project_id",
+                  "contact_id",
+                  "lead_id",
+                  "phone",
+                  "request_key",
+                  "authorized"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "activity_id": {
+                      "maxLength": 128,
+                      "type": "string"
+                    },
+                    "call_id": {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                      "type": "string"
+                    },
+                    "delivery_status": {
+                      "enum": [
+                        "waiting",
+                        "queued",
+                        "submitting",
+                        "delivered",
+                        "failed",
+                        "unconfirmed",
+                        "cancelled"
+                      ],
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "call_id",
+                    "status",
+                    "delivery_status",
+                    "activity_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bounded Close contact page or original Skysay call and delivery state"
+          },
+          "400": {
+            "description": "Invalid action or contact changed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing scope or explicit call authorization"
+          },
+          "404": {
+            "description": "Bound account or call not found"
+          },
+          "409": {
+            "description": "Installation changed, request-key conflict or refresh in progress"
+          }
+        },
+        "summary": "Start close call",
+        "tags": [
+          "Integrations"
+        ],
+        "x-required-scopes": [
+          "agents:write",
+          "calls:write",
+          "recordings:read"
         ]
       }
     },
@@ -21816,6 +23916,7 @@
     },
     "/v1/messaging/channel-accounts/{channel_account_id}": {
       "patch": {
+        "description": "Updates the fields sent. `config` replaces the channel's editable settings, so a save sends all of them; a setting left out is removed, and `config: {}` removes them all. An SMS channel's number (`phone_number_id`) is kept whether or not it is sent; a different or null value, or a value for a channel without a number, is refused with 400.",
         "operationId": "updateChannelAccount",
         "parameters": [
           {
@@ -21840,6 +23941,7 @@
                     ]
                   },
                   "config": {
+                    "description": "The channel's complete editable settings, replacing the saved ones. An SMS channel's phone_number_id is kept and cannot be changed.",
                     "type": "object"
                   },
                   "display_name": {
@@ -21872,7 +23974,7 @@
             "description": "Updated channel account."
           },
           "400": {
-            "description": "Invalid status or configuration."
+            "description": "Invalid status or configuration, or a phone_number_id that changes or removes an SMS channel's number."
           },
           "404": {
             "description": "Channel account, agent, or pre-send webhook endpoint not found."
@@ -21992,6 +24094,421 @@
           }
         },
         "summary": "Create a one-use Telegram /start link challenge for a canonical person",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:send"
+        ]
+      }
+    },
+    "/v1/messaging/channels/whatsapp/accounts": {
+      "get": {
+        "description": "Pure read returning the workspace's Meta WhatsApp Cloud API channel accounts, stored quality/tier/enforcement metadata, template counts, and customer-safe Embedded Signup v4 configuration. Never exposes access tokens or app secrets.",
+        "operationId": "listWhatsAppAccounts",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_disconnected",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhatsAppAccountsResponse"
+                }
+              }
+            },
+            "description": "WhatsApp accounts list and Embedded Signup configuration."
+          }
+        },
+        "summary": "List connected WhatsApp Cloud API accounts and Embedded Signup config",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:read"
+        ]
+      },
+      "post": {
+        "description": "Exchange a Meta Embedded Signup v4 authorization code (or validate a development/sandbox access token) against Meta Graph API, register fresh Cloud API numbers with a 6-digit PIN (skipping registration for already connected numbers and WhatsApp Business App Coexistence numbers), encrypt credentials outside config_json, subscribe the WABA to webhooks, sync initial templates, and activate a whatsapp/meta channel account.",
+        "operationId": "connectWhatsAppAccount",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WhatsAppAccountConnect"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhatsAppAccount"
+                }
+              }
+            },
+            "description": "Connected WhatsApp channel account."
+          }
+        },
+        "summary": "Connect a WhatsApp Business number via Meta Embedded Signup v4 or sandbox token",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:send"
+        ]
+      }
+    },
+    "/v1/messaging/channels/whatsapp/accounts/{channel_account_id}": {
+      "delete": {
+        "description": "Mark the whatsapp/meta channel account disconnected and permanently delete its encrypted Meta access token from Postgres.",
+        "operationId": "disconnectWhatsAppAccount",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_account_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhatsAppAccount"
+                }
+              }
+            },
+            "description": "Disconnected WhatsApp channel account."
+          }
+        },
+        "summary": "Disconnect a WhatsApp channel account and erase stored credentials",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:send"
+        ]
+      },
+      "patch": {
+        "operationId": "updateWhatsAppAccount",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_account_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WhatsAppAccountUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhatsAppAccount"
+                }
+              }
+            },
+            "description": "Updated WhatsApp channel account."
+          }
+        },
+        "summary": "Update replying AI agent, Coexistence mode, spend cap, or pause status on a WhatsApp number",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:send"
+        ]
+      }
+    },
+    "/v1/messaging/channels/whatsapp/accounts/{channel_account_id}/send-template": {
+      "post": {
+        "description": "Dispatch an APPROVED WhatsApp template to a conversation or E.164 recipient after checking account enforcement status and both person-level do_not_contact and WhatsApp channel_opt_out suppressions.",
+        "operationId": "sendWhatsAppTemplateMessage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_account_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WhatsAppTemplateSend"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Dispatched template message and canonical conversation."
+          }
+        },
+        "summary": "Send an approved WhatsApp template message (enforcing 2-level suppressions)",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:send"
+        ]
+      }
+    },
+    "/v1/messaging/channels/whatsapp/accounts/{channel_account_id}/sync": {
+      "post": {
+        "operationId": "syncWhatsAppAccount",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_account_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhatsAppSyncResponse"
+                }
+              }
+            },
+            "description": "Synced WhatsApp account metadata and templates."
+          }
+        },
+        "summary": "Sync WhatsApp phone quality, messaging tier, and templates from Meta Graph API",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:send"
+        ]
+      }
+    },
+    "/v1/messaging/channels/whatsapp/accounts/{channel_account_id}/templates": {
+      "get": {
+        "operationId": "listWhatsAppTemplates",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_account_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhatsAppTemplatesResponse"
+                }
+              }
+            },
+            "description": "Stored WhatsApp templates for this channel account."
+          }
+        },
+        "summary": "List stored WhatsApp message templates for a connected account",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:read"
+        ]
+      },
+      "post": {
+        "description": "Validate template name, locale, category, and plain numbered placeholders ({{1}}, {{2}}), submit to Meta Graph API, and store the resulting template record.",
+        "operationId": "createWhatsAppTemplate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_account_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WhatsAppTemplateCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhatsAppTemplateCreateResponse"
+                }
+              }
+            },
+            "description": "Submitted WhatsApp template."
+          }
+        },
+        "summary": "Create and submit a WhatsApp message template to Meta",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:send"
+        ]
+      }
+    },
+    "/v1/messaging/channels/whatsapp/accounts/{channel_account_id}/templates/{template_id}": {
+      "delete": {
+        "operationId": "deleteWhatsAppTemplate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_account_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "template_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhatsAppTemplateDeleteResponse"
+                }
+              }
+            },
+            "description": "Deleted WhatsApp template summary."
+          }
+        },
+        "summary": "Delete a WhatsApp message template from Meta and workspace storage",
         "tags": [
           "Messages"
         ],
@@ -22411,7 +24928,7 @@
                 }
               }
             },
-            "description": "Sent human staff reply."
+            "description": "Created the staff reply. On an SMS conversation it is sent through the project's sender route; `message.delivery_status` shows the outcome, and a reply the route refuses is `failed` with `error_code` naming the reason."
           },
           "404": {
             "description": "Conversation not found in workspace."
@@ -22541,6 +25058,132 @@
           }
         },
         "summary": "Run one AI text turn on a canonical conversation",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:send"
+        ]
+      }
+    },
+    "/v1/messaging/frequency-policy": {
+      "get": {
+        "operationId": "getMessagingFrequencyPolicy",
+        "parameters": [
+          {
+            "description": "Optional project identifier (defaults to the workspace's first project).",
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "max_messages": {
+                      "type": "integer"
+                    },
+                    "organization_id": {
+                      "type": "string"
+                    },
+                    "project_id": {
+                      "type": "string"
+                    },
+                    "updated_at": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "window_hours": {
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Cross-channel proactive frequency policy for the project."
+          }
+        },
+        "summary": "Get the cross-channel proactive messaging frequency policy",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:read"
+        ]
+      },
+      "put": {
+        "description": "Configures a rolling per-contact proactive message cap enforced atomically across WhatsApp, Telegram, and SMS.",
+        "operationId": "updateMessagingFrequencyPolicy",
+        "parameters": [
+          {
+            "description": "Optional project identifier (defaults to the workspace's first project).",
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "max_messages": {
+                    "maximum": 100,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "project_id": {
+                    "type": "string"
+                  },
+                  "window_hours": {
+                    "maximum": 720,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Saved cross-channel proactive frequency policy."
+          },
+          "400": {
+            "description": "Invalid cap values."
+          },
+          "404": {
+            "description": "Project not found in workspace."
+          }
+        },
+        "summary": "Update the cross-channel proactive messaging frequency policy",
         "tags": [
           "Messages"
         ],
@@ -22685,6 +25328,136 @@
         ],
         "x-required-scopes": [
           "sms:read"
+        ]
+      }
+    },
+    "/v1/messaging/people/{person_id}/opt-ins": {
+      "post": {
+        "operationId": "grantPersonOptIn",
+        "parameters": [
+          {
+            "description": "Canonical person identifier.",
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "channel": {
+                    "enum": [
+                      "whatsapp",
+                      "sms",
+                      "telegram"
+                    ],
+                    "type": "string"
+                  },
+                  "evidence": {
+                    "maxLength": 500,
+                    "type": "string"
+                  },
+                  "project_id": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "enum": [
+                      "manual",
+                      "dashboard",
+                      "api",
+                      "import",
+                      "web_form",
+                      "call",
+                      "inbound_message"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "channel"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Active standing opt-in record."
+          },
+          "400": {
+            "description": "Invalid channel or source."
+          },
+          "404": {
+            "description": "Person or project not found in workspace."
+          }
+        },
+        "summary": "Record a standing channel opt-in for a person",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:send"
+        ]
+      }
+    },
+    "/v1/messaging/people/{person_id}/opt-ins/{opt_in_id}": {
+      "delete": {
+        "operationId": "revokePersonOptIn",
+        "parameters": [
+          {
+            "description": "Canonical person identifier.",
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Opt-in identifier.",
+            "in": "path",
+            "name": "opt_in_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Revoked opt-in record."
+          },
+          "404": {
+            "description": "Opt-in not found in workspace."
+          }
+        },
+        "summary": "Revoke a standing channel opt-in",
+        "tags": [
+          "Messages"
+        ],
+        "x-required-scopes": [
+          "sms:send"
         ]
       }
     },
@@ -23023,6 +25796,92 @@
           }
         },
         "summary": "Update managed phone-number request status or notes",
+        "tags": [
+          "Numbers"
+        ]
+      }
+    },
+    "/v1/number-requests/{request_id}/cancel": {
+      "post": {
+        "description": "Nothing is charged and the request never buys a number afterwards. Canceling a canceled request returns it unchanged.",
+        "operationId": "cancelNumberRequest",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The canceled number request"
+          },
+          "404": {
+            "description": "No number request with this id in the workspace"
+          },
+          "409": {
+            "description": "The purchase is in progress, the request already has a number, or it is closed; the message says which"
+          }
+        },
+        "summary": "Cancel a number request that has not bought a number",
+        "tags": [
+          "Numbers"
+        ]
+      }
+    },
+    "/v1/number-requests/{request_id}/confirm": {
+      "post": {
+        "description": "For a request returned after its price changed. expected_first_charge_minor is required: the first payment you showed the customer. If the first payment is now different, nothing is confirmed and the 409 (reason first_payment_changed) carries the current first_charge_minor and currency: show the customer first_charge_minor and confirm again with it. The request's own quote (GET /v1/number-requests/{request_id}) shows the gross first payment, before a plan's included number is taken off. The request continues like a confirmed order: with too little balance it waits for funds (status payment_required). Confirming a request that is already moving returns it unchanged. A request saved without a purchase confirmation is not confirmed: cancel it and order the number again.",
+        "operationId": "confirmNumberRequest",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "expected_first_charge_minor": {
+                    "description": "The first payment you showed the customer, in minor units of the request's currency.",
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "expected_first_charge_minor"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The confirmed number request with its next status"
+          },
+          "400": {
+            "description": "expected_first_charge_minor is missing or is not a whole number of 0 or more"
+          },
+          "404": {
+            "description": "No number request with this id in the workspace"
+          },
+          "409": {
+            "description": "The first payment differs from expected_first_charge_minor (reason first_payment_changed, with the current first_charge_minor and currency: show the customer first_charge_minor and confirm again with it), the request was saved without a purchase confirmation or its number must be chosen again (cancel it and order again), it was canceled, or it does not need confirmation; error inbound_coverage_missing as for POST /v1/number-requests"
+          }
+        },
+        "summary": "Confirm and pay for a number request that waits for confirmation",
         "tags": [
           "Numbers"
         ]
@@ -24242,7 +27101,7 @@
     },
     "/v1/phone-servers/{phone_server_id}/test-calls": {
       "post": {
-        "description": "Skysay calls the extension on your phone system through the server's trunk, presenting the server's Skysay number. When answered, Skysay speaks a six-digit code twice in the chosen language (default en) and hangs up; the code is never returned here. The person who answered passes the code on to enter with POST /v1/phone-servers/{phone_server_id}/test-calls/{test_call_id}/code within 5 minutes, with at most 3 wrong tries. Status moves from calling to awaiting_code (with tries_left and code_expires_at), then verified, failed (with its reason) or expired. Verified means the call reached that phone system and the person who answered passed the code on; the extension is then one a number's send_to_my_phone_server rule can ring. Allow calls from the server's allow_calls_from addresses first. One active call at a time per server, at most three an hour, and at most 20 distinct tested extensions at the server's current revision (re-testing an already tested extension is allowed).",
+        "description": "Skysay calls the extension on your phone system through the server's trunk, presenting the server's number. When answered, Skysay speaks a six-digit code twice in the chosen language (default en) and hangs up; the code is never returned here. The person who answered passes the code on to enter with POST /v1/phone-servers/{phone_server_id}/test-calls/{test_call_id}/code within 5 minutes, with at most 3 wrong tries. Status moves from calling to awaiting_code (with tries_left and code_expires_at), then verified, failed (with its reason) or expired. Verified means the call reached that phone system and the person who answered passed the code on; the extension is then one a number's send_to_my_phone_server rule can ring. Allow calls from the server's allow_calls_from addresses first. One active call at a time per server, at most three an hour, and at most 20 distinct tested extensions at the server's current revision (re-testing an already tested extension is allowed).",
         "operationId": "startPhoneServerTestCall",
         "parameters": [
           {
@@ -24308,7 +27167,7 @@
             "description": "No such phone server in your workspace"
           },
           "409": {
-            "description": "phone_server_edge_pending: Skysay is preparing the connection to your phone system; try again in a minute. phone_server_test_in_progress, phone_server_number_invalid (pick an active Skysay number), phone_server_extensions_full (at most 20 distinct tested extensions at the server's current revision; re-testing an already tested extension is allowed), or the server's setup failed (its setup.reason)"
+            "description": "phone_server_edge_pending: Skysay is preparing the connection to your phone system; try again in a minute. phone_server_test_in_progress, phone_server_number_invalid (pick an active Skysay number or a confirmed number on your own SIP trunk), phone_server_extensions_full (at most 20 distinct tested extensions at the server's current revision; re-testing an already tested extension is allowed), or the server's setup failed (its setup.reason)"
           },
           "429": {
             "description": "phone_server_test_rate_limited or phone_server_test_busy, with retry_after_seconds"
@@ -25292,7 +28151,7 @@
             "description": "Stale revision, number already connected, or the connection is busy or disabled"
           },
           "429": {
-            "description": "Saves, verification calls, test calls or reachability checks rate limited"
+            "description": "Saves, test calls or reachability checks rate limited"
           },
           "503": {
             "description": "SIP trunk connections are not available yet"
@@ -25538,7 +28397,7 @@
             "description": "Stale revision, number already connected, or the connection is busy or disabled"
           },
           "429": {
-            "description": "Saves, verification calls, test calls or reachability checks rate limited"
+            "description": "Saves, test calls or reachability checks rate limited"
           },
           "503": {
             "description": "SIP trunk connections are not available yet"
@@ -25611,7 +28470,7 @@
             "description": "Stale revision, number already connected, or the connection is busy or disabled"
           },
           "429": {
-            "description": "Saves, verification calls, test calls or reachability checks rate limited"
+            "description": "Saves, test calls or reachability checks rate limited"
           },
           "503": {
             "description": "SIP trunk connections are not available yet"
@@ -25626,7 +28485,7 @@
         ]
       },
       "patch": {
-        "description": "Replaces the connection's settings. Send expected_revision. Omit a password to keep the stored one; changing a username needs its password again. Changing the source networks or the carrier host requires every number's ownership to be confirmed again.",
+        "description": "Replaces the connection's settings. Send expected_revision. Omit a password to keep the stored one; changing a username needs its password again.",
         "operationId": "updateSipConnection",
         "parameters": [
           {
@@ -25871,7 +28730,7 @@
             "description": "Stale revision, number already connected, or the connection is busy or disabled"
           },
           "429": {
-            "description": "Saves, verification calls, test calls or reachability checks rate limited"
+            "description": "Saves, test calls or reachability checks rate limited"
           },
           "503": {
             "description": "SIP trunk connections are not available yet"
@@ -26003,7 +28862,7 @@
             "description": "Stale revision, number already connected, or the connection is busy or disabled"
           },
           "429": {
-            "description": "Saves, verification calls, test calls or reachability checks rate limited"
+            "description": "Saves, test calls or reachability checks rate limited"
           },
           "503": {
             "description": "SIP trunk connections are not available yet"
@@ -26075,7 +28934,7 @@
             "description": "Stale revision, number already connected, or the connection is busy or disabled"
           },
           "429": {
-            "description": "Saves, verification calls, test calls or reachability checks rate limited"
+            "description": "Saves, test calls or reachability checks rate limited"
           },
           "503": {
             "description": "SIP trunk connections are not available yet"
@@ -26092,7 +28951,7 @@
     },
     "/v1/sip-connections/{connection_id}/numbers": {
       "post": {
-        "description": "Attaches a number you hold at your carrier. Skysay then calls the number over the public phone network and plays a one-time code; when that call arrives on this connection, ownership is confirmed. Outbound calls with this number as caller ID are refused until then. A number can be attached to one connection in all of Skysay.",
+        "description": "Attaches a number you hold at your carrier. The first incoming call that reaches the number over this connection and is answered by an AI agent or forwarded confirms its ownership. Outbound calls with this number as caller ID are refused until then. A number attached for outbound only is confirmed by support. A number can be attached to one connection in all of Skysay.",
         "operationId": "attachSipConnectionNumber",
         "parameters": [
           {
@@ -26166,7 +29025,7 @@
             "description": "Stale revision, number already connected, or the connection is busy or disabled"
           },
           "429": {
-            "description": "Saves, verification calls, test calls or reachability checks rate limited"
+            "description": "Saves, test calls or reachability checks rate limited"
           },
           "503": {
             "description": "SIP trunk connections are not available yet"
@@ -26257,7 +29116,7 @@
             "description": "Stale revision, number already connected, or the connection is busy or disabled"
           },
           "429": {
-            "description": "Saves, verification calls, test calls or reachability checks rate limited"
+            "description": "Saves, test calls or reachability checks rate limited"
           },
           "503": {
             "description": "SIP trunk connections are not available yet"
@@ -26344,7 +29203,7 @@
             "description": "Stale revision, number already connected, or the connection is busy or disabled"
           },
           "429": {
-            "description": "Saves, verification calls, test calls or reachability checks rate limited"
+            "description": "Saves, test calls or reachability checks rate limited"
           },
           "503": {
             "description": "SIP trunk connections are not available yet"
@@ -26424,7 +29283,7 @@
             "description": "Stale revision, number already connected, or the connection is busy or disabled"
           },
           "429": {
-            "description": "Saves, verification calls, test calls or reachability checks rate limited"
+            "description": "Saves, test calls or reachability checks rate limited"
           },
           "503": {
             "description": "SIP trunk connections are not available yet"
@@ -26436,166 +29295,6 @@
         ],
         "x-required-scopes": [
           "numbers:write"
-        ]
-      }
-    },
-    "/v1/sip-connections/{connection_id}/numbers/{number_id}/ownership-checks": {
-      "post": {
-        "description": "Check again: one more verification call to the number. Rate limited per number and per workspace. A number attached for outbound only cannot be confirmed by a call; contact support.",
-        "operationId": "checkSipConnectionNumberOwnership",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "connection_id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "number_id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "additionalProperties": false,
-                "properties": {
-                  "project_id": {
-                    "type": "string"
-                  }
-                },
-                "type": "object"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SipOwnershipCheck"
-                }
-              }
-            },
-            "description": "Result"
-          },
-          "400": {
-            "description": "Invalid field, with a fixed reason code"
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "403": {
-            "description": "Missing workspace authority"
-          },
-          "404": {
-            "description": "Not found in your workspace/project"
-          },
-          "409": {
-            "description": "Stale revision, number already connected, or the connection is busy or disabled"
-          },
-          "429": {
-            "description": "Saves, verification calls, test calls or reachability checks rate limited"
-          },
-          "503": {
-            "description": "SIP trunk connections are not available yet"
-          }
-        },
-        "summary": "Check sip connection number ownership",
-        "tags": [
-          "Numbers"
-        ],
-        "x-required-scopes": [
-          "numbers:write"
-        ]
-      }
-    },
-    "/v1/sip-connections/{connection_id}/numbers/{number_id}/ownership-checks/{check_id}": {
-      "get": {
-        "description": "Bound to your workspace and project.",
-        "operationId": "getSipConnectionOwnershipCheck",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "connection_id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "number_id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "check_id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Must belong to your workspace. Defaults to its first project.",
-            "in": "query",
-            "name": "project_id",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SipOwnershipCheck"
-                }
-              }
-            },
-            "description": "Result"
-          },
-          "400": {
-            "description": "Invalid field, with a fixed reason code"
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "403": {
-            "description": "Missing workspace authority"
-          },
-          "404": {
-            "description": "Not found in your workspace/project"
-          },
-          "409": {
-            "description": "Stale revision, number already connected, or the connection is busy or disabled"
-          },
-          "429": {
-            "description": "Saves, verification calls, test calls or reachability checks rate limited"
-          },
-          "503": {
-            "description": "SIP trunk connections are not available yet"
-          }
-        },
-        "summary": "Get sip connection ownership check",
-        "tags": [
-          "Numbers"
-        ],
-        "x-required-scopes": [
-          "numbers:read"
         ]
       }
     },
@@ -26686,7 +29385,7 @@
             "description": "Stale revision, number already connected, or the connection is busy or disabled"
           },
           "429": {
-            "description": "Saves, verification calls, test calls or reachability checks rate limited"
+            "description": "Saves, test calls or reachability checks rate limited"
           },
           "503": {
             "description": "SIP trunk connections are not available yet"
@@ -26767,7 +29466,7 @@
             "description": "Stale revision, number already connected, or the connection is busy or disabled"
           },
           "429": {
-            "description": "Saves, verification calls, test calls or reachability checks rate limited"
+            "description": "Saves, test calls or reachability checks rate limited"
           },
           "503": {
             "description": "SIP trunk connections are not available yet"
@@ -26839,7 +29538,7 @@
             "description": "Stale revision, number already connected, or the connection is busy or disabled"
           },
           "429": {
-            "description": "Saves, verification calls, test calls or reachability checks rate limited"
+            "description": "Saves, test calls or reachability checks rate limited"
           },
           "503": {
             "description": "SIP trunk connections are not available yet"
@@ -27175,7 +29874,7 @@
     },
     "/v1/sms/sender-name": {
       "get": {
-        "description": "Requires sms:read. The project's sender name for AI agent texts (empty when none is set).",
+        "description": "Requires sms:read. The name the project's AI agent texts go out under: its saved name, or the platform's default name, 'Skysay', with is_default true while none is saved. Reading it saves nothing.",
         "operationId": "getSmsSenderName",
         "parameters": [
           {
@@ -27193,6 +29892,10 @@
               "application/json": {
                 "schema": {
                   "properties": {
+                    "is_default": {
+                      "description": "true when the project has saved no name and texts go out under the platform's default name, 'Skysay'; false for a saved name, including a saved 'Skysay'.",
+                      "type": "boolean"
+                    },
                     "project_id": {
                       "type": "string"
                     },
@@ -27209,7 +29912,8 @@
                   },
                   "required": [
                     "project_id",
-                    "sender_name"
+                    "sender_name",
+                    "is_default"
                   ],
                   "type": "object"
                 }
@@ -27236,7 +29940,7 @@
         ]
       },
       "put": {
-        "description": "Requires sms:read and sms:send. Sets the name AI agent texts go out under. Each change is audited. A text a caller agreed to under the earlier name is not sent.",
+        "description": "Requires sms:read and sms:send. Sets the name AI agent texts go out under, in place of the platform's default name. Each change is audited. A text a caller agreed to under the earlier name, the default included, is not sent.",
         "operationId": "setSmsSenderName",
         "parameters": [
           {
@@ -27276,6 +29980,10 @@
               "application/json": {
                 "schema": {
                   "properties": {
+                    "is_default": {
+                      "description": "true when the project has saved no name and texts go out under the platform's default name, 'Skysay'; false for a saved name, including a saved 'Skysay'.",
+                      "type": "boolean"
+                    },
                     "project_id": {
                       "type": "string"
                     },
@@ -27285,7 +29993,8 @@
                   },
                   "required": [
                     "project_id",
-                    "sender_name"
+                    "sender_name",
+                    "is_default"
                   ],
                   "type": "object"
                 }
@@ -27378,6 +30087,7 @@
                       "type": "boolean"
                     },
                     "expected_display": {
+                      "description": "What the recipient's phone is expected to show: submitted (the sender above), operator_dependent (the sender or a number, by network) or carrier_rewritten (a sender the network sets).",
                       "type": "string"
                     },
                     "reason": {
@@ -27387,6 +30097,7 @@
                       "type": "integer"
                     },
                     "sender": {
+                      "description": "The sender submitted to the carrier for this destination: a name (on a default route, the project's sender name or the platform's default name while none is saved), a number or a short code. It is not always what the phone shows; see expected_display.",
                       "type": "string"
                     },
                     "sender_kind": {
@@ -28192,6 +30903,496 @@
         ],
         "x-required-scopes": [
           "account:read"
+        ]
+      }
+    },
+    "/v1/zoho/actions/contact": {
+      "post": {
+        "description": "Read one Zoho CRM Contact and its international Phone and Mobile values. Use the workspace administrator's connected project and connection ID and the numeric Zoho Contact record ID. Never guess IDs.",
+        "operationId": "getZohoContact",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "connection_id": {
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "contact_id": {
+                    "maxLength": 30,
+                    "pattern": "^[1-9][0-9]{0,29}$",
+                    "type": "string"
+                  },
+                  "project_id": {
+                    "description": "The workspace project the Zoho CRM account is connected to.",
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "project_id",
+                  "connection_id",
+                  "contact_id"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "maxLength": 30,
+                      "pattern": "^[1-9][0-9]{0,29}$",
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "phones": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "field": {
+                            "enum": [
+                              "Phone",
+                              "Mobile"
+                            ],
+                            "type": "string"
+                          },
+                          "phone": {
+                            "maxLength": 16,
+                            "pattern": "^\\+[1-9][0-9]{6,14}$",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "phone"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 2,
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "phones"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Zoho CRM contact or original Skysay call and delivery state"
+          },
+          "400": {
+            "description": "Invalid action or contact changed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing scope or explicit call authorization"
+          },
+          "404": {
+            "description": "Bound account or call not found"
+          },
+          "409": {
+            "description": "Installation changed, request-key conflict or refresh in progress"
+          }
+        },
+        "summary": "Get zoho contact",
+        "tags": [
+          "Integrations"
+        ],
+        "x-required-scopes": [
+          "agents:write"
+        ]
+      }
+    },
+    "/v1/zoho/actions/log": {
+      "post": {
+        "description": "Share a finished inbound or outbound call with a matching Zoho CRM Contact. Verify the selected field and phone using get_zoho_contact first. Sends status, summary and booked times as a Note and a measured completed call as a Calls record. Optional deal_id adds a Note on a linked Deal.",
+        "operationId": "logZohoCall",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "call_id": {
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "connection_id": {
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "contact_id": {
+                    "maxLength": 30,
+                    "pattern": "^[1-9][0-9]{0,29}$",
+                    "type": "string"
+                  },
+                  "deal_id": {
+                    "maxLength": 30,
+                    "pattern": "^[1-9][0-9]{0,29}$",
+                    "type": "string"
+                  },
+                  "field": {
+                    "enum": [
+                      "Phone",
+                      "Mobile"
+                    ],
+                    "type": "string"
+                  },
+                  "phone": {
+                    "maxLength": 16,
+                    "pattern": "^\\+[1-9][0-9]{6,14}$",
+                    "type": "string"
+                  },
+                  "project_id": {
+                    "description": "The workspace project the Zoho CRM account is connected to.",
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "project_id",
+                  "connection_id",
+                  "contact_id",
+                  "field",
+                  "phone",
+                  "call_id"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "call_id": {
+                      "maxLength": 128,
+                      "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                      "type": "string"
+                    },
+                    "delivery_status": {
+                      "enum": [
+                        "waiting",
+                        "queued",
+                        "submitting",
+                        "delivered",
+                        "failed",
+                        "unconfirmed",
+                        "cancelled",
+                        "skipped"
+                      ],
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "call_id",
+                    "status",
+                    "reason",
+                    "delivery_status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Zoho CRM contact or original Skysay call and delivery state"
+          },
+          "400": {
+            "description": "Invalid action or contact changed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing scope or explicit call authorization"
+          },
+          "404": {
+            "description": "Bound account or call not found"
+          },
+          "409": {
+            "description": "Installation changed, request-key conflict or refresh in progress"
+          }
+        },
+        "summary": "Log zoho call",
+        "tags": [
+          "Integrations"
+        ],
+        "x-required-scopes": [
+          "agents:write",
+          "calls:write",
+          "recordings:read"
+        ]
+      }
+    },
+    "/v1/zoho/actions/outcome": {
+      "post": {
+        "description": "Check a Skysay call's actual status and its separate Zoho CRM delivery state by call_id. Unconfirmed means a remote write may have succeeded: inspect Zoho, do not resend.",
+        "operationId": "getZohoCallOutcome",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "call_id": {
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "project_id": {
+                    "description": "The workspace project the Zoho CRM account is connected to.",
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "project_id",
+                  "call_id"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "call_id": {
+                      "maxLength": 128,
+                      "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                      "type": "string"
+                    },
+                    "delivery_status": {
+                      "enum": [
+                        "waiting",
+                        "queued",
+                        "submitting",
+                        "delivered",
+                        "failed",
+                        "unconfirmed",
+                        "cancelled",
+                        "skipped"
+                      ],
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "call_id",
+                    "status",
+                    "reason",
+                    "delivery_status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Zoho CRM contact or original Skysay call and delivery state"
+          },
+          "400": {
+            "description": "Invalid action or contact changed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing scope or explicit call authorization"
+          },
+          "404": {
+            "description": "Bound account or call not found"
+          },
+          "409": {
+            "description": "Installation changed, request-key conflict or refresh in progress"
+          }
+        },
+        "summary": "Get zoho call outcome",
+        "tags": [
+          "Integrations"
+        ],
+        "x-required-scopes": [
+          "calls:read"
+        ]
+      }
+    },
+    "/v1/zoho/actions/start": {
+      "post": {
+        "description": "Place one billed Skysay AI call only with explicit user consent. First use get_zoho_contact; confirm the exact phone and field with the user. Keep the request_key on retries. The outcome, summary and booked times are shared with Zoho CRM and optionally a linked Deal via deal_id.",
+        "operationId": "startZohoCall",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "authorized": {
+                    "const": true,
+                    "type": "boolean"
+                  },
+                  "connection_id": {
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "contact_id": {
+                    "maxLength": 30,
+                    "pattern": "^[1-9][0-9]{0,29}$",
+                    "type": "string"
+                  },
+                  "deal_id": {
+                    "maxLength": 30,
+                    "pattern": "^[1-9][0-9]{0,29}$",
+                    "type": "string"
+                  },
+                  "field": {
+                    "enum": [
+                      "Phone",
+                      "Mobile"
+                    ],
+                    "type": "string"
+                  },
+                  "phone": {
+                    "maxLength": 16,
+                    "pattern": "^\\+[1-9][0-9]{6,14}$",
+                    "type": "string"
+                  },
+                  "project_id": {
+                    "description": "The workspace project the Zoho CRM account is connected to.",
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "request_key": {
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "project_id",
+                  "connection_id",
+                  "contact_id",
+                  "field",
+                  "phone",
+                  "request_key",
+                  "authorized"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "call_id": {
+                      "maxLength": 128,
+                      "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                      "type": "string"
+                    },
+                    "delivery_status": {
+                      "enum": [
+                        "waiting",
+                        "queued",
+                        "submitting",
+                        "delivered",
+                        "failed",
+                        "unconfirmed",
+                        "cancelled",
+                        "skipped"
+                      ],
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "call_id",
+                    "status",
+                    "reason",
+                    "delivery_status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Zoho CRM contact or original Skysay call and delivery state"
+          },
+          "400": {
+            "description": "Invalid action or contact changed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing scope or explicit call authorization"
+          },
+          "404": {
+            "description": "Bound account or call not found"
+          },
+          "409": {
+            "description": "Installation changed, request-key conflict or refresh in progress"
+          }
+        },
+        "summary": "Start zoho call",
+        "tags": [
+          "Integrations"
+        ],
+        "x-required-scopes": [
+          "agents:write",
+          "calls:write",
+          "recordings:read"
         ]
       }
     }

@@ -1,6 +1,6 @@
 ---
 title: Test your phone system
-description: Add your own phone system (PBX) as a phone server, prove the connection with a test call that speaks a six-digit code, and send a number's calls to one of its extensions.
+description: Connect your phone system (PBX) to Skysay, verify an extension with a test call and route incoming calls to that extension.
 icon: Server
 ---
 
@@ -22,7 +22,7 @@ to any of them, and a number can send all its calls to one of them with the
 rule **Send the call to my phone server**, with no AI agent on the call (see
 [Send a number's calls to your phone server](#send-a-numbers-calls-to-your-phone-server)).
 
-<Diagram name="phone-server-test-call.svg" alt="A phone server test call: you enter an extension in Settings and select Test call; Skysay calls that extension on your phone system showing your Skysay number and says nothing before answer; when answered within 40 seconds, Skysay speaks a six-digit code twice in the workspace's language and hangs up; you enter that code in Settings within 5 minutes with at most three wrong tries. A match makes the server verified; unanswered, ended early, three wrong codes or 5 minutes passed leave it not verified." />
+<Diagram name="phone-server-test-call.svg" alt="A phone server test call: you enter an extension in Settings and select Test call; Skysay calls that extension on your phone system showing the server's number and says nothing before answer; when answered within 40 seconds, Skysay speaks a six-digit code twice in the workspace's language and hangs up; you enter that code in Settings within 5 minutes with at most three wrong tries. A match makes the server verified; unanswered, ended early, three wrong codes or 5 minutes passed leave it not verified." />
 
 ## Add your phone system
 
@@ -38,8 +38,10 @@ rule **Send the call to my phone server**, with no AI agent on the call (see
    - **SIP login** and **Password**, only if your phone system asks Skysay to
      log in. The password is stored sealed and never shown again; leave it
      empty on an edit to keep it.
-   - **Number your phone system sees**: one of your active Skysay numbers.
-     Every call Skysay makes to this phone system shows it.
+   - **Number your phone system sees**: one of your active Skysay numbers, or
+     a number on [your own SIP trunk](/docs/bring-your-own-sip-trunk) whose
+     ownership is confirmed. Test calls show it. Hand-overs from an AI agent
+     and calls a number rule sends show the other person's number.
 3. Select **Add phone server**.
 
 ### Remove a phone server
@@ -101,9 +103,11 @@ accepts the new addresses.
 ## Allow Skysay's calls
 
 Each phone server shows the addresses Skysay's calls come from, under
-**Allow our calls**. Allow them on your phone system, and route the number
-Skysay shows (or every caller from those addresses) to the extension you want
-to test.
+**Allow our calls**. Allow them on your phone system, and route each call from
+those addresses by the extension it dials, as the FreePBX inbound routes below
+do. Do not route by the caller's number: test calls show the server's number,
+while hand-overs and number-rule calls show the other person's number, for your
+staff to see.
 
 ### Set up FreePBX
 
@@ -207,15 +211,23 @@ one test call before the access-list entry was enough. If tests keep reading
 them.
 
 Skysay offers G.722 and G.711 audio and FusionPBX picks one; there is nothing
-to set. Your phones see the call coming from the number you chose under
-**Number your phone system sees**.
+to set. Your phones see test calls coming from the number you chose under
+**Number your phone system sees**, and hand-overs coming from the other
+person's number.
 
 #### Several tenants on one FusionPBX
 
-Skysay dials digits at your phone system's IP address and sends no tenant
-(domain) name. The inbound destination decides the tenant: a destination
-belongs to the domain you created it in, so give every extension Skysay may
-ring its own number across all tenants.
+With your phone system's IP address as the phone server's address, Skysay
+dials `extension@IP` and sends no tenant (domain) name. The inbound
+destination then decides the tenant: a destination belongs to the domain you
+created it in, so give every extension Skysay may ring its own number across
+all tenants, as below.
+
+With a tenant's own domain name as the address, Skysay dials
+`extension@name` (see [A domain name as the address](#a-domain-name-as-the-address)),
+so a phone system that routes by domain reaches that tenant. For one phone
+system serving many client companies, see
+[Connect clients from your hosted phone system](/docs/hosted-phone-system).
 
 <Diagram name="phone-server-fusionpbx-tenants.svg" alt="One FusionPBX with two tenants, each with its own extension 210. Skysay dials digits only. The inbound destination 3210 belongs to tenant acme and rings its extension 210; the destination 4210 belongs to tenant bravo and rings its extension 210; digits with no destination, such as 5210, reach nobody and the test reads Nobody answered the call." />
 
@@ -248,6 +260,12 @@ dialled: enter the number of an extension of that domain (`220`) in Skysay.
 We tested this for extensions of the same domain. For several tenants, use
 the access list and inbound destinations above.
 
+With a login, FusionPBX shows your phones that extension's own caller ID on
+test calls and hand-overs, not the number Skysay sends. To show the other
+person's number, clear **Effective Caller ID Name** and **Effective Caller ID
+Number** on the extension Skysay logs in with: in our test, hand-overs then
+showed the number Skysay sent.
+
 > Jonas runs FusionPBX at `198.51.100.7` for his own office. He creates the
 > extension `900` in the domain `198.51.100.7`, enters `900` and its password
 > on the phone server, and selects **Test call** with extension `220`. The
@@ -265,8 +283,8 @@ the access list and inbound destinations above.
    not a menu or voicemail.
 2. Select **Test call**. The workspace never shows the code.
 3. Skysay calls that extension through the server's own connection, showing
-   the server's Skysay number, and rings for up to 40 seconds. Nothing is
-   said before the call is answered.
+   the server's number, and rings for up to 40 seconds. Nothing is said before
+   the call is answered.
 4. Answer the phone and stay on the line: Skysay says a short message with a
    six-digit code twice in the workspace's language (`en`, `et`, `de`, `es`,
    `fr`, `ru`, `it`, or `ar`), then hangs up.
@@ -354,6 +372,13 @@ The call's detail shows the price of each leg.
 Calls on this rule are not recorded and have no transcript; the call record
 shows when the call rang, was answered and ended.
 
+In **Calls**, the call's length is how long the caller's call was connected, as
+billed: from when Skysay starts ringing your phone system to hang-up. A call
+your phone system did not answer therefore shows how long it rang, such as **rang 0:28**; a busy or failed call
+that was billed reads, for example, **billed 0:14**. The length is the time the
+call's charge was calculated on, rounded up to the second, not talk time. Until
+the carrier's figures arrive, it reads **not yet**.
+
 Over the API, set `incoming` to
 `{"when_called": "send_to_my_phone_server", "phone_server_id": "psrv_…", "extension": "4930555"}`
 with `PATCH /v1/numbers/{number_id}/number-rules`, or the MCP tool
@@ -379,6 +404,11 @@ six-digit code within 5 minutes.
 > another extension**, enters `300`, answers the phone at extension `300` and
 > enters the spoken code. The list now reads `Tested extensions: 204, 300`, and
 > in her AI agent's **Transfer to a human** settings she can choose either.
+
+Several tested extensions can also be several destinations of one AI agent:
+give each a name, such as `Sales` for `201` and `Accounts` for `204`, and the
+AI agent hands the call to the one that fits what the caller asks for. See
+[Several destinations](/docs/transfer-to-a-human#several-destinations).
 
 A phone server can hold at most **20 tested extensions** at its current address
 and settings. Starting a test call for a 21st distinct extension is refused
@@ -441,8 +471,16 @@ its settings at the time. It reads **Not verified** again, **empties its
 tested extensions list**, and needs a new test call per extension when:
 
 - you change its address, port, transport, SIP login, password or number;
-- its Skysay number is released: the server then reads **Pick a number** until
-  you choose another one and test again.
+- its number is released: the server then reads **Pick a number** until you
+  choose another one and test again.
+
+If the server's number is on your own SIP trunk and its ownership is no longer
+confirmed (for example after you detach the number from its connection and
+attach it again), the server reads
+**Pick a number**, and test calls and hand-overs to it are refused. Confirm the
+number again and the server is back as it was, with its tested extensions. If
+you changed its address, port, transport, SIP login or password meanwhile, it
+reads **Not verified**: run a test call. Or pick another number and test it.
 
 Changing only its name keeps it verified and keeps its tested extensions.
 
