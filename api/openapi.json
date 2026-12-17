@@ -8004,7 +8004,7 @@
           "setup": {
             "properties": {
               "network": {
-                "description": "admitted once every Skysay SIP edge host has applied this connection's source networks. not_admitted: no number is confirmed and the 24-hour admission window since the last save, attach or check has passed. paused: calls are refused for unusual call volume, until paused.paused_until (10 minutes, then 30 and 60 for repeat trips within a day; more calls in the meantime extend it).",
+                "description": "admitted once every Skysay SIP edge host has applied this connection's source networks. not_admitted: no number is attached for incoming calls, or the connection is disabled. paused: calls are refused for unusual call volume, until paused.paused_until (10 minutes, then 30 and 60 for repeat trips within a day; more calls in the meantime extend it).",
                 "enum": [
                   "admitted",
                   "pending",
@@ -8167,19 +8167,9 @@
                 ],
                 "type": "string"
               },
-              "last_check": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/SipOwnershipCheck"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
               "status": {
+                "description": "not_confirmed: waiting for the first incoming call over this connection. needs_support: attached for outbound only; support confirms it.",
                 "enum": [
-                  "checking",
                   "confirmed",
                   "not_confirmed",
                   "needs_support"
@@ -8262,42 +8252,6 @@
             "enum": [
               "calling",
               "answered",
-              "failed"
-            ],
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "SipOwnershipCheck": {
-        "description": "One verification call. The code is never returned.",
-        "properties": {
-          "created_at": {
-            "type": "string"
-          },
-          "expires_at": {
-            "type": "string"
-          },
-          "finished_at": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "hint": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "reason": {
-            "description": "not_received, code_not_heard, connection_paused, call_not_placed or detached when failed; empty while the check is calling.",
-            "type": "string"
-          },
-          "status": {
-            "enum": [
-              "calling",
-              "confirmed",
               "failed"
             ],
             "type": "string"
@@ -20718,6 +20672,516 @@
         ]
       }
     },
+    "/v1/close/actions/contacts": {
+      "post": {
+        "description": "Use an existing administrator-connected Close CRM organization. Never invent contact, lead or phone IDs. List contacts (25 per page, newest first) before selecting an exact phone. start_close_call places one billed Skysay AI call only with the user's explicit authorization; reuse request_key after uncertain results. Finished calls are logged to Close with their true status, AI summary and authenticated Skysay recording/transcript link. log_close_call exports an existing finished inbound or outbound call whose phone matches the selected contact. This sends call information to Close. An unconfirmed delivery may already exist remotely and is never automatically replayed. No SMS synchronization or Close dialer replacement.",
+        "operationId": "listCloseContacts",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "lead_id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "offset": {
+                    "default": 0,
+                    "maximum": 15000,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "project_id": {
+                    "description": "The workspace project the Close account is connected to.",
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "project_id"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": {
+                            "maxLength": 128,
+                            "minLength": 1,
+                            "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                            "type": "string"
+                          },
+                          "lead_id": {
+                            "maxLength": 128,
+                            "minLength": 1,
+                            "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                            "type": "string"
+                          },
+                          "name": {
+                            "maxLength": 200,
+                            "type": "string"
+                          },
+                          "phones": {
+                            "items": {
+                              "maxLength": 16,
+                              "pattern": "^\\+[1-9][0-9]{6,14}$",
+                              "type": "string"
+                            },
+                            "maxItems": 100,
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "lead_id",
+                          "name",
+                          "phones"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 25,
+                      "type": "array"
+                    },
+                    "pagination": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "has_more": {
+                          "type": "boolean"
+                        },
+                        "limit": {
+                          "const": 25,
+                          "type": "integer"
+                        },
+                        "next_offset": {
+                          "maximum": 15025,
+                          "minimum": 0,
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "returned": {
+                          "maximum": 25,
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "has_more",
+                        "next_offset",
+                        "returned",
+                        "limit"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "pagination"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bounded Close contact page or original Skysay call and delivery state"
+          },
+          "400": {
+            "description": "Invalid action or contact changed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing scope or explicit call authorization"
+          },
+          "404": {
+            "description": "Bound account or call not found"
+          },
+          "409": {
+            "description": "Installation changed, request-key conflict or refresh in progress"
+          }
+        },
+        "summary": "List close contacts",
+        "tags": [
+          "Integrations"
+        ],
+        "x-required-scopes": [
+          "agents:write"
+        ]
+      }
+    },
+    "/v1/close/actions/log": {
+      "post": {
+        "description": "Use an existing administrator-connected Close CRM organization. Never invent contact, lead or phone IDs. List contacts (25 per page, newest first) before selecting an exact phone. start_close_call places one billed Skysay AI call only with the user's explicit authorization; reuse request_key after uncertain results. Finished calls are logged to Close with their true status, AI summary and authenticated Skysay recording/transcript link. log_close_call exports an existing finished inbound or outbound call whose phone matches the selected contact. This sends call information to Close. An unconfirmed delivery may already exist remotely and is never automatically replayed. No SMS synchronization or Close dialer replacement.",
+        "operationId": "logCloseCall",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "call_id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "contact_id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "lead_id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "project_id": {
+                    "description": "The workspace project the Close account is connected to.",
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "project_id",
+                  "contact_id",
+                  "lead_id",
+                  "call_id"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "activity_id": {
+                      "maxLength": 128,
+                      "type": "string"
+                    },
+                    "call_id": {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                      "type": "string"
+                    },
+                    "delivery_status": {
+                      "enum": [
+                        "waiting",
+                        "queued",
+                        "submitting",
+                        "delivered",
+                        "failed",
+                        "unconfirmed",
+                        "cancelled"
+                      ],
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "call_id",
+                    "status",
+                    "delivery_status",
+                    "activity_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bounded Close contact page or original Skysay call and delivery state"
+          },
+          "400": {
+            "description": "Invalid action or contact changed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing scope or explicit call authorization"
+          },
+          "404": {
+            "description": "Bound account or call not found"
+          },
+          "409": {
+            "description": "Installation changed, request-key conflict or refresh in progress"
+          }
+        },
+        "summary": "Log close call",
+        "tags": [
+          "Integrations"
+        ],
+        "x-required-scopes": [
+          "agents:write",
+          "calls:write",
+          "recordings:read"
+        ]
+      }
+    },
+    "/v1/close/actions/outcome": {
+      "post": {
+        "description": "Use an existing administrator-connected Close CRM organization. Never invent contact, lead or phone IDs. List contacts (25 per page, newest first) before selecting an exact phone. start_close_call places one billed Skysay AI call only with the user's explicit authorization; reuse request_key after uncertain results. Finished calls are logged to Close with their true status, AI summary and authenticated Skysay recording/transcript link. log_close_call exports an existing finished inbound or outbound call whose phone matches the selected contact. This sends call information to Close. An unconfirmed delivery may already exist remotely and is never automatically replayed. No SMS synchronization or Close dialer replacement.",
+        "operationId": "getCloseCallOutcome",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "call_id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "project_id": {
+                    "description": "The workspace project the Close account is connected to.",
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "project_id",
+                  "call_id"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "activity_id": {
+                      "maxLength": 128,
+                      "type": "string"
+                    },
+                    "call_id": {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                      "type": "string"
+                    },
+                    "delivery_status": {
+                      "enum": [
+                        "waiting",
+                        "queued",
+                        "submitting",
+                        "delivered",
+                        "failed",
+                        "unconfirmed",
+                        "cancelled"
+                      ],
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "call_id",
+                    "status",
+                    "delivery_status",
+                    "activity_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bounded Close contact page or original Skysay call and delivery state"
+          },
+          "400": {
+            "description": "Invalid action or contact changed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing scope or explicit call authorization"
+          },
+          "404": {
+            "description": "Bound account or call not found"
+          },
+          "409": {
+            "description": "Installation changed, request-key conflict or refresh in progress"
+          }
+        },
+        "summary": "Get close call outcome",
+        "tags": [
+          "Integrations"
+        ],
+        "x-required-scopes": [
+          "calls:read"
+        ]
+      }
+    },
+    "/v1/close/actions/start": {
+      "post": {
+        "description": "Use an existing administrator-connected Close CRM organization. Never invent contact, lead or phone IDs. List contacts (25 per page, newest first) before selecting an exact phone. start_close_call places one billed Skysay AI call only with the user's explicit authorization; reuse request_key after uncertain results. Finished calls are logged to Close with their true status, AI summary and authenticated Skysay recording/transcript link. log_close_call exports an existing finished inbound or outbound call whose phone matches the selected contact. This sends call information to Close. An unconfirmed delivery may already exist remotely and is never automatically replayed. No SMS synchronization or Close dialer replacement.",
+        "operationId": "startCloseCall",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "authorized": {
+                    "const": true,
+                    "type": "boolean"
+                  },
+                  "contact_id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "lead_id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "phone": {
+                    "maxLength": 16,
+                    "pattern": "^\\+[1-9][0-9]{6,14}$",
+                    "type": "string"
+                  },
+                  "project_id": {
+                    "description": "The workspace project the Close account is connected to.",
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "request_key": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "project_id",
+                  "contact_id",
+                  "lead_id",
+                  "phone",
+                  "request_key",
+                  "authorized"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "activity_id": {
+                      "maxLength": 128,
+                      "type": "string"
+                    },
+                    "call_id": {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                      "type": "string"
+                    },
+                    "delivery_status": {
+                      "enum": [
+                        "waiting",
+                        "queued",
+                        "submitting",
+                        "delivered",
+                        "failed",
+                        "unconfirmed",
+                        "cancelled"
+                      ],
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "call_id",
+                    "status",
+                    "delivery_status",
+                    "activity_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bounded Close contact page or original Skysay call and delivery state"
+          },
+          "400": {
+            "description": "Invalid action or contact changed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing scope or explicit call authorization"
+          },
+          "404": {
+            "description": "Bound account or call not found"
+          },
+          "409": {
+            "description": "Installation changed, request-key conflict or refresh in progress"
+          }
+        },
+        "summary": "Start close call",
+        "tags": [
+          "Integrations"
+        ],
+        "x-required-scopes": [
+          "agents:write",
+          "calls:write",
+          "recordings:read"
+        ]
+      }
+    },
     "/v1/contact-lists": {
       "get": {
         "operationId": "listContactLists",
@@ -27687,7 +28151,7 @@
             "description": "Stale revision, number already connected, or the connection is busy or disabled"
           },
           "429": {
-            "description": "Saves, verification calls, test calls or reachability checks rate limited"
+            "description": "Saves, test calls or reachability checks rate limited"
           },
           "503": {
             "description": "SIP trunk connections are not available yet"
@@ -27933,7 +28397,7 @@
             "description": "Stale revision, number already connected, or the connection is busy or disabled"
           },
           "429": {
-            "description": "Saves, verification calls, test calls or reachability checks rate limited"
+            "description": "Saves, test calls or reachability checks rate limited"
           },
           "503": {
             "description": "SIP trunk connections are not available yet"
@@ -28006,7 +28470,7 @@
             "description": "Stale revision, number already connected, or the connection is busy or disabled"
           },
           "429": {
-            "description": "Saves, verification calls, test calls or reachability checks rate limited"
+            "description": "Saves, test calls or reachability checks rate limited"
           },
           "503": {
             "description": "SIP trunk connections are not available yet"
@@ -28021,7 +28485,7 @@
         ]
       },
       "patch": {
-        "description": "Replaces the connection's settings. Send expected_revision. Omit a password to keep the stored one; changing a username needs its password again. Changing the source networks or the carrier host requires every number's ownership to be confirmed again.",
+        "description": "Replaces the connection's settings. Send expected_revision. Omit a password to keep the stored one; changing a username needs its password again.",
         "operationId": "updateSipConnection",
         "parameters": [
           {
@@ -28266,7 +28730,7 @@
             "description": "Stale revision, number already connected, or the connection is busy or disabled"
           },
           "429": {
-            "description": "Saves, verification calls, test calls or reachability checks rate limited"
+            "description": "Saves, test calls or reachability checks rate limited"
           },
           "503": {
             "description": "SIP trunk connections are not available yet"
@@ -28398,7 +28862,7 @@
             "description": "Stale revision, number already connected, or the connection is busy or disabled"
           },
           "429": {
-            "description": "Saves, verification calls, test calls or reachability checks rate limited"
+            "description": "Saves, test calls or reachability checks rate limited"
           },
           "503": {
             "description": "SIP trunk connections are not available yet"
@@ -28470,7 +28934,7 @@
             "description": "Stale revision, number already connected, or the connection is busy or disabled"
           },
           "429": {
-            "description": "Saves, verification calls, test calls or reachability checks rate limited"
+            "description": "Saves, test calls or reachability checks rate limited"
           },
           "503": {
             "description": "SIP trunk connections are not available yet"
@@ -28487,7 +28951,7 @@
     },
     "/v1/sip-connections/{connection_id}/numbers": {
       "post": {
-        "description": "Attaches a number you hold at your carrier. Skysay then calls the number over the public phone network and plays a one-time code; when that call arrives on this connection, ownership is confirmed. Outbound calls with this number as caller ID are refused until then. A number can be attached to one connection in all of Skysay.",
+        "description": "Attaches a number you hold at your carrier. The first incoming call that reaches the number over this connection and is answered by an AI agent or forwarded confirms its ownership. Outbound calls with this number as caller ID are refused until then. A number attached for outbound only is confirmed by support. A number can be attached to one connection in all of Skysay.",
         "operationId": "attachSipConnectionNumber",
         "parameters": [
           {
@@ -28561,7 +29025,7 @@
             "description": "Stale revision, number already connected, or the connection is busy or disabled"
           },
           "429": {
-            "description": "Saves, verification calls, test calls or reachability checks rate limited"
+            "description": "Saves, test calls or reachability checks rate limited"
           },
           "503": {
             "description": "SIP trunk connections are not available yet"
@@ -28652,7 +29116,7 @@
             "description": "Stale revision, number already connected, or the connection is busy or disabled"
           },
           "429": {
-            "description": "Saves, verification calls, test calls or reachability checks rate limited"
+            "description": "Saves, test calls or reachability checks rate limited"
           },
           "503": {
             "description": "SIP trunk connections are not available yet"
@@ -28739,7 +29203,7 @@
             "description": "Stale revision, number already connected, or the connection is busy or disabled"
           },
           "429": {
-            "description": "Saves, verification calls, test calls or reachability checks rate limited"
+            "description": "Saves, test calls or reachability checks rate limited"
           },
           "503": {
             "description": "SIP trunk connections are not available yet"
@@ -28819,7 +29283,7 @@
             "description": "Stale revision, number already connected, or the connection is busy or disabled"
           },
           "429": {
-            "description": "Saves, verification calls, test calls or reachability checks rate limited"
+            "description": "Saves, test calls or reachability checks rate limited"
           },
           "503": {
             "description": "SIP trunk connections are not available yet"
@@ -28831,166 +29295,6 @@
         ],
         "x-required-scopes": [
           "numbers:write"
-        ]
-      }
-    },
-    "/v1/sip-connections/{connection_id}/numbers/{number_id}/ownership-checks": {
-      "post": {
-        "description": "Check again: one more verification call to the number. Rate limited per number and per workspace. A number attached for outbound only cannot be confirmed by a call; contact support.",
-        "operationId": "checkSipConnectionNumberOwnership",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "connection_id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "number_id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "additionalProperties": false,
-                "properties": {
-                  "project_id": {
-                    "type": "string"
-                  }
-                },
-                "type": "object"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SipOwnershipCheck"
-                }
-              }
-            },
-            "description": "Result"
-          },
-          "400": {
-            "description": "Invalid field, with a fixed reason code"
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "403": {
-            "description": "Missing workspace authority"
-          },
-          "404": {
-            "description": "Not found in your workspace/project"
-          },
-          "409": {
-            "description": "Stale revision, number already connected, or the connection is busy or disabled"
-          },
-          "429": {
-            "description": "Saves, verification calls, test calls or reachability checks rate limited"
-          },
-          "503": {
-            "description": "SIP trunk connections are not available yet"
-          }
-        },
-        "summary": "Check sip connection number ownership",
-        "tags": [
-          "Numbers"
-        ],
-        "x-required-scopes": [
-          "numbers:write"
-        ]
-      }
-    },
-    "/v1/sip-connections/{connection_id}/numbers/{number_id}/ownership-checks/{check_id}": {
-      "get": {
-        "description": "Bound to your workspace and project.",
-        "operationId": "getSipConnectionOwnershipCheck",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "connection_id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "number_id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "check_id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Must belong to your workspace. Defaults to its first project.",
-            "in": "query",
-            "name": "project_id",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SipOwnershipCheck"
-                }
-              }
-            },
-            "description": "Result"
-          },
-          "400": {
-            "description": "Invalid field, with a fixed reason code"
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "403": {
-            "description": "Missing workspace authority"
-          },
-          "404": {
-            "description": "Not found in your workspace/project"
-          },
-          "409": {
-            "description": "Stale revision, number already connected, or the connection is busy or disabled"
-          },
-          "429": {
-            "description": "Saves, verification calls, test calls or reachability checks rate limited"
-          },
-          "503": {
-            "description": "SIP trunk connections are not available yet"
-          }
-        },
-        "summary": "Get sip connection ownership check",
-        "tags": [
-          "Numbers"
-        ],
-        "x-required-scopes": [
-          "numbers:read"
         ]
       }
     },
@@ -29081,7 +29385,7 @@
             "description": "Stale revision, number already connected, or the connection is busy or disabled"
           },
           "429": {
-            "description": "Saves, verification calls, test calls or reachability checks rate limited"
+            "description": "Saves, test calls or reachability checks rate limited"
           },
           "503": {
             "description": "SIP trunk connections are not available yet"
@@ -29162,7 +29466,7 @@
             "description": "Stale revision, number already connected, or the connection is busy or disabled"
           },
           "429": {
-            "description": "Saves, verification calls, test calls or reachability checks rate limited"
+            "description": "Saves, test calls or reachability checks rate limited"
           },
           "503": {
             "description": "SIP trunk connections are not available yet"
@@ -29234,7 +29538,7 @@
             "description": "Stale revision, number already connected, or the connection is busy or disabled"
           },
           "429": {
-            "description": "Saves, verification calls, test calls or reachability checks rate limited"
+            "description": "Saves, test calls or reachability checks rate limited"
           },
           "503": {
             "description": "SIP trunk connections are not available yet"
@@ -30599,6 +30903,496 @@
         ],
         "x-required-scopes": [
           "account:read"
+        ]
+      }
+    },
+    "/v1/zoho/actions/contact": {
+      "post": {
+        "description": "Read one Zoho CRM Contact and its international Phone and Mobile values. Use the workspace administrator's connected project and connection ID and the numeric Zoho Contact record ID. Never guess IDs.",
+        "operationId": "getZohoContact",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "connection_id": {
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "contact_id": {
+                    "maxLength": 30,
+                    "pattern": "^[1-9][0-9]{0,29}$",
+                    "type": "string"
+                  },
+                  "project_id": {
+                    "description": "The workspace project the Zoho CRM account is connected to.",
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "project_id",
+                  "connection_id",
+                  "contact_id"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "maxLength": 30,
+                      "pattern": "^[1-9][0-9]{0,29}$",
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "phones": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "field": {
+                            "enum": [
+                              "Phone",
+                              "Mobile"
+                            ],
+                            "type": "string"
+                          },
+                          "phone": {
+                            "maxLength": 16,
+                            "pattern": "^\\+[1-9][0-9]{6,14}$",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "phone"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 2,
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "phones"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Zoho CRM contact or original Skysay call and delivery state"
+          },
+          "400": {
+            "description": "Invalid action or contact changed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing scope or explicit call authorization"
+          },
+          "404": {
+            "description": "Bound account or call not found"
+          },
+          "409": {
+            "description": "Installation changed, request-key conflict or refresh in progress"
+          }
+        },
+        "summary": "Get zoho contact",
+        "tags": [
+          "Integrations"
+        ],
+        "x-required-scopes": [
+          "agents:write"
+        ]
+      }
+    },
+    "/v1/zoho/actions/log": {
+      "post": {
+        "description": "Share a finished inbound or outbound call with a matching Zoho CRM Contact. Verify the selected field and phone using get_zoho_contact first. Sends status, summary and booked times as a Note and a measured completed call as a Calls record. Optional deal_id adds a Note on a linked Deal.",
+        "operationId": "logZohoCall",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "call_id": {
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "connection_id": {
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "contact_id": {
+                    "maxLength": 30,
+                    "pattern": "^[1-9][0-9]{0,29}$",
+                    "type": "string"
+                  },
+                  "deal_id": {
+                    "maxLength": 30,
+                    "pattern": "^[1-9][0-9]{0,29}$",
+                    "type": "string"
+                  },
+                  "field": {
+                    "enum": [
+                      "Phone",
+                      "Mobile"
+                    ],
+                    "type": "string"
+                  },
+                  "phone": {
+                    "maxLength": 16,
+                    "pattern": "^\\+[1-9][0-9]{6,14}$",
+                    "type": "string"
+                  },
+                  "project_id": {
+                    "description": "The workspace project the Zoho CRM account is connected to.",
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "project_id",
+                  "connection_id",
+                  "contact_id",
+                  "field",
+                  "phone",
+                  "call_id"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "call_id": {
+                      "maxLength": 128,
+                      "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                      "type": "string"
+                    },
+                    "delivery_status": {
+                      "enum": [
+                        "waiting",
+                        "queued",
+                        "submitting",
+                        "delivered",
+                        "failed",
+                        "unconfirmed",
+                        "cancelled",
+                        "skipped"
+                      ],
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "call_id",
+                    "status",
+                    "reason",
+                    "delivery_status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Zoho CRM contact or original Skysay call and delivery state"
+          },
+          "400": {
+            "description": "Invalid action or contact changed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing scope or explicit call authorization"
+          },
+          "404": {
+            "description": "Bound account or call not found"
+          },
+          "409": {
+            "description": "Installation changed, request-key conflict or refresh in progress"
+          }
+        },
+        "summary": "Log zoho call",
+        "tags": [
+          "Integrations"
+        ],
+        "x-required-scopes": [
+          "agents:write",
+          "calls:write",
+          "recordings:read"
+        ]
+      }
+    },
+    "/v1/zoho/actions/outcome": {
+      "post": {
+        "description": "Check a Skysay call's actual status and its separate Zoho CRM delivery state by call_id. Unconfirmed means a remote write may have succeeded: inspect Zoho, do not resend.",
+        "operationId": "getZohoCallOutcome",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "call_id": {
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "project_id": {
+                    "description": "The workspace project the Zoho CRM account is connected to.",
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "project_id",
+                  "call_id"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "call_id": {
+                      "maxLength": 128,
+                      "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                      "type": "string"
+                    },
+                    "delivery_status": {
+                      "enum": [
+                        "waiting",
+                        "queued",
+                        "submitting",
+                        "delivered",
+                        "failed",
+                        "unconfirmed",
+                        "cancelled",
+                        "skipped"
+                      ],
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "call_id",
+                    "status",
+                    "reason",
+                    "delivery_status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Zoho CRM contact or original Skysay call and delivery state"
+          },
+          "400": {
+            "description": "Invalid action or contact changed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing scope or explicit call authorization"
+          },
+          "404": {
+            "description": "Bound account or call not found"
+          },
+          "409": {
+            "description": "Installation changed, request-key conflict or refresh in progress"
+          }
+        },
+        "summary": "Get zoho call outcome",
+        "tags": [
+          "Integrations"
+        ],
+        "x-required-scopes": [
+          "calls:read"
+        ]
+      }
+    },
+    "/v1/zoho/actions/start": {
+      "post": {
+        "description": "Place one billed Skysay AI call only with explicit user consent. First use get_zoho_contact; confirm the exact phone and field with the user. Keep the request_key on retries. The outcome, summary and booked times are shared with Zoho CRM and optionally a linked Deal via deal_id.",
+        "operationId": "startZohoCall",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "authorized": {
+                    "const": true,
+                    "type": "boolean"
+                  },
+                  "connection_id": {
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "contact_id": {
+                    "maxLength": 30,
+                    "pattern": "^[1-9][0-9]{0,29}$",
+                    "type": "string"
+                  },
+                  "deal_id": {
+                    "maxLength": 30,
+                    "pattern": "^[1-9][0-9]{0,29}$",
+                    "type": "string"
+                  },
+                  "field": {
+                    "enum": [
+                      "Phone",
+                      "Mobile"
+                    ],
+                    "type": "string"
+                  },
+                  "phone": {
+                    "maxLength": 16,
+                    "pattern": "^\\+[1-9][0-9]{6,14}$",
+                    "type": "string"
+                  },
+                  "project_id": {
+                    "description": "The workspace project the Zoho CRM account is connected to.",
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  },
+                  "request_key": {
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "project_id",
+                  "connection_id",
+                  "contact_id",
+                  "field",
+                  "phone",
+                  "request_key",
+                  "authorized"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "call_id": {
+                      "maxLength": 128,
+                      "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                      "type": "string"
+                    },
+                    "delivery_status": {
+                      "enum": [
+                        "waiting",
+                        "queued",
+                        "submitting",
+                        "delivered",
+                        "failed",
+                        "unconfirmed",
+                        "cancelled",
+                        "skipped"
+                      ],
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "call_id",
+                    "status",
+                    "reason",
+                    "delivery_status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Zoho CRM contact or original Skysay call and delivery state"
+          },
+          "400": {
+            "description": "Invalid action or contact changed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Missing scope or explicit call authorization"
+          },
+          "404": {
+            "description": "Bound account or call not found"
+          },
+          "409": {
+            "description": "Installation changed, request-key conflict or refresh in progress"
+          }
+        },
+        "summary": "Start zoho call",
+        "tags": [
+          "Integrations"
+        ],
+        "x-required-scopes": [
+          "agents:write",
+          "calls:write",
+          "recordings:read"
         ]
       }
     }

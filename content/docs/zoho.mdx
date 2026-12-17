@@ -1,0 +1,136 @@
+---
+title: Zoho CRM calling
+description: Call a Zoho CRM contact, save an existing call, or log new calls automatically for one AI agent and phone number.
+icon: DatabaseCheck
+---
+
+Opening a Zoho CRM contact in Skysay never starts a call. You choose
+whether to place a new call or save one you already made or received.
+
+<Diagram name="zoho-contact.svg" alt="After you load a Zoho CRM contact and choose a number, you can approve a new billed AI call or log a finished Skysay call with that number. Both save a note on the contact, and only a completed call with measured talk time adds a Calls entry." />
+
+## Connect Zoho CRM
+
+You need an active hosted AI agent and an active phone number in the
+same project. Your Zoho account needs CRM API access and permission to
+read Contacts and create Calls and Notes.
+A workspace owner or administrator connects one Zoho CRM organization to
+the project. That organization can connect to only one project at a time.
+
+1. Open [Zoho CRM in Skysay](https://skysay.ai/integrations/zoho) and sign in if prompted.
+2. Select your **Zoho data center**, **AI agent** and **Caller number**.
+   Choose the region where Zoho hosts your account, not the country you call.
+3. Choose the optional settings below. Leave them off to log only calls you
+   start or select here.
+4. Review the information Skysay will share, check the consent box and choose
+   **Connect Zoho CRM**.
+5. Sign in to Zoho, select the organization you want and approve access.
+   Back in Skysay, check the organization ID and region.
+
+Skysay asks to identify the organization, search and read Contacts, and
+create Calls and Notes. These options add to that setup:
+
+- **Automatic logging** checks new inbound and outbound phone calls that use
+  both the selected agent and number. It does not import earlier calls.
+- **Create a lead** requires automatic logging. Skysay also asks to read and
+  create Leads and to query Zoho directly to check for matches.
+- **Allow notes on linked deals** lets Skysay read a Deal you select and add
+  a note. It does not change the Deal's fields or stage.
+
+## Review a contact
+
+1. In **Review a contact**, enter the numeric **Zoho contact ID** and choose
+   **Load contact**.
+2. Check the name. Under **Phone to call**, choose **Phone** or **Mobile**.
+   Save the number in Zoho with a plus sign, country code and digits only,
+   for example `+12025550199`.
+3. If you enabled Deal notes, you can enter a **Linked deal ID**. The
+   Deal's contact must be the person you selected.
+
+### Open the review from Zoho
+
+If your Zoho edition and permissions support [custom buttons](https://help.zoho.com/portal/en/kb/crm/customize-crm-account/custom-links-and-buttons/articles/custom-buttons),
+you can skip copying the contact ID. This shortcut opens Skysay in a new
+tab. It does not replace Zoho's dialer.
+
+1. In Zoho CRM, create a **Call with Skysay** button on the **Contacts** record details page.
+2. Choose **Invoke a URL** and enter `https://skysay.ai/integrations/zoho?contact_id=`.
+3. Use Zoho's field picker to append **Contact Id** immediately after the
+   equals sign. Use the record ID, not the owner's ID or the phone number.
+4. Save the button and open it from a contact. It fills in the contact ID.
+   Choose **Load contact** in Skysay, then check the name and number.
+
+## Start a call or log a finished call
+
+- **Call with AI agent** places one billed telephone call. Confirm that you
+  have permission to contact this person and approve the displayed number.
+  Normal [calling rules](/docs/policy-and-outbound) apply.
+- **Log existing call** saves a finished inbound or outbound phone call
+  without dialing again. Browser tests and simulations don't qualify.
+  Paste the **Existing Skysay call ID** from Calls. The call must belong to
+  this project and the other person's number must match the selected field.
+
+An accepted call request does not mean the person answered. If you lose the
+confirmation, check Calls before trying again. Choose **Review another call**
+only when you intend to start a separate request.
+
+## How automatic logging finds a record
+
+Skysay checks the other person's number against the exact international
+**Phone** or **Mobile** value on Zoho Contacts.
+
+- One matching Contact receives the result.
+- If an incoming caller has no matching Contact and you enabled lead
+  creation, Skysay checks existing Leads. It adds a Note to a matching
+  Lead and creates a new Lead only when neither check finds a match.
+- Multiple or uncertain matches stop automatic logging. To choose the right
+  Contact yourself, review that record and use **Log existing call**.
+- An unmatched outbound number never creates a Lead.
+
+## Check what reached Zoho
+
+Choose **Refresh status** to check the call and its delivery separately.
+**Unconfirmed** means Zoho may have saved the result. Inspect the record
+before taking any further action.
+
+- A Note includes the outcome, a link back to Skysay and a summary if one
+  is ready when Skysay sends the note. Zoho portal users cannot see it.
+- For confirmed bookings, the note lists the start and end times in UTC
+  for up to five bookings. Open the call in Skysay to check any others.
+- A completed call with measured talk time also creates a Calls entry on
+  the Contact. A Lead or a selected Deal receives a Note only.
+- Skysay does not upload the recording or full transcript. Summaries can
+  still contain private details. Check who can read the CRM record.
+
+## Use the API or MCP
+
+For contact actions, supply the connected project's ID and the **Skysay
+connection ID** shown in Integrations. The Zoho organization ID is a
+different number.
+
+Use an [MCP tool](/docs/mcp) or send a [POST request](/docs/api-reference)
+to `/v1/zoho/actions/` followed by the action name.
+
+| API action | MCP tool |
+| --- | --- |
+| `contact` | `get_zoho_contact` |
+| `start` | `start_zoho_call` |
+| `log` | `log_zoho_call` |
+| `outcome` | `get_zoho_call_outcome` |
+
+Read the contact first. Confirm the exact field and number before approving
+a new call. Reuse the same `request_key` if you retry that call request.
+
+## Disconnect
+
+If the connection shows **Reconnect**, delivery is paused even if a call
+still says **Queued**. Check the affected records in Zoho, then disconnect
+and connect again. Reconnecting does not replay cancelled deliveries.
+
+Choose **Disconnect** to stop future logging and cancel queued deliveries.
+A request already in progress may finish. Records already saved in Zoho
+stay there.
+
+If Skysay cannot confirm revocation, remove its access in Zoho Accounts
+under **Sessions → Connected Apps**. To change the agent, number or
+permissions, disconnect first, then connect again.
