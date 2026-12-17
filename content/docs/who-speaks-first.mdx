@@ -21,7 +21,7 @@ Open **AI agents → your AI agent → Identity**. Beside **First message**, cho
 - **AI agent speaks first**: request the opening as soon as the outbound call is
   answered. The saved silent wait is retained for switching back.
 
-These settings apply to Standard, GPT-Live 1 and Gemini Live. Voice and engine
+These settings apply to Standard, GPT-Live 1.1 and Gemini Live. Voice and engine
 selection stay on **Voice**. Keep your opening words in **First message** and
 behavioral instructions in **System prompt**; there is no duplicate editor.
 Publish changes to use the new opening on subsequent calls. A call already
@@ -90,7 +90,7 @@ them.
   Portuguese, Russian, Spanish, Swedish and Ukrainian; in other languages a
   greeting cannot be told from a request, so the reply to a pickup uses no
   tools. If that reply has to be asked for a second time, the second try uses
-  no tools either. On GPT-Live 1 and Gemini Live, the
+  no tools either. On GPT-Live 1.1 and Gemini Live, the
   reply Skysay asks for in place of the model's own uses no tools yet, so a
   request made only on picking up is not always recorded; the same request
   made later in the call is. An opening said before the person speaks, and the
@@ -98,7 +98,7 @@ them.
 - If your agent's opening is generated rather than a fixed line, it is written
   with what the person said in view.
 
-On GPT-Live 1 and Gemini Live, the model hears the pickup while Skysay waits
+On GPT-Live 1.1 and Gemini Live, the model hears the pickup while Skysay waits
 to release its first response. If the person resumes during that wait, Skysay
 discards the pending response to the incomplete pickup. The model still
 decides the words: a timing safeguard does not guarantee that it understands
@@ -110,8 +110,82 @@ audio processing add time before the person hears it. If caller audio briefly
 stops arriving, Skysay waits for a fresh observed quiet interval; it does not
 count the missing audio as silence.
 
+On GPT-Live 1.1 and Gemini Live, the person can start talking just after the
+opening was requested, before the agent has said anything. The model may then
+answer what they said rather than say the opening, or stay quiet while they
+talk. Either way the call carries on: what the person said is their turn, and
+the agent can reply once they stop. If it never does, the call ends as
+described in
+[When the opening never reaches the caller](/docs/voice-behavior#when-the-opening-never-reaches-the-caller).
+
+> **Person**, starting just as the opening is requested: "Hello? Yes, sorry,
+> I'm just getting out of the car, give me a second… okay, who is this?"
+>
+> **Agent**, once they stop: "Hi, this is Leo from Brightside Dental, calling
+> to confirm your appointment."
+
+**Limit: sound that never pauses.** The agent gets its turn when the other
+side pauses. If the sound there never pauses, for example a recording that
+plays on a loop, the agent may get no turn to speak in, or to end the call in.
+Before, such a call ended on its own 8 to 13 seconds after it was answered,
+depending on the engine, because the opening could not be produced. Now it
+stays connected, and is billed like any call, until one of these ends it:
+
+- the other side hangs up, or you
+  [end the call yourself](/docs/post-call-results#end-a-call-that-is-still-running);
+- [voicemail detection](/docs/voicemail-detection) ends it or
+  [phone-menu navigation](/docs/phone-menu-navigation) takes over, where your
+  AI agent's settings allow it;
+- the [silence check-in](/docs/how-calls-end#when-both-sides-go-quiet), where
+  it is active, if the sound has no words in it, such as music;
+- the maximum call length: 29 minutes, unless you set a shorter one with
+  `turn_taking.max_call_seconds`.
+
+> **Recording**, starting just as the opening is requested: "You have reached
+> Northgate Tyres. We are open Monday to Friday, eight to five. You have
+> reached Northgate Tyres. We are open Monday to Friday…"
+>
+> **Agent**: says nothing, because the recording never stops.
+>
+> The call stays connected until one of the endings above. If none of the
+> others applies, that is the maximum call length.
+
 The opening is an ordinary reply. The person can interrupt it, and the agent
 stops and listens, as it would at any other point in the call.
+
+### Say who is calling and why
+
+An agent that places calls should say who is calling and why, both in its
+**System prompt** and in its **First message**. An agent written to answer
+calls, with a first message such as "How can I help you today?", is set up to
+hear a person who called it. Reused to place calls, it can take a business's
+greeting as a sign that it dialled the wrong number, apologise, and may end
+the call. We have seen this in our own tests on Gemini Live.
+
+An agent written to answer calls, placing one:
+
+> **Person:** "Good morning, Mill Street Bakery, this is Dana, how can I help?"
+>
+> **Agent:** "I'm sorry, I think I've dialled the wrong number. Goodbye."
+
+The bakery was the number the agent was meant to call, and the call ends
+before it has said why it called.
+
+The same call, with a system prompt that says the agent calls customers for
+Northwind Deliveries to confirm tomorrow's delivery, and the first message
+"Hi, this is Maya from Northwind Deliveries. I'm calling to confirm tomorrow's
+delivery.":
+
+> **Person:** "Good morning, Mill Street Bakery, this is Dana, how can I help?"
+>
+> **Agent:** "Hi, this is Maya from Northwind Deliveries. I'm calling to confirm
+> tomorrow's delivery. Will someone be there to receive it?"
+
+If one agent both answers and places calls, its system prompt should describe
+both kinds of call, including who it calls for and why. Give the calls it
+places their own opening as well: `POST /v1/calls` accepts a per-call
+`first_message` (not for an agent that runs a workflow), as described in
+[Call variables](/docs/call-variables#write-them-into-lines).
 
 ## Which calls this applies to
 
@@ -119,7 +193,7 @@ stops and listens, as it would at any other point in the call.
 | --- | --- |
 | Outbound phone call, **Standard** conversation engine | The person, as described on this page |
 | Inbound phone call | The agent, as soon as the call connects: the caller dialled and expects to be greeted |
-| Outbound call on **GPT-Live 1** or **Gemini Live** | The person, as described on this page; the live model hears the pickup and writes the reply |
+| Outbound call on **GPT-Live 1.1** or **Gemini Live** | The person, as described on this page; the live model hears the pickup and writes the reply |
 | Outbound Standard call bound to an [agent workflow](/docs/agent-workflows) | Follows the same opening setting; pickup speech is checked before the first workflow step |
 | Browser test call | The agent |
 

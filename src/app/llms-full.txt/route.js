@@ -1,4 +1,5 @@
 import { loadBlogCorpus } from "@/lib/llms-blog";
+import { productSummary } from "@/lib/llms-intro";
 import { blogSource, getLLMText, source } from "@/lib/source";
 
 // Site-root /llms-full.txt: the WHOLE docs + blog corpus in one pull, with a
@@ -21,9 +22,9 @@ export async function GET() {
 
   const header = `# Skysay — full docs + blog corpus
 
-Agent-native telephony: real phone numbers, calls, and SMS an AI agent runs on
-its own over MCP. This file is the entire Skysay documentation and blog in
-one pull.
+> ${productSummary}
+
+This file contains the documentation and blog. Start with [your first REST request](${SITE}/docs/quickstart-curl#before-you-start) or [connect an AI assistant](${SITE}/docs/connect).
 
 ## Product
 

@@ -15,7 +15,7 @@ refuses that shape with an instruction instead.
 
 On a pull_request run, actions/checkout checks out the pull request's merge
 commit; its first parent is the base branch tip, so the diff between the two is
-exactly the pull request's change set. The api-reference job checks out with
+exactly the pull request's change set. The release-log job checks out with
 fetch-depth 2 so that parent is present. Outside a pull request (a push to main,
 a local run) there is no change set to judge and the live check is skipped.
 """
@@ -75,7 +75,7 @@ def pull_request_changed_paths() -> list[str]:
         raise AssertionError(
             "pull_request run: HEAD is not the pull request's two-parent merge "
             "commit with its base parent present; check out the merge ref with "
-            "fetch-depth: 2 (.github/workflows/ci.yml, api-reference job)"
+            "fetch-depth: 2 (.github/workflows/ci.yml, release-log job)"
         )
     _, base, _ = parents
     return [

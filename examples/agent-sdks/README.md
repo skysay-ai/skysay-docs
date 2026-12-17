@@ -14,7 +14,18 @@ uv run --no-sync python openai_agent.py
 uv run --no-sync python claude_agent.py
 ```
 
-The OpenAI probe initializes the real MCP connection and calls
+To check a country’s number types, incoming and outgoing calls, and SMS, use
+a workspace key with only `coverage:read` and run:
+
+```sh
+uv run --no-sync python openai_agent.py --country "United Kingdom"
+```
+
+The country lookup calls only `get_coverage` on `https://api.skysay.ai/mcp`.
+It makes no model request or purchase. Country-level coverage can vary by
+number type. If the catalogue has no confirmed type, the sample tells you.
+
+The default OpenAI probe initializes the real MCP connection and calls
 `account_overview` without an OpenAI key or model request. The Claude probe
 registers the configured HTTP server through Claude Agent SDK and checks its
 connection status. It does **not** prove that Claude used a tool. The bundled
