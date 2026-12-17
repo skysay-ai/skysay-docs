@@ -97,8 +97,7 @@ In your phone system, add a route for this client to Skysay:
   from `5100` to `5199` instead, so each client has its own route at your
   phone system: replace `5060` with that port. Ports 5100 to 5199 lead to the
   same service as 5060; the port carries no meaning, the number called chooses
-  the client. If one route on port `5060` serves all your clients, that works
-  too.
+  the client.
 - **Called number.** Send the client's public number as the called number, in
   a format you chose on the connection.
 - **Transport.** Use UDP (see [Use UDP](#use-udp)).
@@ -189,11 +188,13 @@ workspace:
   name itself (`204@harbourvet.kestrel.example`), so your phone system knows
   which client the call is for (see
   [A domain name as the address](/docs/phone-servers#a-domain-name-as-the-address)).
-- **SIP login** and **Password**, if your phone system asks Skysay's calls for
-  a login: a login in that client's domain, such as an extension you create
-  for Skysay. Skysay sends it with each call and does not register. If your
-  phone system filters by address, also allow the addresses under **Allow our
-  calls** (see [Allow Skysay's calls](/docs/phone-servers#allow-skysays-calls)).
+- **SIP login** and **Password**: a login in that client's domain, such as an
+  extension you create for Skysay. Every client needs its own login, and your
+  phone system must ask Skysay's calls for it (see
+  [One login per client](#one-login-per-client)). Skysay sends it with each
+  call and does not register. If your phone system filters by address, also
+  allow the addresses under **Allow our calls** (see
+  [Allow Skysay's calls](/docs/phone-servers#allow-skysays-calls)).
 - **Number your phone system sees**: one of the client's numbers. A number on
   the client's SIP connection can be chosen once it is **Confirmed**. Test
   calls show this number. A hand-over of an incoming call shows the caller's
@@ -221,6 +222,24 @@ not). If the AI agent runs a workflow, give it an **Action** step that uses
 
 ## What your phone system must handle
 
+### One login per client
+
+All your clients' hand-overs come from the same Skysay address, and from port
+`5060`. Only the login tells your phone system which client a hand-over is
+for:
+
+- Give every client its own port and its own login.
+- Make your phone system ask Skysay's calls for the login, for every client.
+- Do not accept Skysay's calls for any client by Skysay's address alone, for
+  example on port `5060` without a login. Your phone system would then match
+  every client's hand-over to that client.
+
+> Kestrel Voice accepts Skysay's calls for Northside Dental by address, with
+> no login, and asks for Harbour Vet's login. A caller asks Harbour Vet's AI
+> agent for the front desk. The hand-over comes from Skysay's address on port
+> `5060`, Kestrel's phone system matches Northside Dental's entry and rings
+> Northside's desk: "Northside Dental front desk, this is Anna."
+
 ### Use UDP
 
 Over TCP, each client's calls go over a connection to that client's port,
@@ -241,21 +260,26 @@ the fourth client's call is refused. UDP has no such limit.
 - Skysay's answer names port `5060` as its contact address. Send the
   acknowledgement (ACK), the hang-up (BYE) and every other request inside a
   call to port `5060`.
-- Accept a request inside a call by the call's identity, whichever port it
-  comes from. While two clients' calls are up at once, the AI agent's hang-up
-  for one client can come from the other client's port.
+- Skysay's own requests inside a call, such as the AI agent's hang-up, come
+  from port `5060` (over TCP, on a connection Skysay opens), whichever port
+  the call came in on. Accept them by the call's identity.
+- Give every call a Contact Skysay can reach from the internet, or a
+  Record-Route through your phone system. A private Contact without a
+  Record-Route never gets Skysay's hang-up.
 
-This only happens when your clients use different ports. If your phone system
-accepts a request inside a call only from the port it called, give all your
-clients port `5060`. A phone system that needs both a different port per
-client and requests from that same port is not supported.
+A phone system that accepts a request inside a call only from the port it
+called is not supported on ports `5100` to `5199`.
 
-> Harbour Vet's and Northside Dental's calls arrive on ports `5101` and `5102`
-> a moment apart. Harbour Vet's AI agent says goodbye and hangs up, and its
-> hang-up leaves Skysay from port `5102`, Northside Dental's port. A phone
-> system that matches the call ends Harbour Vet's call. One that takes requests
-> only from the port it called ignores the hang-up: Harbour Vet's caller hears
-> silence until they hang up, and the phone system keeps the line busy.
+> Harbour Vet's call arrives on port `5101`. Its AI agent says goodbye and
+> hangs up, and the hang-up leaves Skysay from port `5060`. A phone system
+> that matches the call ends it. One that takes requests only from port
+> `5101` ignores the hang-up: the caller hears silence until they hang up,
+> and the phone system keeps the line busy.
+
+> Kestrel Voice passes a caller to Harbour Vet with no Record-Route, and its
+> INVITE's Contact is a private address, `10.0.0.9`. The caller says "That's
+> all, bye", and the AI agent says goodbye and hangs up. The hang-up goes to
+> `10.0.0.9` and never arrives: the caller hears silence until they hang up.
 
 ### Limits shared by your clients
 
