@@ -60,23 +60,26 @@ evidence for automatic switching; others support switching only after the
 caller clearly asks. Check the capability shown for the chosen configuration.
 
 Deepgram Nova-3 reports the language it heard with each final transcript.
-On a Standard agent published with **Follow the caller**, one clearly
-identified question in another published language can be enough to answer
-that question in it. Existing agents with Follow enabled use this behavior
-on their next call. If you change the agent’s language settings, publish
+On a Standard agent published with **Follow the caller**, one turn the
+transcriber identifies as another published language is enough to answer
+that turn in it, even a one-word greeting. When Deepgram reports a word it
+heard with low confidence, the agent can wait for one more turn in the same
+language. Existing agents with Follow enabled use this behavior on their
+next call. If you change the agent’s language settings, publish
 them for future calls.
 
 Phone calls, authenticated workspace browser tests and Standard anonymous
 homepage demos use the same provider language evidence. With a transcriber
-that supports automatic detection, a clear caller turn in another published
-language switches the profile before the reply to that turn; otherwise the
+that supports automatic detection, a caller turn the transcriber identifies as
+another published language switches the profile before the reply to that
+turn, whatever its length; otherwise the
 agent switches only when the caller clearly asks. Test each surface you intend
 to use. Native live engines follow language separately inside the model.
 
 | Caller starts in English, then uses German | Expected behavior |
 | --- | --- |
 | Standard, single language per call, English selected | The agent is instructed to continue in English. There is no controlled profile switch. |
-| Standard phone call, authenticated workspace browser test or anonymous homepage demo, Auto multilingual, German published, automatic detection supported | The first clearly identified German question can receive a German reply. |
+| Standard phone call, authenticated workspace browser test or anonymous homepage demo, Auto multilingual, German published, automatic detection supported | The first turn identified as German, even a one-word greeting, receives a German reply. |
 | Standard, Auto multilingual, German published, explicit requests only | Ask clearly, for example “Please speak German.” German speech alone does not enable automatic switching. |
 | Standard, Auto multilingual, German excluded | An understood request is refused; the agent should explain the available languages in its current response language. |
 | GPT Live or Gemini Live | After the opening, the model is instructed to follow a full sentence addressed to it in German, or an explicit request. This is best effort. |
@@ -542,9 +545,29 @@ for the current per-transcriber table.
 With automatic switching, a caller can move between published languages
 without asking. For example, a caller who starts in Hindi can ask a question
 in English and hear the answer in English. If they later ask another question
-in Hindi, the agent can switch back on that question. A short English question
-such as “Are you open?” can be transcribed correctly and still receive a
-Hindi reply. The agent may need to hear more English before it switches.
+in Hindi, the agent can switch back on that question.
+
+The agent answers in the caller's language from their first turn when the
+transcriber identifies that turn as one of the agent's languages, even a
+single word such as a greeting. The other side of this: if the transcriber
+mishears one word as another of the agent's languages, the agent answers that
+one turn in it, and switches back on the caller's next turn in their own
+language. In this example the agent speaks Estonian, Russian and English and
+opens in Estonian:
+
+> **Agent:** "Tere! Kuidas saan teid aidata?" (Estonian: "Hello! How can I help you?")
+>
+> **Caller:** "Здравствуйте." (Russian: "Hello.")
+>
+> **Agent:** "Здравствуйте! Чем могу помочь?" (Russian, from the first word)
+>
+> **Caller:** "Okay." (heard as English)
+>
+> **Agent:** "Sure, how can I help you?" (English, for this one reply)
+>
+> **Caller:** "Когда вы открыты?" (Russian: "When are you open?")
+>
+> **Agent:** "Мы открыты с девяти до шести." (Russian again: "We're open from nine to six.")
 
 This release supports Follow mode for authenticated browser tests and inbound
 and outbound phone calls, including calls whose replies come from an agent
@@ -603,9 +626,9 @@ single **Multilingual** choice naming the languages it speaks, rather than as on
 choice per language. A visitor who picks it does not choose a starting language:
 the session opens in the agent's published opening language. On a Standard
 homepage demo, an explicit request can switch within the frozen set. When the
-published transcriber supports automatic detection, a clear visitor turn in
-another published language also switches the profile before the reply to that
-turn, as on a phone call. A Standard agent without
+published transcriber supports automatic detection, a visitor turn the
+transcriber identifies as another published language also switches the profile
+before the reply to that turn, as on a phone call. A Standard agent without
 Follow is offered once per published language; picking one selects a single
 language for that call. Native live agents are offered under their opening
 language and can still follow the caller inside the model, as described above.
