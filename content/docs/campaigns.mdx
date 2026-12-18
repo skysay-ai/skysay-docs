@@ -281,7 +281,8 @@ would say.
   `next_window_at`.
 - The campaign stays a draft. There is no run and nothing is counted, and the
   contact is not marked done, so launching calls them again unless you remove
-  them from the list.
+  them from the list. An open campaign's launch calls nobody: it calls only the
+  events it receives.
 - Only a draft can do this (409 `campaign_not_draft`). A draft has one test
   call at a time: while one is unfinished, another, to any contact, is refused
   (409 `test_call_in_progress`).
@@ -564,7 +565,9 @@ with the same rows as a contact-list import, at most 10,000 a request.
   launched with.
 - The campaign must be scheduled, running or paused. A draft takes its
   contacts from its list at launch; a completed or cancelled campaign answers
-  `409`, so duplicate it to call more people.
+  `409`, so duplicate it to call more people. An
+  [open campaign](#open-campaigns-one-call-per-event) answers `409` too: send
+  each event to its events route instead.
 - Enrolling is safe to repeat. A contact already in the campaign is not added
   twice, and the response says so in `already_enrolled`. A number already in
   the list but not yet in the campaign is enrolled.
@@ -580,6 +583,78 @@ with the same rows as a contact-list import, at most 10,000 a request.
 The response is the list import's report (`accepted`, `rejected`,
 `skipped_duplicates`, `rejections`) plus `campaign_id`, `run_id`, `enrolled`,
 `already_enrolled` and `do_not_call`.
+
+### Open campaigns: one call per event
+
+Some calls follow something that happens: an order is placed, a booking is
+made, an appointment is due. An open campaign is made for that. Its launch
+calls nobody: the run starts with an empty queue, even when the contact list
+holds contacts. It stays running when it has nobody left to call, and takes
+one event at a time from your system.
+
+Create the campaign with `"stays_open": true` and launch it as usual. Open is a
+draft setting, and it can't be combined with `manual_waves` or a
+`scheduled_start_at`: an open campaign starts when it is launched, and each
+event carries its own `not_before`. Pause, resume,
+cancel and the end date work as for any campaign. Launching seeds nothing from
+the list, so a duplicate of an open campaign never calls earlier events'
+people again.
+
+Send each event with `POST /v1/campaigns/{campaign_id}/events`
+(MCP: `enroll_campaign_event`):
+
+```json
+{
+  "event_key": "order-1001",
+  "phone_e164": "+14155550123",
+  "first_name": "Dana",
+  "variables": { "order_number": "1001", "total": "42.00" },
+  "not_before": "2026-12-11T15:00:00Z"
+}
+```
+
+- `event_key` is the event's identity within the campaign: up to 128 letters,
+  digits, `.`, `_`, `:` or `-`, such as your order number. The call's
+  `external_reference` is the event key, so results and webhooks name the
+  event.
+- Each event is called with its own name, language, time zone and variables,
+  as you sent them. A later event for the same number is called again, with
+  that event's values.
+- One number gets one call at a time. Two orders a shopper placed overnight
+  both fall due when calling hours open: the first is called, and the second
+  waits until that call has ended.
+- `not_before` holds the first call until that time (a fraction of a second,
+  up to six fractional digits, rounds up to the next second). Calls are always placed inside the
+  campaign's calling hours.
+- Each event key is one entry in the campaign's queue. If its first call is
+  not answered, the campaign's retry and call-back settings decide whether and
+  when it is called again, as for any contact.
+- Sending the same event key again is safe. The request is checked like any
+  other, and during a maintenance window it is refused like every change. A
+  valid request for an event key already sent answers `200` with the stored
+  event and `"created": false`, and nothing changes.
+  A new event answers `201` with `"created": true`.
+- The number joins the campaign's contact list, which holds at most 50,000
+  contacts. A new number beyond that is refused with `400`; numbers already in
+  the list are still taken.
+- A campaign that isn't open, or isn't running or paused, answers `409`.
+
+To stop one event, send
+`DELETE /v1/campaigns/{campaign_id}/events/{event_key}`
+(MCP: `cancel_campaign_event`), for example when the order is cancelled:
+
+| Where the event is | What the cancel does |
+| --- | --- |
+| Waiting for its time or a retry | It is closed with `skip_reason` `event_cancelled` and never called. |
+| Its call is queued and not yet dialling | The call is cancelled and the event is closed. |
+| Its call is already ringing or in progress | The call continues. The event is never retried, and the response says `"cancelled": true`. |
+
+Cancelling again answers the same; an unknown event key answers `404`.
+
+Both responses carry the event: `id`, `run_id`, `event_key`, `phone_e164`,
+`status`, `skip_reason`, `next_attempt_at`, `attempt_count`, `last_call_id`,
+`disposition`, `cancelled`, `created_at` and `updated_at`. The campaign's
+contacts page lists each event with its `event_key`.
 
 ## Dispositions
 

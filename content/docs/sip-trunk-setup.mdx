@@ -74,9 +74,8 @@ works.
 
 - **Settings** shows whether Skysay saved and set up the connection.
 - **Skysay is open to your carrier** opens automatically for your carrier's
-  addresses once you add a number for incoming calls. Until one of the
-  connection's numbers is confirmed, it stays open for 24 hours after you last
-  save the connection, add a number or check again.
+  addresses once you add a number for incoming calls, and stays open while
+  the connection has one.
 - **Calls out** shows where Skysay sends your calls.
 - **Skysay can reach your carrier:** select **Check reachability**. Within a
   few minutes the row shows the status your carrier's SIP server answered, in
@@ -94,21 +93,19 @@ Add each number you hold at your carrier, choose the AI agent that answers
 its incoming calls, and choose whether it calls out. The AI agent is a
 Skysay-hosted one, or one hosted outside Skysay that takes the call's audio
 over its [audio stream](/docs/audio-stream-protocol). A call with an outside
-audio agent costs a flat $0.05 per minute. A text-only AI agent can't answer
+audio agent costs a flat $0.05 per minute, plus $0.03 per minute for its
+transcript. A text-only AI agent can't answer
 on your own trunk.
 
-When you add a number, Skysay calls it once through the phone network to
-confirm it's yours. Nobody needs to answer: the call comes back to Skysay
-through your carrier, and the check usually takes under a minute. The
-**Ownership** column then shows one of:
+The first incoming call to a number through your carrier confirms it's
+yours: call the number once, and let its AI agent answer. The **Ownership**
+column shows one of:
 
+- **Waiting for the first incoming call:** the number can't call out yet.
 - **Confirmed:** the number can call out. Calls out always show that number
   as caller ID.
-- **Checking…:** the check call is on its way. The page updates by itself.
-- **Not confirmed:** the check didn't succeed. The row says why; fix it at
-  your carrier, then select **Check again**.
 - **Needs support:** the number takes no incoming calls on this connection,
-  so Skysay can't call it to confirm it. Contact support to confirm it.
+  so no call can confirm it. Contact support to confirm it.
 
 Incoming calls work as soon as the number is added. Calls out with a number
 start once it's confirmed.
@@ -193,25 +190,34 @@ the bridge changes who answers its incoming calls.
    calls** only. Enter the signalling IP addresses Crazytel gives you. Choose
    the incoming number format with `+` and the country code. Copy the SIP
    server and port from **At your carrier**.
-2. In [Crazytel AI Bridge](https://crazytel.com.au/knowledgebase/article/ai-bridge-setup-guide),
-   choose **SIP destination**. Enter `sip:<your-number>@<Skysay-server>:<port>`,
-   replacing the placeholders. Use the Crazytel number that people dial,
-   including its leading `+`, before the `@`. Choose **UDP**, turn on
-   **Offer PCMU first**, and leave the SIP username and password blank:
-   Skysay checks the source IP instead.
-3. Follow the number-routing step in Crazytel's guide to point the test
-   number at this bridge. In Skysay,
-   [add that same number](#add-your-numbers) and select the published agent
-   that should answer. **Ownership: Confirmed** means the number passed
-   the ownership check; use the next step to test the audio.
-4. [Start an incoming test](#test-calls) and dial the number from another
-   phone. Ask the agent to repeat two words you choose. Hearing those words
-   back checks both directions of speech; an ownership check alone does not.
+2. [Add the test number](#add-your-numbers) in Skysay and select the
+   published voice agent that should answer. Leave outbound calling disabled.
+3. In Crazytel, open **Premium Features → AI Bridge** and select **Create AI
+   Bridge**. Name the bridge, keep it enabled and use
+   [Crazytel's settings for Skysay](https://crazytel.com.au/knowledgebase/article/ai-bridge-setup-guide#kb-connect-skysay):
+   - **AI provider:** choose **SIP destination**.
+   - **Destination URI:** enter `sip:<your-number>@<Skysay-server>:<port>`.
+     Replace the placeholders with the test number (including the leading
+     `+` and country code), the server and the port you copied.
+   - **SIP transport:** choose **UDP**. Turn on **Offer PCMU first**.
+   - **SIP auth username and password:** leave both blank. Skysay checks
+     the source IP address instead.
+4. Save the bridge. Under **Number Management → Manage Phone Numbers**,
+   edit the test number. Set **Voice route** to **Premium AI Bridge**,
+   select your bridge by name and save. Creating the bridge alone doesn't
+   [route calls to it](https://crazytel.com.au/knowledgebase/article/ai-bridge-setup-guide#kb-step-2-route-a-number-to-the-ai-bridge).
+5. In Skysay, [start an incoming test](#test-calls). Test calls are billed
+   like ordinary calls. Call the number from another phone within three
+   minutes and let the agent answer. Ask the agent to repeat two words you
+   choose. Hearing them back checks that speech works in both directions.
 
-Skysay tested these steps on one Australian number: the ownership call
-passed, and a separate caller heard the agent repeat the words back over
-UDP with PCMU. The test agent had recording enabled and gave an audible
-recording notice. This setup does not configure outbound calls or SMS.
+The first incoming call through the connection confirms ownership.
+**Ownership: Confirmed** alone doesn't prove the audio works. If the call
+doesn't reach the agent, check **Call history** in Crazytel AI Bridge for
+the **Bridged** status.
+
+Skysay tested two-way speech on one Australian number using UDP and PCMU.
+This setup covers incoming calls only, not outbound calls or SMS.
 
 ### From your own FusionPBX
 
@@ -226,9 +232,10 @@ In Skysay, enter your FusionPBX's public IP address under **Your carrier's IP
 addresses**. The number you add is still one of your own numbers, confirmed
 as in [Add your numbers](#add-your-numbers): for that check, a call to the
 number from the phone network has to come back to Skysay, so FusionPBX has
-to send the number's incoming calls to the gateway below as well. We tested
-calls from extensions, set up through the API; the ownership check was not
-part of our test. In FusionPBX:
+to send the number's incoming calls to the gateway below as well (step 4).
+We tested calls from extensions, set up through the API, and an ownership
+check that passed through FusionPBX with a carrier's number forwarded as in
+step 4. In FusionPBX:
 
 1. **A gateway to Skysay.** Open **Accounts** > **Gateways** and add one
    with:
@@ -249,6 +256,26 @@ part of our test. In FusionPBX:
    leave FusionPBX from port `5080` unless you changed it. Allow the Skysay addresses from the panel to answer
    on that port, and allow your audio ports (RTP; `16384`–`32768` UDP unless
    you changed them).
+4. **Your carrier's calls to the number.** For the first call that confirms
+   the number, and for every real caller, the carrier's calls to the number
+   must reach FusionPBX and go on to the gateway:
+   - **Accept the carrier.** Add each network the carrier sends calls from to
+     **Advanced** > **Access Controls** > **providers** as a node with type
+     `allow`. Without it, FusionPBX asks every carrier call for a login (`407`)
+     and **Event Guard** then blocks the carrier's addresses: unblock them in
+     **Status** > **Event Guard**. On your firewall, allow the carrier's
+     signalling to the port it sends to (`5080` on the `external` profile) and
+     its media to your audio ports.
+   - **An inbound route to the gateway.** Open **Dialplan** > **Destinations**
+     and add a destination of type **Inbound** whose number is the number as
+     the carrier sends it, such as `12025550144`. Its action list does not
+     offer a gateway, so save it, open its entry (named after the number) in
+     **Dialplan** > **Dialplan Manager**, and add the action `bridge` with
+     the data `sofia/gateway/<gateway UUID>/+12025550144`: the gateway from
+     step 1, and the number in a format you chose on the connection.
+   - **Not through an outbound route.** FusionPBX's outbound routes set
+     `effective_caller_id_number=${outbound_caller_id_number}`, which replaces
+     the real caller's number as caller ID.
 
 To have the call show its caller in Skysay, set **Outbound Caller ID Number**
 on the extensions that call the AI agent and **Caller ID In From** to `True`
@@ -272,20 +299,15 @@ showed in Skysay.
   names, ranges wider than `/16`, and private, reserved or documentation
   addresses are refused, as are addresses Skysay's own carriers use. A range
   starts at its first address (`a.b.c.0/24`, not `a.b.c.1/24`).
-- **Not confirmed, "Our call didn't reach this connection":** make sure your
-  carrier sends the number's incoming calls to the Skysay SIP server, from the
+- **Still waiting for the first incoming call after you called the
+  number:** the call didn't reach this connection. Make sure your carrier
+  sends the number's incoming calls to the Skysay SIP server, from the
   addresses on the connection, in a number format the connection lists. Then
-  select **Check again**.
-- **Not confirmed, "its code wasn't heard":** the call arrived, but the keypad
-  tones on it didn't. Ask your carrier to pass keypad tones (DTMF) on calls,
-  then check again.
-- **Too many checks:** checks are limited per number and per workspace; the
-  message says when to try again.
+  call the number again.
 - **Already connected:** a number can be on one connection in all of Skysay.
   If it's connected somewhere you don't recognise, contact support.
-- **Changing the carrier's addresses or SIP server:** every number is checked
-  again after the change, and calls out with a number wait for its new
-  confirmation.
+- **Changing the carrier's addresses or SIP server:** confirmed numbers stay
+  confirmed and keep calling out.
 
 ## Paused calls
 

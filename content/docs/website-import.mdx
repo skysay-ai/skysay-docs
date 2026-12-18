@@ -1,0 +1,57 @@
+---
+title: Build an agent from a website URL
+description: Crawl up to 6 public HTTPS pages from a business website to draft an editable AI agent and save a Knowledge Base document.
+icon: Internet
+---
+
+Use **Import from a website** in the workspace (`/agents/new`), the REST endpoint `POST /v1/agent-website-imports`, or the MCP tool `import_agent_from_website` to turn a public business website into an editable agent draft and a Knowledge Base Markdown document.
+
+## How it works
+
+1. Skysay validates that the URL uses public `https://` on the standard port (`443`) and resolves to a global public IP address on every request and redirect hop. Private, loopback, link-local, and non-HTTPS addresses are refused (`400 non_public_url`).
+2. Skysay fetches `/robots.txt` for the site (and for the final origin if the seed URL redirects) using the `SkysayBot/1.0 (+https://skysay.ai)` user agent. Sites whose `robots.txt` disallows automated reading return `422 robots_disallowed`.
+3. Skysay reads up to **6 same-origin pages**, bounded at **512 KB per page**, **2 MB total**, and a **20-second deadline**. It prioritizes high-signal pages such as services, pricing, hours, FAQs, contact, and location pages, extracts boilerplate-free main content and structured metadata (JSON-LD, Microdata, and OpenGraph including `LocalBusiness` and `FAQPage`), and preserves headings, prices, opening hours, phone numbers, addresses, and Q&A blocks including header and footer contact details.
+4. Skysay detects the site's opening language (from `<html lang>` or page script), suggests an editable starter template, builds editable business notes, and generates clean Knowledge Base Markdown.
+5. When `save_to_knowledge_base` is `true`, Skysay creates a project Knowledge Base (or uses an existing active `knowledge_base_id` in the same project) and uploads the extracted `website-<host>.md` file.
+
+## Workspace workflow
+
+1. Open **Agents -> New AI agent** (`/agents/new`).
+2. In **Import from a website**, enter your public `https://` website URL (and optionally a public directory or Google Business listing URL).
+3. Select **Import details**. Skysay prefills the editable **Name**, **Opening language**, **What should it know and do?**, and **Files it can use** sections.
+4. Review and edit any imported field, then run **Generate identity** and choose a voice.
+
+## API and MCP reference
+
+### REST
+
+- Endpoint: `POST /v1/agent-website-imports`
+- Required scopes: `agents:write` (plus `knowledge:write` when `save_to_knowledge_base` is `true`)
+- Rate limit: 10 requests per minute per workspace (`429 website_import_rate_limited`, `Retry-After: 60`)
+
+```bash
+curl -X POST https://api.skysay.ai/v1/agent-website-imports \
+  -H "Authorization: Bearer $SKYSAY_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "project_id": "proj_123",
+    "website_url": "https://clinic.example/",
+    "save_to_knowledge_base": true
+  }'
+```
+
+### MCP
+
+Call `import_agent_from_website` with `project_id`, `website_url`, optional `listing_url`, and optional `save_to_knowledge_base`, `knowledge_base_id`, and `knowledge_base_name`.
+
+## Error codes
+
+| Status | Reason | Meaning |
+| --- | --- | --- |
+| `400` | `invalid_url` | Missing, malformed, or credential-bearing URL. |
+| `400` | `non_public_url` | Non-HTTPS, non-443 port, or private/loopback/link-local address (including redirect targets). |
+| `422` | `robots_disallowed` | The site's `robots.txt` disallows automated reading. Paste notes or upload files instead. |
+| `422` | `site_blocked` | The site returned `401`/`403`/`429`/`451` or an interactive anti-bot challenge. |
+| `422` | `empty_content` | No readable business text was extracted from the page (for example a blank JS shell or binary file). |
+| `429` | `website_import_rate_limited` | Per-workspace minute allowance exceeded. Retry after the `Retry-After` header. |
+| `502` | `site_unreachable` | DNS lookup failed, the site timed out, redirected too many times, or returned an error status. |
