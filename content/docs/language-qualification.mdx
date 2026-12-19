@@ -483,7 +483,7 @@ from a provider's monolingual language count.
 | Transcriber | Listening behavior | Automatic response-language switching |
 | --- | --- | --- |
 | Azure AI Speech Real-time | A selected candidate set, with a maximum of 10 simultaneously | Yes, when the adapter reports stable language evidence |
-| Deepgram Nova-3 | Any language the provider recognises (its multilingual mode sends no language list) | Yes, from the language Deepgram reports for each final result, within the published reply-language set |
+| Deepgram Nova-3 | Any language the provider recognises (its multilingual mode sends no language list) | Yes, from the language Deepgram reports for each final result, within the published reply-language set. On test calls Deepgram tagged short Estonian words unreliably |
 | Soniox Real-time v6 | Broad language identification | Yes, within the published reply-language set |
 | Fish Audio Transcribe | Automatic detection, no language sent | Yes, within the published reply-language set, for the 29 languages Fish names (see [Fish Audio Transcribe](#fish-audio-transcribe)) |
 | Google Gemini Transcribe Live | Any language Google recognises (Skysay sends no language list) | Yes, within the published reply-language set |
@@ -508,9 +508,11 @@ Google Gemini Transcribe Live is sent no language and no language list:
 Google detects the language of each sentence itself. Skysay passes that
 language on only when it is one of the AI agent's own languages. Google
 sometimes names an unrelated language for a short word (a German "Ja" came
-back tagged Estonian in our tests), and such a word is kept as text but never
-switches the reply language. It is not a default for any language: choose
-it in the transcriber picker.
+back tagged Estonian in our tests). Later in the call such a word is kept as
+text and does not switch the reply language on its own. As the caller's
+[first turn](#the-callers-first-turn) it can switch when the language Google
+names is another of the AI agent's languages. It is not a default for any
+language: choose it in the transcriber picker.
 
 - **Price.** $0.01284 per minute of audio Skysay sends to Google ($0.000214
   per second), billed by the second.
@@ -548,9 +550,68 @@ What this transcriber does differently, as measured on test calls:
 For automatic switching, Skysay uses the language the transcriber reports
 with the caller’s final transcript. One clearly identified utterance can
 switch the reply to another published language, including one the caller used
-earlier in the conversation. Short questions may need another utterance in
-the same language to confirm the change. Repeating a person’s name alone
-gives too little evidence to change the reply language.
+earlier in the conversation.
+
+#### The caller's first turn
+
+The caller's first turn decides the language at any length. When the
+transcriber identifies it as one of the call's published languages other than
+the one the AI agent opened in, the AI agent answers that turn in that
+language, even if it is a single word such as "Здравствуйте."
+
+- **It counts once.** The first turn is used up whether or not it changes the
+  language. A first turn with no language, two languages, or a language that
+  is not published changes nothing.
+- **On an outbound call,** the greeting the person gives when they pick up is
+  not their first turn; their next turn is.
+- **On an AI agent that runs a workflow,** the first turn is the first thing
+  the caller says after the workflow has started. If the transcriber splits
+  that turn into parts, only the first part counts as the first turn.
+- **It applies to Follow the caller in both scopes,** selected languages and
+  all supported languages.
+
+Later turns follow the usual rules:
+
+- Short questions may need another utterance in the same language to confirm
+  the change.
+- Repeating a person’s name alone gives too little evidence to change the
+  reply language. As the caller's first turn, a name such as "Peter, Peter"
+  can switch when the transcriber tags it as another published language.
+- A caller can always ask for a language directly, for example “Please speak
+  German.”
+
+| Caller turn, on an AI agent that opened in Estonian with Russian and English published | Before | Now |
+| --- | --- | --- |
+| The first turn is one Russian word, "Здравствуйте." | Estonian reply | Russian reply |
+| The same one Russian word later in the call | Estonian reply | Estonian reply |
+| The first turn is two or three Russian words | Estonian reply; a second Russian turn switches | Russian reply |
+| Four or more Russian words, at any point | Russian reply | Russian reply |
+| The first turn is a short Estonian word that the transcriber tags as English | Estonian reply | English reply, until a later turn switches back |
+| A turn tagged with a language that is not published | No change | No change |
+| On an outbound call, the person's greeting when they pick up | Not counted | Not counted; the next turn is their first turn |
+| A Deepgram Nova-3 first turn with a low-confidence word | Waits for another turn | Waits for another turn; a next turn of two or more words in that language switches |
+| GPT-Live 1.1 and Gemini Live | The model follows the caller | Unchanged: the model follows the caller |
+
+The limit of this rule is a misheard first word. If the caller's first word
+is in the AI agent's own language but the transcriber tags it as another
+published language, the AI agent answers in that language, and stays there
+until a later turn switches back:
+
+> **AI agent (Estonian):** Tere, siin hambakliinik. Kuidas saan aidata?
+>
+> **Caller:** Halloo? *(tagged as English)*
+>
+> **AI agent (English):** Hello! How can I help you today?
+>
+> **Caller:** Tere, ma sooviksin aega broneerida järgmiseks nädalaks.
+>
+> **AI agent (Estonian):** Muidugi, mis päev teile sobib?
+
+A full sentence in the caller's language usually switches back, as above. On
+Deepgram Nova-3, short Estonian words were tagged unreliably on test calls,
+and a long Estonian sentence sometimes came back tagged as two languages,
+which does not switch back; the call then stays in the wrong language. Test
+your own languages before going live.
 
 When a caller mixes languages in one sentence, the transcriber may identify
 only one of them. Deepgram Nova-3 reports the dominant language for each
