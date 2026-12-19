@@ -1,0 +1,67 @@
+---
+title: HighLevel
+description: What has been tested in the private HighLevel integration, how its permissions work, and what remains to verify.
+icon: Building
+---
+
+The private **Skysay approved call** workflow action is designed to request one call to a contact you've approved in Skysay, then look up that same call. It does not replace HighLevel's dialer, send SMS, or import recordings into HighLevel.
+
+<Callout title="Private testing only">
+  Skysay is not listed in the HighLevel Marketplace. Only the link for the
+  private version connected our test business. The ordinary chooser failed.
+  The installed action failed on a result request with an invalid approval
+  reference. HighLevel did not show the cause. We haven't approved a contact,
+  made a call or verified a contact update in the installed workflow.
+</Callout>
+
+<Diagram name="highlevel-connections.svg" alt="Skysay reads the selected business's contact through OAuth. HighLevel uses a separate Skysay API key to request a call or look up a result." />
+
+## Connect the same business on both sides
+
+1. As a Skysay workspace owner or administrator, open **Integrations → HighLevel**. Enter the **HighLevel sub-account ID** for the test business (`location_id` in the API). Choose an AI agent and an active caller number from the same Skysay project.
+2. Select **Connect HighLevel** from your own signed-in Skysay session. Choose only the test business. If HighLevel shows `error.noAppVersionIdFound`, stop and [ask Skysay support](https://skysay.ai/contact) for help starting the private version in your own session. Don't send the authorization URL.
+3. Review the two read permissions before authorizing. When HighLevel returns you to Skysay, stop unless the same business shows **Connected**.
+
+The app requests permission to read contacts and workflows (`contacts.readonly` and `workflows.readonly`) for that business. It does not request CRM write access. Don't edit, forward or reuse an authorization URL or uninstall an existing connection to troubleshoot.
+
+## Connect the workflow to Skysay
+
+1. In your isolated Skysay test workspace, open [API keys](https://skysay.ai/api-keys) and create a key with only `calls:read` and `calls:write`.
+2. In HighLevel, open the installed Skysay app. Enter the key in its protected external connection form, not in a workflow field.
+3. Confirm that HighLevel shows **Active**. This is separate from **Connected** in Skysay. Even with both statuses, you still need to test the workflow.
+
+**Keep this key private.** The one-call approval limits the HighLevel action, not the key. Someone with the key can use other Skysay APIs to read calls, place outbound calls or launch campaigns under the workspace's normal rules. Never use a customer workspace key for a test.
+
+## After connection: approve one contact
+
+In Skysay, enter the **HighLevel contact ID** and **Exact international phone number**. Review the authorization and choose **Approve one call**. Nothing has dialed yet. Copy the approval reference for the workflow; an unused approval expires after 24 hours.
+
+The approval is for the specified contact and phone number in the connected workspace and project. Skysay checks the contact's current number and call opt-outs before starting a new call. A changed number or an opt-out cannot be overridden by editing the workflow.
+
+## Use the action in a contact workflow
+
+1. On the original contact's workflow, choose **Add action → Apps → Skysay approved call**. Enter the **Skysay approval reference**. Do not enter a phone number or API key in that field.
+2. To request a call, change **Action** from its default, **Read original call result**, to **Start the approved call**. Check both Skysay calling rates and the execution price shown in the HighLevel builder before running it. Repeating the same approval requests the original call instead of placing another.
+3. To check a pending call, use **Read original call result** with the same approval. Limit retries. An unknown result is not permission to redial.
+4. To save a result, add HighLevel's **Update contact field** step after the result check. Choose **Update field data**. Use the field picker to map **Skysay call ID**, **Call result state** and **Call status** from the result step to three dedicated text fields on the original contact. HighLevel performs the update, not the Skysay app.
+
+We saved and reopened these mappings in the sandbox. We haven't verified a successful update on a contact yet. Before using the workflow, compare all three values on a test contact with the original call in Skysay. A finished call may have failed or gone unanswered.
+
+## Use the API or MCP
+
+Both operations take `approval_id`, `location_id` and `contact_id`, and return `callId`, `state` and `status` for the original call.
+
+| Action | REST | MCP | Required scope |
+| --- | --- | --- | --- |
+| Start the approved call | `POST /v1/highlevel/calls/start` | `start_highlevel_call` | `calls:write` |
+| Read its result | `POST /v1/highlevel/calls/outcome` | `get_highlevel_call_outcome` | `calls:read` |
+
+See the [API reference](/docs/api-reference) for the request and response schemas.
+
+## Disconnect
+
+1. **Revoke the dedicated key in Skysay** when testing ends or if you need to stop access. Disconnecting or uninstalling the app does **not** revoke the key. Anyone who still has it retains its workspace calling permissions until you revoke it.
+2. In **Integrations → HighLevel**, choose **Disconnect**. Skysay removes the project's saved HighLevel credentials and stops accepting approvals from that connection. It does not remove the installed app, erase call history or undo contact updates.
+3. If HighLevel still shows a saved external connection, remove it there. To remove the app too, uninstall it from that business.
+
+Disconnecting is not a billing cancellation. Manage phone numbers and subscriptions separately.
