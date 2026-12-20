@@ -485,7 +485,7 @@ from a provider's monolingual language count.
 | Azure AI Speech Real-time | A selected candidate set, with a maximum of 10 simultaneously | Yes, when the adapter reports stable language evidence |
 | Deepgram Nova-3 | Any language the provider recognises (its multilingual mode sends no language list) | Yes, from the language Deepgram reports for each final result, within the published reply-language set. On test calls Deepgram tagged short Estonian words unreliably |
 | Soniox Real-time v6 | Broad language identification | Yes, within the published reply-language set |
-| Fish Audio Transcribe | Automatic detection, no language sent | Yes, within the published reply-language set, for the 29 languages Fish names (see [Fish Audio Transcribe](#fish-audio-transcribe)) |
+| Fish Audio Transcribe | Automatic detection, no language sent | Yes, within the published reply-language set, for the 29 languages Fish names (see [Fish Audio Transcribe](#fish-audio-transcribe)). Short turns usually come back without a language, so the language judge for short later turns is rarely asked |
 | Google Gemini Transcribe Live | Any language Google recognises (Skysay sends no language list) | Yes, within the published reply-language set |
 | Google Chirp 2 | Fixed-language recognition | Not available in Follow mode |
 
@@ -570,7 +570,28 @@ language, even if it is a single word such as "Здравствуйте."
 - **It applies to Follow the caller in both scopes,** selected languages and
   all supported languages.
 
-Later turns follow the usual rules:
+Later in the call, a short turn of one to three words that the transcriber
+tags as another of the AI agent's languages is checked by a small language
+judge before the reply. The judge reads the conversation so far, the
+caller's words and the tag, and decides which language the reply is in. A
+caller who answers "Jah" or "Aitäh" in the language they have been speaking
+keeps that language even when the tag says otherwise, and a caller who
+switches with a short question, such as "Извините, что?", is answered in the
+new language on that turn.
+
+- **A judged turn is answered a little later.** On test calls the reply to a
+  turn the judge was asked about started about 0.2 seconds later (median)
+  than the same turn without a judge. The judge is given at most 0.6 seconds;
+  after that the turn is decided without it. A turn the judge is not asked
+  about does not wait.
+- **If the judge does not answer in time or fails,** the turn follows the
+  rules below; a second short turn in the same language can still switch.
+- **On an AI agent that runs a workflow,** later short turns follow the rules
+  below; there is no judge.
+- **On an AI agent whose language model is Gemini 3.5 Flash-Lite on Google
+  Cloud EU,** later short turns follow the rules below; there is no judge.
+
+Otherwise later turns follow the usual rules:
 
 - Short questions may need another utterance in the same language to confirm
   the change.
@@ -583,7 +604,10 @@ Later turns follow the usual rules:
 | Caller turn, on an AI agent that opened in Estonian with Russian and English published | Before | Now |
 | --- | --- | --- |
 | The first turn is one Russian word, "Здравствуйте." | Estonian reply | Russian reply |
-| The same one Russian word later in the call | Estonian reply | Estonian reply |
+| The same one Russian word later in the call | Estonian reply | The judge decides: Russian reply when the caller has switched, Estonian when it was an Estonian word tagged as Russian |
+| A later short Estonian answer, such as a first name, tagged as English, in an Estonian conversation | Estonian reply | Estonian reply (the judge keeps Estonian) |
+| A later short turn tagged as the language the AI agent is already speaking | No change | No change; the judge is not asked |
+| A later short turn while the judge does not answer within 0.6 seconds | — | The rules for later turns: one word does not switch, a second short turn in the same language can |
 | The first turn is two or three Russian words | Estonian reply; a second Russian turn switches | Russian reply |
 | Four or more Russian words, at any point | Russian reply | Russian reply |
 | The first turn is a short Estonian word that the transcriber tags as English | Estonian reply | English reply, until a later turn switches back |
@@ -607,7 +631,9 @@ until a later turn switches back:
 >
 > **AI agent (Estonian):** Muidugi, mis päev teile sobib?
 
-A full sentence in the caller's language usually switches back, as above. On
+A full sentence in the caller's language usually switches back, as above,
+and later short answers in the caller's language go to the judge, which can
+bring the call back too. On
 Deepgram Nova-3, short Estonian words were tagged unreliably on test calls,
 and a long Estonian sentence sometimes came back tagged as two languages,
 which does not switch back; the call then stays in the wrong language. Test
