@@ -51,7 +51,37 @@ From **Partner** -> **Brand & Domain**, you can configure what your clients see 
    - **Overview:** high-level call volume and recent activity (without cost or wallet figures).
    - **Calls:** answered and missed calls, transcripts, summaries, and same-origin audio playback.
    - **Messages:** read-only SMS, WhatsApp, Telegram, and web chat conversation history.
+   - **Knowledge (`Off` / `View only` / `Can edit`):** give a clinic visibility into the knowledge bases already attached to its hosted AI agents. **View only** lets clinic staff inspect attached documents, preview extracted text, and run answer tests; **Can edit** adds uploading, replacing unreadable files, retrying failed indexing, and deleting documents inside those partner-attached knowledge bases. Knowledge base creation/deletion, agent attachment changes, and wallet/billing views remain hidden.
 4. Optionally enter the first client user's email address and name to send an invitation immediately, then select **Create client**.
+
+You can change a clinic's **Knowledge** access (`Off`, `View only`, or `Can edit`) at any time directly from its row in **Partner** -> **Clients**. Changes take effect on the client's active session immediately.
+
+## Embed the client portal inside your PBX (signed SSO iframe)
+
+When your clients already sign in to your own PBX or customer portal (for example, `https://pbx.yourcompany.com`), you can embed their branded Skysay portal directly inside an `<iframe>` so they never need a second login or email code.
+
+### Configure Embedded PBX SSO
+
+1. Make sure your partner custom domain is **Active** under **Partner** -> **Brand & Domain**.
+2. In the **Embedded PBX SSO** section, enable **Enable embedded PBX single sign-on**.
+3. Enter one or more explicit HTTPS parent origins under **Allowed parent frame origins** (for example, `https://pbx.yourcompany.com`, up to 10 origins, no wildcards) and select **Save SSO settings**. Skysay serves `Content-Security-Policy: frame-ancestors` strictly for those origins and blocks framing from any other site.
+4. Select **Generate / rotate key** to create a dedicated `skysay_psso_` API key. Copy it once and store it securely in your PBX backend. Rotating or revoking the key invalidates pending tokens (and revoking immediately ends active embedded sessions).
+
+### Iframe handshake flow
+
+Embed the token-free entry point inside your PBX page:
+
+```html
+<iframe src="https://ai.yourcompany.com/sso" style="width:100%;height:720px;border:0"></iframe>
+```
+
+1. The frame loads `/sso`, receives a short-lived browser-bound nonce cookie, and posts `{ type: "skysay:sso:ready", nonce }` strictly to your configured parent origin.
+2. Your PBX backend verifies which invited client user and clinic organization are open, then calls `POST https://api.skysay.ai/v1/partner/sso/tokens` with `Authorization: Bearer <skysay_psso_key>` and JSON `{ organization_id, email, nonce, parent_origin, target_path }`. Skysay returns a 60-second single-use token bound to that exact clinic, user, host, parent origin, and nonce.
+3. Your PBX page posts `{ type: "skysay:sso:token", nonce, token }` back to the iframe.
+4. The iframe redeems the token server-side, sets a partitioned host-only session cookie (`__Host-skysay.embed_session_token; HttpOnly; Secure; SameSite=None; Partitioned`), and opens the compact embedded portal (`/overview`, `/calls`, `/messages`, or `/knowledge`) without a duplicate sidebar or Skysay branding.
+5. Embedded sessions stay strictly pinned to the single clinic organization that minted the token. If staff open another clinic in a second tab, the earlier tab locks automatically and prompts to reconnect so data never crosses clinics.
+
+> **Security notes:** Only active invited `partner_client` accounts can use embedded PBX SSO; Skysay operator and partner admin accounts are always refused. The standalone sign-in page (`/start`) is never framable.
 
 Monthly usage is tracked in UTC calendar months from settled live calls across each client workspace. The **Clients** table shows each client's used minutes against its included allowance, overage minutes, active portal users, and pending invitations.
 
