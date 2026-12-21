@@ -14,7 +14,7 @@ This page covers the second, and the one safety rule that watches for a
 conversation that has gone quiet. The complete set of reasons a call can end
 with is in [Post-call results](/docs/post-call-results#why-a-call-ended).
 
-<Diagram name="end-call.svg" alt="The agent calls end_call when the caller is done and its goodbye plays (Skysay speaks it on Standard, the model's own on live engines). If the caller does not speak again, the call ends with agent_completed, and after about 15 seconds it ends anyway; if the caller speaks, the hang-up is cancelled and a later ending needs a new end_call." />
+<Diagram name="end-call.svg" alt="The agent calls end_call when the caller is done and its goodbye plays (Skysay speaks it on Standard, the model's own on live engines). On Standard, Skysay then listens for about 2 seconds. If the caller does not speak again, the call ends with agent_completed, and after about 15 seconds it ends anyway; if the caller speaks, the hang-up is cancelled and a later ending needs a new end_call." />
 
 One ending comes from a provider rather than a person or a rule: when the
 call's transcriber refuses the request it is opened with (most often because it
@@ -46,6 +46,33 @@ Skysay then plays its goodbye and hangs up if the caller does not resume
 speaking before the close is committed. When that agent-requested ending
 completes, the call reports `ended_reason` `agent_completed`. A safety rule
 that takes over first reports its own ending reason instead.
+
+On **Standard** agents, Skysay listens for about 2 seconds after the goodbye
+has finished playing before it hangs up, so a caller who has one more thing
+to say is not cut off:
+
+- **Words from the caller cancel the hang-up**, and the agent answers. For
+  example: the agent says "Thanks for calling, goodbye!", and half a second
+  later the caller asks "Wait, how much does it cost?": the agent answers the
+  question.
+- **Noise alone does not.** A sound with no words, such as a cough or a car
+  passing, never cancels the hang-up. It can delay it by up to 2 more seconds,
+  once, so the words of a caller who has just started speaking can arrive: the
+  call ends at most about 4 seconds after the goodbye.
+- **A "Bye!" said back is words too.** It cancels the hang-up, and the agent
+  says goodbye again. For example: the agent says "Goodbye!", the caller says
+  "Bye!", and the agent answers "Goodbye, have a nice day!" and ends the call.
+- **It happens once per call.** After that second goodbye, Skysay hangs up as
+  soon as it has played.
+- **If the caller hangs up during those seconds**, the call ends as the
+  caller's hang-up, with `ended_reason` `remote_party_disconnected` instead of
+  `agent_completed`. For example: the agent says "Your appointment is booked.
+  Goodbye!" and the caller hangs up a second later.
+- **Those seconds are connected time.** A call where nobody speaks again is
+  connected, and billed, about 2 seconds longer.
+
+Endings by Skysay's own rules, such as the silence rule, call-length,
+balance and operator limits, do not wait for this window.
 
 Where the goodbye comes from depends on the conversation engine:
 
@@ -181,7 +208,10 @@ hang-up, so a caller who says goodbye on a noisy line is still disconnected
 promptly. While such noise is on the line, Skysay waits at most 1.5 seconds for
 words before going ahead: once when the agent asks to end the call, and again
 just before it hangs up after the goodbye, so a caller who starts saying
-"wait" over the end of the goodbye is still heard. Listening noises such as
+"wait" over the end of the goodbye is still heard. On a line that was quiet
+when the goodbye ended, the 2-second listening window described under
+[The agent ends the call with `end_call`](#the-agent-ends-the-call-with-end_call)
+applies instead. Listening noises such as
 "mm-hm" are not words. Intelligible background speech, such as a television or
 someone nearby talking, can still be heard as words and keep the call open.
 
@@ -189,7 +219,9 @@ On every other speech-to-text, and on GPT-Live 1.1 and Gemini Live, this
 protection depends on speech detection, not on recognizing a particular
 word such as "no"; recognized words can also cancel a Standard agent's close
 when the acoustic detector misses them. Missed speech may not cancel a
-hang-up, and noise mistaken for speech can cancel it unnecessarily.
+hang-up, and noise mistaken for speech can cancel it unnecessarily. The one
+exception is the 2-second listening window after a Standard agent's goodbye:
+there, on every speech-to-text, only words cancel the hang-up.
 
 When a hang-up is declined because the caller is speaking, the agent does not
 say goodbye again on its own: it answers what the caller says next, and can
