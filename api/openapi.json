@@ -7007,6 +7007,141 @@
         },
         "type": "object"
       },
+      "PartnerClientFundRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "amount_minor": {
+            "description": "Purchased funds to transfer in minor currency units (for example, 5000 = 50.00).",
+            "maximum": 100000000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "currency": {
+            "description": "Optional 3-letter ISO currency code; when supplied it must match both wallets.",
+            "maxLength": 3,
+            "minLength": 3,
+            "type": "string"
+          },
+          "idempotency_key": {
+            "description": "Unique key scoped to your partner account for safe retries.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "note": {
+            "description": "Optional short memo recorded on the transfer ledger entries.",
+            "maxLength": 255,
+            "type": "string"
+          }
+        },
+        "required": [
+          "amount_minor",
+          "idempotency_key"
+        ],
+        "type": "object"
+      },
+      "PartnerClientFundResponse": {
+        "properties": {
+          "client_wallet": {
+            "type": "object"
+          },
+          "funding_wallet": {
+            "type": "object"
+          },
+          "replayed": {
+            "type": "boolean"
+          },
+          "transfer": {
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "PartnerEntitlementsSummary": {
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "embedded_sso": {
+            "type": "boolean"
+          },
+          "max_clients": {
+            "type": "integer"
+          },
+          "plan_id": {
+            "nullable": true,
+            "type": "string"
+          },
+          "plan_name": {
+            "nullable": true,
+            "type": "string"
+          },
+          "reason": {
+            "nullable": true,
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "verified_payment": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "PartnerJoinRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "display_name": {
+            "description": "Brand display name shown on your white-label portal and sign-in emails.",
+            "maxLength": 120,
+            "minLength": 2,
+            "type": "string"
+          },
+          "slug": {
+            "description": "Optional lowercase URL-safe partner slug. Auto-generated from display_name when omitted.",
+            "maxLength": 48,
+            "minLength": 2,
+            "pattern": "^[a-z0-9][a-z0-9-]{1,47}$",
+            "type": "string"
+          },
+          "terms_accepted": {
+            "const": true,
+            "description": "Must be true to record explicit acceptance of the white-label partner terms.",
+            "type": "boolean"
+          },
+          "terms_version": {
+            "description": "Exact partner terms version being accepted (2026-12-21).",
+            "enum": [
+              "2026-12-21"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "display_name",
+          "terms_accepted",
+          "terms_version"
+        ],
+        "type": "object"
+      },
+      "PartnerJoinResponse": {
+        "properties": {
+          "already_partner": {
+            "type": "boolean"
+          },
+          "entitlements": {
+            "$ref": "#/components/schemas/PartnerEntitlementsSummary"
+          },
+          "partner": {
+            "type": "object"
+          },
+          "terms_version": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "PbxConnectionKey": {
         "properties": {
           "agent_id": {
@@ -26870,6 +27005,137 @@
         ],
         "x-required-scopes": [
           "onboarding:write"
+        ]
+      }
+    },
+    "/v1/partner/clients/{organization_id}/fund": {
+      "post": {
+        "description": "Atomically debits purchased calling credit from the authenticated partner's funding workspace wallet and credits one of its managed client workspaces. Promotional/welcome credit is never transferred. Requires the explicit opt-in scope partner_funding:write (excluded from all/all-write bundles) and an active Partner or Partner Pro platform plan with verified payment.",
+        "operationId": "fundPartnerClient",
+        "parameters": [
+          {
+            "description": "Managed client organization ID belonging to your partner account.",
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartnerClientFundRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerClientFundResponse"
+                }
+              }
+            },
+            "description": "Idempotent replay of an earlier matching partner wallet transfer."
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerClientFundResponse"
+                }
+              }
+            },
+            "description": "Purchased funds transferred from the partner funding wallet to the client wallet."
+          },
+          "400": {
+            "description": "Invalid amount_minor, currency mismatch, or missing idempotency_key."
+          },
+          "401": {
+            "description": "Missing or invalid authentication credentials."
+          },
+          "402": {
+            "description": "Insufficient purchased funds in the partner funding workspace wallet."
+          },
+          "403": {
+            "description": "Missing partner_funding:write scope, partner is suspended, or Partner plan entitlement is inactive."
+          },
+          "404": {
+            "description": "Target client organization does not belong to this partner."
+          },
+          "409": {
+            "description": "Idempotency key was reused with different parameters or active context changed."
+          }
+        },
+        "summary": "Transfer purchased funds from the partner funding wallet to a client workspace",
+        "tags": [
+          "Partners"
+        ],
+        "x-required-scopes": [
+          "partner_funding:write"
+        ]
+      }
+    },
+    "/v1/partner/join": {
+      "post": {
+        "description": "Turns the authenticated direct workspace into a white-label partner funding workspace and records acceptance of white-label partner terms version 2026-12-21. Requires the explicit opt-in scope partner_join:write (excluded from all/all-write bundles). Idempotent when the workspace is already linked to an active partner; never reactivates a suspended partner. After enrolling, activate a Partner or Partner Pro platform plan on Billing to unlock creating clients, custom domains, branding, and client wallet funding.",
+        "operationId": "joinPartnerProgram",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartnerJoinRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerJoinResponse"
+                }
+              }
+            },
+            "description": "Workspace is already enrolled as an active white-label partner (idempotent replay)."
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerJoinResponse"
+                }
+              }
+            },
+            "description": "Workspace enrolled as a white-label partner."
+          },
+          "400": {
+            "description": "Invalid display_name, slug, or missing/unsupported partner terms acceptance."
+          },
+          "401": {
+            "description": "Missing or invalid authentication credentials."
+          },
+          "403": {
+            "description": "Missing partner_join:write scope, caller is not an owner/admin, workspace is partner-managed, or partner account is suspended."
+          },
+          "409": {
+            "description": "Requested slug is already taken or conflicts with the workspace's existing partner slug."
+          }
+        },
+        "summary": "Enroll the authenticated workspace as a white-label partner",
+        "tags": [
+          "Partners"
+        ],
+        "x-required-scopes": [
+          "partner_join:write"
         ]
       }
     },
