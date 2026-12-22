@@ -1,0 +1,51 @@
+---
+title: Instagram DMs and Facebook Messenger
+description: Connect Instagram Professional accounts and Facebook Pages in Messages -> Channels so your AI agent and team answer DMs in one inbox.
+icon: Instagram
+---
+
+Connect Instagram Professional (Business or Creator) accounts and Facebook Pages under **Messages → Channels** (`/messages/channels`) so inbound DMs land in the shared **Messages** inbox alongside WhatsApp, SMS, website chat, and Telegram.
+
+## What is supported
+
+- **Dedicated Meta login paths:** Instagram connects through Instagram Login (`graph.instagram.com`) and Facebook Messenger connects through Facebook Page tokens (`graph.facebook.com`). Access tokens are encrypted at rest with AES-GCM outside `config_json` and erased immediately when you disconnect an account or when Meta sends a data deletion callback.
+- **Assigned AI agent and human takeover:** Assign a hosted AI agent to answer inbound DMs automatically inside the 24-hour standard reply window, or leave the channel unassigned for human-only handling. Staff can take over from the inbox or hand back to the AI agent at any time.
+- **Native-app echo takeover:** When your team replies directly from the Instagram mobile app, Meta Business Suite, or another connected app, Skysay records the reply in the thread and pauses automatic AI agent replies until your team hands the thread back.
+- **24-hour standard window and 7-day `HUMAN_AGENT` window:**
+  - **Within 24 hours of the customer's last message:** Both your AI agent and human staff can send replies.
+  - **Between 24 hours and 7 days (when `HUMAN_AGENT` is approved and enabled):** Automatic AI agent replies pause, and human staff can continue replying directly from **Messages** with Meta's `HUMAN_AGENT` tag.
+  - **After the active window closes:** Outbound replies are blocked until the customer sends a new message.
+- **Unsend redaction and Meta Data Deletion Callback:** Unsent messages are redacted in place in the thread. When a user removes Skysay through Meta's data deletion flow, Skysay disconnects matching channel accounts, deletes stored credentials, scrubs provider-derived profile fields, redacts message content, and returns a status URL with a confirmation code.
+
+## Connect an account in the workspace
+
+1. Open **Messages → Channels** (`/messages/channels`).
+2. Select **Connect Instagram** or **Connect Facebook Messenger**.
+3. Paste the verified Meta access token (and the Facebook Page ID for Messenger), choose the **Assigned AI agent** (optional), and save.
+4. Skysay verifies the token and configured app subscription with Meta, checks whether `human_agent` permission is granted, and activates the channel.
+
+Use **Sync** on any connected account to re-verify token health, webhook subscription status, and `human_agent` eligibility, or open **Settings** to change the assigned AI agent, pause or resume the channel, or toggle 7-day human follow-ups when eligible.
+
+## REST API
+
+Authenticated routes require `sms:read` for reads and `sms:send` for writes:
+
+| REST operation | Purpose | Scope |
+| --- | --- | --- |
+| `GET /v1/messaging/channels/social/config` | Read public Instagram and Messenger onboarding configuration and webhook URLs | `sms:read` |
+| `GET /v1/messaging/channels/social/accounts` | List connected Instagram and Messenger accounts (`?channel=instagram\|messenger`) | `sms:read` |
+| `POST /v1/messaging/channels/social/accounts` | Connect or refresh an Instagram account or Facebook Page | `sms:send` |
+| `PATCH /v1/messaging/channels/social/accounts/{account_id}` | Update display name, assigned AI agent, status, or `human_agent_enabled` | `sms:send` |
+| `POST /v1/messaging/channels/social/accounts/{account_id}/sync` | Re-verify token health, webhook subscription, and permissions with Meta | `sms:send` |
+| `DELETE /v1/messaging/channels/social/accounts/{account_id}` | Disconnect the account and erase stored credentials | `sms:send` |
+
+See the generated [API reference](/docs/api-reference) for exact request and response schemas.
+
+## MCP tools
+
+- `list_social_channel_accounts`: List connected Instagram and Messenger accounts in a project.
+- `update_social_channel_account`: Update an account's display name, assigned AI agent, status, or `human_agent_enabled` setting.
+- `sync_social_channel_account`: Re-verify token health, webhook subscription, and permissions with Meta.
+- `disconnect_social_channel_account`: Disconnect a social channel account and erase stored credentials.
+
+Connecting a new account requires a Meta access token, so initial connection is available via the workspace UI and REST API only (never passed through MCP tool arguments).
