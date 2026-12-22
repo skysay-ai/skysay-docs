@@ -81,6 +81,19 @@ See [PBX connection keys](/docs/wire-an-agent#pbx-connection-keys).
 
 ## Numbers
 
+Ask your assistant to compare the first payment, monthly rental and verification
+requirements for the numbers you like. The first payment already includes any
+prepaid rental. Ask for a different area or number type if the search finds no
+matches. If a refresh fails, availability is still unknown.
+
+To choose a specific number, use [Phone numbers](https://skysay.ai/numbers?view=get).
+A preferred number in a request is a preference. Availability and price are
+checked again before purchase.
+
+For MCP clients, the first text block contains the JSON result. Number searches,
+orders and checkout responses can include a second text block with guidance when
+space permits. Read `structuredContent` for the data.
+
 | Tool | Scope | Description |
 | --- | --- | --- |
 | `list_numbers` | `numbers:read` | Bounded newest-first `{ numbers, pagination }` page of phone numbers with registration status and `when_called`, what each number does when called (`limit` 1–50, default 10; at most 25,000 characters). |
@@ -94,8 +107,8 @@ See [PBX connection keys](/docs/wire-an-agent#pbx-connection-keys).
 | `create_phone_server` | `numbers:write` | Add a phone server: your own phone system (PBX) that Skysay calls over SIP. `server_address` is your phone system's public IPv4 address, or a domain name that resolves to public IPv4 addresses only ([a domain name as the address](/docs/phone-servers#a-domain-name-as-the-address)), `transport` `udp` or `tcp`; `username` and `password` are its SIP login, if it asks for one (the password is stored sealed and never returned); `phone_number_id` is your active Skysay number, or a confirmed number on your own SIP trunk; test calls show it. It reads `not_tested` until a test call is verified with `start_phone_server_test_call` and `enter_phone_server_test_call_code`. Once verified, an AI agent can [hand over a call](/docs/transfer-to-a-human#hand-over-to-a-phone-server) to its tested extensions, and a number rule can send all of a number's calls to one of them ([send a number's calls to your phone server](/docs/phone-servers#send-a-numbers-calls-to-your-phone-server)). Any input outside the tool's schema is refused. |
 | `start_phone_server_test_call` | `numbers:write` | Test a phone server or add another tested extension: Skysay calls the extension (3 to 20 digits) on the phone system, showing the server's number, and when answered speaks a six-digit code twice in the chosen `language` (`en`, `et`, `de`, `es`, `fr`, `ru`, `it`, or `ar`; default `en`) before hanging up. The code is never returned here; enter it with `enter_phone_server_test_call_code` within 5 minutes (at most 3 wrong tries). At most 20 tested extensions per server (a 21st answers `phone_server_extensions_full`; re-testing an already tested one is allowed). Allow calls from the addresses in the server's `allow_calls_from` first ([test a phone server](/docs/phone-servers)). |
 | `enter_phone_server_test_call_code` | `numbers:write` | Enter the six-digit `code` spoken on an `awaiting_code` phone server test call within 5 minutes (at most 3 wrong tries). Returns the test call together with the server's verification state; a match makes the server `verified` and adds that extension to `tested_extensions`. A wrong code answers `phone_server_code_wrong` with `tries_left`; too early answers `phone_server_test_not_ready`; too late answers `phone_server_code_expired`. The code is never logged or echoed back ([test a phone server](/docs/phone-servers)). |
-| `list_available_numbers` | `numbers:read` | List the exact numbers loaded for purchase, at most limit (default 100, at most 250), with each one's customer price and has_more. A row is a snapshot, not a reservation: availability and price are checked again with the carrier when the number is ordered. When nothing is loaded for a market, load it with search_available_numbers; order one with request_number. |
-| `search_available_numbers` | `numbers:write` | Load exact numbers from the carrier for one country and number type (default local), optionally narrowed by area code or region, and return at most limit of them (default 10, at most 20). Nothing is reserved, ordered or charged. A recent identical search is answered from the loaded numbers instead of asking the carrier again. Refused while the workspace's numbers are suspended. |
+| `list_available_numbers` | `numbers:read` | List cached numbers and customer prices. The default limit is 100 and the maximum is 250. When `has_more` is true the list may be incomplete. An empty cache says nothing about live availability. |
+| `search_available_numbers` | `numbers:write` | Search one country and number type (default `local`), optionally by area code or region. Returns up to 10 numbers by default, at most 20. A recent search can use cached results. Some markets offer only ranges. A search reserves nothing and costs nothing. Suspended workspaces cannot search. |
 | `get_number` | `numbers:read` | Read one phone number of the workspace: the record list_numbers shows, without when_called (who answers it: get_number_rules). |
 | `get_number_activation` | `numbers:read` | Read whether a number is active, and if not, what blocks it (for example verification still pending or information still needed) and what the customer can do. |
 | `list_number_requests` | `numbers:read` | List the workspace's number orders, newest first, a page of at most limit (default 50, at most 100), each with its status, the message and next step for the customer, and the number once one is assigned. Pass pagination.next_cursor as cursor for the next page. |
