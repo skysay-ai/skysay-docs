@@ -31,7 +31,12 @@ workflow's transfer **Action** still asks first, in one short line such as
    eight seconds to say. It leaves out where a confirmation is sent, reasons,
    durations and internal details, and it never reads out the caller's own
    phone number, which Skysay removes before the line is written. The agent is
-   asked to say any other phone number by its last four digits only.
+   asked to say any other phone number by its last four digits only. The
+   exceptions are a [request to be called back](#a-number-to-call-back) after a
+   number that could not be used, and a
+   [request with a day and a time](#taking-a-request-with-a-day-and-a-time): a
+   number the caller dictated is read out in full, just before the question, and
+   there is no eight-second limit.
 2. Only a later, explicit, unconditional yes permits that action to run.
 3. An unclear reply gets one clarification. A second unclear reply cancels it.
 4. A no, silence or hang-up never approves a write. Changed details require a
@@ -86,6 +91,89 @@ approval. The same rule applies on supported voice engines, inbound and outbound
 calls, browser calls and workflow calls. On a free-form voice call, Skysay
 checks that the read-back finished playing without interruption; it does not
 verify the read-back word for word.
+
+## A number to call back
+
+`request_callback` saves one request per conversation for your team: who asked,
+why, and which number to call. An agent that can transfer calls has it already,
+for when nobody answers.
+
+The caller can say a number without its country code. Skysay reads it as a
+number of your phone number's country or the caller's:
+
+- If only one of them fits, the number is saved with that country's code.
+- If both fit, the agent asks which country the number is from.
+- If neither fits, or the number is incomplete, the agent asks for the whole
+  number and its country.
+
+After such a question the read-back says the number that will be called in full,
+digit by digit, just before it asks for the yes. This includes the caller's own
+number. It then has no eight-second limit.
+
+For example:
+
+> **Caller:** Please call me back on 5555 0147.\
+> **Agent:** Is that number from Estonia or Finland?\
+> **Caller:** Estonia.\
+> **Agent:** Mari, a request: a question about an invoice. Number 3 7 2, 5 5 5 5, 0 1 4 7. Do you confirm?\
+> **Caller:** Yes.
+
+If the caller changes something and the change cannot be used, the request that
+was waiting for a yes is closed, and the agent reads out the corrected one.
+
+## Taking a request with a day and a time
+
+To let an agent take requests for a visit or a service, add the tool to the
+agent's `tools` and list what must be there before a request is saved:
+
+```json
+{
+  "type": "builtin",
+  "name": "request_callback",
+  "required_details": ["caller_name", "reason", "preferred_day", "preferred_time"]
+}
+```
+
+- **Required details:** choose any of the four. If one is missing, nothing is
+  saved and the agent is told which one to ask for. It asks once: if the caller
+  still does not give it, the read-back says that it was not given, and the
+  request can be saved without it. An empty list requires nothing, but still
+  lets the agent save a day and a time.
+- **Day:** a date (`2026-12-28`) when the agent sends one, which it is told to do
+  when the caller names one day, or the caller's own words, such as “sometime next
+  week”. Skysay works out the weekday of a date from the calendar. If the date has already passed where the
+  agent is, nothing is saved, and the agent asks whether the caller means the next
+  such day.
+- **Time:** a time (`10:00`), a range (`08:00-12:00`) or
+  `caller_said_any_time` when any time suits or the caller does not know.
+- **A wish, not a booking:** the day and time are when the caller would like the
+  visit. Skysay does not book them or place a call at that time.
+- **Read-back:** the agent is given one line with every service the caller asked
+  for, the day and the time to say before it asks for the yes, so the caller can
+  correct a detail that is wrong. The line has no eight-second limit: several
+  services make it longer. A number the caller dictated comes last in it, in
+  full, digit by digit. Without one, the request is saved for the number they
+  are calling from, and the line does not mention it. The year is said only when
+  it is not the current one.
+- **Changes:** when the caller changes one detail, the others are kept. The
+  changed request is read back again and needs a new yes. A name or reason the
+  caller gave can be changed, but not removed.
+
+For example:
+
+> **Caller:** My dog is limping. Can I come on Monday?\
+> **Agent:** What time on Monday suits you?\
+> **Caller:** At ten.\
+> **Agent:** Mari, a request: visit, limping dog, on Monday, December 28, 10:00. Do you confirm?\
+> **Caller:** Yes.\
+> **Agent:** Your request is saved. The clinic will call you back.
+
+In your agent's instructions, have it ask only for what is missing, and say that
+a request is saved or that someone will call back only after the tool has
+answered. Do not give it a ready-made “request received” sentence to say
+earlier. Without `required_details`, the tool saves a name, a reason and a
+number only, and requires none of them except a number to call. A correction
+then has to give every detail again: what is left out is not kept.
 
 ## Voice setup
 
