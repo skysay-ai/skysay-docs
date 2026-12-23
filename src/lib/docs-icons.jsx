@@ -16,6 +16,7 @@ import {
   Book,
   BookStack,
   Brain,
+  Building,
   PlugTypeA,
   ChatBubbleEmpty,
   ChatPlusIn,
@@ -173,6 +174,7 @@ const ICONS = {
   PlaySolid,
 
   // --- Guides ---
+  Building,
   ViewGrid,
   Link,
   ShareAndroid,
