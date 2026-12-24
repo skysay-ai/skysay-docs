@@ -25,6 +25,56 @@ The link in the email works for 7 days. For an open invitation you can:
 A workspace can have 100 people and open invitations in total, and can send 50
 invitation emails in 24 hours.
 
+The email is on its way within a minute. If it could not be sent, the list says
+**Email not sent** and you can send it again.
+
+## Invite with an AI assistant
+
+Connect your [AI assistant](/docs/mcp) and tick **Manage people** when Skysay
+asks what it may do. It is not ticked for you. Then ask in your own words:
+
+> **You:** Invite tomas@northwind.example to our Skysay workspace as an admin.
+>
+> **Assistant:** Tomas will be able to spend the workspace's money and manage people. Send the invitation?
+>
+> **You:** Yes.
+>
+> **Assistant:** Done. The invitation works for 7 days.
+
+The assistant can also list people, send an invitation again, cancel it, change
+a role and remove a person. An assistant you connected earlier needs to be
+connected again with **Manage people** ticked.
+
+## Invite with the API
+
+On [API keys](https://skysay.ai/api-keys), create a key with `team:read` and
+`team:write`. No bundle includes `team:write`, so an existing key never gains it.
+
+```bash
+curl https://api.skysay.ai/v1/team/invitations \
+  -H "Authorization: Bearer $SKYSAY_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"email": "tomas@northwind.example", "role": "member"}'
+```
+
+| Operation | What it does |
+| --- | --- |
+| `GET /v1/team` | Lists people with their roles, invitations, and who created which API key |
+| `POST /v1/team/invitations` | Invites a person as `member` or `admin` |
+| `POST /v1/team/invitations/{invitation_id}/resend` | Sends the invitation again |
+| `POST /v1/team/invitations/{invitation_id}/cancel` | Cancels the invitation |
+| `POST /v1/team/members/{person_id}/role` | Makes a person `admin` or `member` |
+| `POST /v1/team/members/{person_id}/remove` | Removes a person, and revokes the API keys you name in `revoke_api_key_ids` |
+
+`person_id` is `people[].id` from `GET /v1/team`. The invitation's `email_state`
+is `pending`, then `sent` or `failed`.
+
+A key or an assistant acts for one person: the one who created the key or
+connected the assistant. It can manage people only while that person is an owner
+or admin, and it never adds, changes or removes an owner. Do that on **Members**.
+A key made with another API key, or before Skysay recorded who creates keys,
+belongs to nobody and cannot manage people.
+
 ## Join a workspace
 
 1. Open the link in the email.
