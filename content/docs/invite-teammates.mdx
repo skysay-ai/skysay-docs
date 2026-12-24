@@ -45,6 +45,9 @@ The assistant can also list people, send an invitation again, cancel it, change
 a role and remove a person. An assistant you connected earlier needs to be
 connected again with **Manage people** ticked.
 
+If you are an owner, an assistant with **Manage people** can also make somebody
+an owner, change an owner's role and remove an owner.
+
 ## Invite with the API
 
 On [API keys](https://skysay.ai/api-keys), create a key with `team:read` and
@@ -63,15 +66,18 @@ curl https://api.skysay.ai/v1/team/invitations \
 | `POST /v1/team/invitations` | Invites a person as `member` or `admin` |
 | `POST /v1/team/invitations/{invitation_id}/resend` | Sends the invitation again |
 | `POST /v1/team/invitations/{invitation_id}/cancel` | Cancels the invitation |
-| `POST /v1/team/members/{person_id}/role` | Makes a person `admin` or `member` |
+| `POST /v1/team/members/{person_id}/role` | Makes a person `owner`, `admin` or `member` |
 | `POST /v1/team/members/{person_id}/remove` | Removes a person, and revokes the API keys you name in `revoke_api_key_ids` |
 
 `person_id` is `people[].id` from `GET /v1/team`. The invitation's `email_state`
 is `pending`, then `sent` or `failed`.
 
 A key or an assistant acts for one person: the one who created the key or
-connected the assistant. It can manage people only while that person is an owner
-or admin, and it never adds, changes or removes an owner. Do that on **Members**.
+connected the assistant. It can do exactly what that person can do at that
+moment: an owner's key can add, change and remove owners, an admin's key cannot,
+and after the person becomes a member it manages nobody. Keep an owner's key
+with `team:write` as safe as the owner's own sign-in.
+
 A key made with another API key, or before Skysay recorded who creates keys,
 belongs to nobody and cannot manage people.
 
@@ -85,6 +91,30 @@ If you have several workspaces, switch between them at the top of the sidebar.
 Joining a workspace does not change your own workspaces. If your first sign-in to
 Skysay has an open invitation, you choose between joining and creating your own
 workspace.
+
+### Join, choose or leave with the API or an AI assistant
+
+Everybody can do this for themselves, also as a member. For an assistant, tick
+**Manage your own workspaces** when you connect it. For the API, an owner or
+admin creates a key with `memberships:write`. Neither is ticked for you, and no
+bundle includes the permission.
+
+| Operation | Assistant tool | What it does |
+| --- | --- | --- |
+| `GET /v1/memberships` | `list_my_workspaces` | Lists your workspaces with your role, and the invitations you got |
+| `POST /v1/memberships/invitations/{invitation_id}/accept` | `accept_workspace_invitation` | Joins the workspace. The website opens it next |
+| `POST /v1/memberships/invitations/{invitation_id}/decline` | `decline_workspace_invitation` | Declines the invitation |
+| `POST /v1/memberships/select` | `select_workspace` | Chooses which of your workspaces (`workspace_id`) the website opens |
+| `POST /v1/memberships/leave` | `leave_workspace` | Ends your access to the workspace the key or assistant belongs to |
+
+You see and accept only invitations to the verified email address of your own
+account. A key or an assistant keeps working in the workspace it was made for:
+joining or choosing another workspace does not move it. To work in the new
+workspace, create a key or connect the assistant there. Your first workspace
+needs the link in the email, because you have no key or assistant before it.
+
+After you leave, the assistants you connected there stop. Your API keys keep
+working for the workspace, but no longer manage people or your memberships.
 
 ## What each role can do
 
@@ -104,7 +134,8 @@ To change a role, open the person's menu on **Members** and choose **Change
 role**. The new role applies right away, also to AI assistants the person
 connected.
 
-A workspace always has at least one owner. To hand a workspace over, make the
+A workspace always has at least one owner; the last one cannot be changed,
+removed or leave. To hand a workspace over, make the
 other person an owner first, then leave.
 
 ## Remove a person or leave
