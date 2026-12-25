@@ -1,0 +1,158 @@
+---
+title: Invite teammates
+description: Invite people to your workspace by email, choose what they can do with three roles, and remove access when somebody leaves.
+icon: UserPlus
+---
+
+Invite people to your workspace by email. Each person signs in with their own
+account and gets one of three roles. Teammates are free on every plan.
+
+<Diagram name="invite-teammates.svg" alt="An owner or admin sends an invitation by email. The person opens the link, signs in with the invited email address and joins with the chosen role, or declines. The link works for 7 days and can be sent again." />
+
+## Invite a person
+
+You need to be an owner or admin.
+
+1. Open **Organization → [Members](https://skysay.ai/team)** and choose **Invite teammate**.
+2. Enter the person's email address and pick **Member** or **Admin**.
+3. Choose **Send invitation**. The person appears under **Invitations** until they join.
+
+The link in the email works for 7 days. For an open invitation you can:
+
+- choose **Resend** to send the email again and give it another 7 days, at most once a minute;
+- choose **Cancel** to stop the link from working.
+
+A workspace can have 100 people and open invitations in total, and can send 50
+invitation emails in 24 hours.
+
+The email is on its way within a minute. If it could not be sent, the list says
+**Email not sent** and you can send it again.
+
+## Invite with an AI assistant
+
+Connect your [AI assistant](/docs/mcp) and tick **Manage people** when Skysay
+asks what it may do. It is not ticked for you. Then ask in your own words:
+
+> **You:** Invite tomas@northwind.example to our Skysay workspace as an admin.
+>
+> **Assistant:** Tomas will be able to spend the workspace's money and manage people. Send the invitation?
+>
+> **You:** Yes.
+>
+> **Assistant:** Done. The invitation works for 7 days.
+
+The assistant can also list people, send an invitation again, cancel it, change
+a role and remove a person. An assistant you connected earlier needs to be
+connected again with **Manage people** ticked.
+
+If you are an owner, an assistant with **Manage people** can also make somebody
+an owner, change an owner's role and remove an owner.
+
+## Invite with the API
+
+On [API keys](https://skysay.ai/api-keys), create a key with `team:read` and
+`team:write`. No bundle includes `team:write`, so an existing key never gains it.
+
+```bash
+curl https://api.skysay.ai/v1/team/invitations \
+  -H "Authorization: Bearer $SKYSAY_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"email": "tomas@northwind.example", "role": "member"}'
+```
+
+| Operation | What it does |
+| --- | --- |
+| `GET /v1/team` | Lists people with their roles, invitations, and who created which API key |
+| `POST /v1/team/invitations` | Invites a person as `member` or `admin` |
+| `POST /v1/team/invitations/{invitation_id}/resend` | Sends the invitation again |
+| `POST /v1/team/invitations/{invitation_id}/cancel` | Cancels the invitation |
+| `POST /v1/team/members/{person_id}/role` | Makes a person `owner`, `admin` or `member` |
+| `POST /v1/team/members/{person_id}/remove` | Removes a person, and revokes the API keys you name in `revoke_api_key_ids` |
+
+`person_id` is `people[].id` from `GET /v1/team`. The invitation's `email_state`
+is `pending`, then `sent` or `failed`.
+
+A key or an assistant acts for one person: the one who created the key or
+connected the assistant. It can do exactly what that person can do at that
+moment: an owner's key can add, change and remove owners, an admin's key cannot,
+and after the person becomes a member it manages nobody. Keep an owner's key
+with `team:write` as safe as the owner's own sign-in.
+
+A key made with another API key, or before Skysay recorded who creates keys,
+belongs to nobody and cannot manage people.
+
+## Join a workspace
+
+1. Open the link in the email.
+2. Sign in with the email address the invitation was sent to. Another account cannot accept it.
+3. Choose **Join workspace** or **Decline**.
+
+If you have several workspaces, switch between them at the top of the sidebar.
+Joining a workspace does not change your own workspaces. If your first sign-in to
+Skysay has an open invitation, you choose between joining and creating your own
+workspace.
+
+### Join, choose or leave with the API or an AI assistant
+
+Everybody can do this for themselves, also as a member. For an assistant, tick
+**Manage your own workspaces** when you connect it. For the API, an owner or
+admin creates a key with `memberships:write`. Neither is ticked for you, and no
+bundle includes the permission.
+
+| Operation | Assistant tool | What it does |
+| --- | --- | --- |
+| `GET /v1/memberships` | `list_my_workspaces` | Lists your workspaces with your role, and the invitations you got |
+| `POST /v1/memberships/invitations/{invitation_id}/accept` | `accept_workspace_invitation` | Joins the workspace. The website opens it next |
+| `POST /v1/memberships/invitations/{invitation_id}/decline` | `decline_workspace_invitation` | Declines the invitation |
+| `POST /v1/memberships/select` | `select_workspace` | Chooses which of your workspaces (`workspace_id`) the website opens |
+| `POST /v1/memberships/leave` | `leave_workspace` | Ends your access to the workspace the key or assistant belongs to |
+
+You see and accept only invitations to the verified email address of your own
+account. A key or an assistant keeps working in the workspace it was made for:
+joining or choosing another workspace does not move it. To work in the new
+workspace, create a key or connect the assistant there. Your first workspace
+needs the link in the email, because you have no key or assistant before it.
+
+After you leave, the assistants you connected there stop. Your API keys keep
+working for the workspace, but no longer manage people or your memberships.
+
+## What each role can do
+
+| | Owner | Admin | Member |
+| --- | --- | --- | --- |
+| Work with AI agents, calls, messages, contacts, campaigns and knowledge | Yes | Yes | Yes |
+| Connect an AI assistant such as Claude or ChatGPT | Yes | Yes | Yes, within the member's role |
+| Buy and change numbers | Yes | Yes | No |
+| Add funds and change billing | Yes | Yes | No |
+| Send and see verification documents | Yes | Yes | No |
+| Create and revoke API keys | Yes | Yes | No |
+| Connect or disconnect a CRM | Yes | Yes | No |
+| Invite people, change roles and remove people | Yes | Yes, except owners | No |
+| Make somebody an owner, change or remove an owner | Yes | No | No |
+
+To change a role, open the person's menu on **Members** and choose **Change
+role**. The new role applies right away, also to AI assistants the person
+connected.
+
+A workspace always has at least one owner; the last one cannot be changed,
+removed or leave. To hand a workspace over, make the
+other person an owner first, then leave.
+
+## Remove a person or leave
+
+An owner or admin chooses **Remove** in the person's menu. To end your own
+access, choose **Leave workspace**.
+
+When a person is removed or leaves:
+
+- their access to the workspace ends right away, in the dashboard and in AI assistants they connected;
+- open invitations they sent are cancelled;
+- AI agents, calls, contacts and everything else stay in the workspace.
+
+**API keys keep working** after the person who created them leaves, so your
+software does not stop by surprise. When you remove a person, Skysay lists the
+keys they created. Tick the ones to revoke at the same time. Older keys have no
+recorded creator; check those on the [API keys](https://skysay.ai/api-keys) page.
+
+A person who was removed or left needs a new invitation to come back. They then
+connect their AI assistants again.
