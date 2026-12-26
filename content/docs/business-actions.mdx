@@ -32,6 +32,8 @@ workflow's transfer **Action** still asks first, in one short line such as
    durations and internal details, and it never reads out the caller's own
    phone number, which Skysay removes before the line is written. The agent is
    asked to say any other phone number by its last four digits only.
+   A call-back request for another number says the whole number and takes
+   longer, see [A call-back to another number](#a-call-back-to-another-number).
 2. Only a later, explicit, unconditional yes permits that action to run.
 3. An unclear reply gets one clarification. A second unclear reply cancels it.
 4. A no, silence or hang-up never approves a write. Changed details require a
@@ -52,6 +54,18 @@ its error route with `policy_reason` `action_readback_over_budget`, a
 free-form agent is told the action was refused, and an SMS action request is
 refused with `400`. A read-back is never cut off mid-sentence.
 
+When one of your own tools, a connection tool or a calendar booking has already
+gone through in a free-form voice call, the read-back for another one says so first:
+“One request has already been sent. Shall I send another one: Muri the dog,
+Monday at 10:00?” or “One appointment is already booked. …”. The caller can then
+tell a second request from the first. The first sentence adds a few seconds to
+the read-back. If that first sentence still comes back in English, word for
+word, on a call in another language, the second action is not prepared: the
+agent is told that it was not done and that the earlier one went through. The
+words “has been sent” mean that your endpoint answered without an error, not
+that it saved something. SMS, call-back requests, transfers and workflow steps
+keep their usual read-back.
+
 If the caller speaks while a free-form voice agent's request for an action is
 still on its way, before any read-back for it, nothing is prepared and nothing
 runs. The agent is
@@ -69,6 +83,12 @@ has finished playing:
   make it, still counts.
 - If the caller interrupts the read-back, it counts as not heard: the agent
   reads the whole action back again and asks again.
+- If the agent requests an action when Skysay has no current answer from the
+  caller, for example because the connection that listens for the yes failed,
+  that request runs nothing. The agent is told to tell the caller that it was
+  not done. If an action of the same tool may already have run on this call, or
+  can still run, the agent is told to say that it cannot confirm whether it was
+  done.
 - A yes counts only for the action the agent read out. If the agent said a
   different day, time, name or number, never read the action out, asked for
   nothing, or asked something else afterwards, the yes does not count. Nothing
@@ -104,6 +124,39 @@ For example, a booking is waiting for the caller's yes:
 > **Caller:** Yes.
 
 Only the second yes books the appointment.
+
+When the caller's yes could not be processed:
+
+> **Agent:** I will notify the office of your request now. Shall I proceed?
+>
+> **Caller:** Yes, please do that.
+>
+> **Agent:** I'm sorry, that request was not carried out. Is there anything else
+> I can help you with?
+
+## A call-back to another number
+
+When a call-back request has another number than the person's own, the
+read-back has every digit of the number that will be saved, with its country
+code:
+
+> **Caller:** Please call my sister back, on plus 372 5550 0199.\
+> **Agent:** 3 7 2, 5 5 5 0, 0 1 9 9. I will save a callback for Anna on Monday at ten. Is that right?\
+> **Caller:** Yes.
+
+This holds for calls, SMS and workflow **Action** steps. The number adds several
+seconds to the question; the limit of about eight seconds applies to the
+sentence after it. In an SMS conversation the longer question can take one more
+message part. The agent may still say the last four digits in its own sentence,
+so a caller can hear those twice.
+
+In a free-form voice call the agent's model speaks the prepared read-back, and
+Skysay compares what was said with it. A yes to a read-back that Skysay finds
+different from the request does not count, and the agent reads the request
+again. This check can miss a wrong digit in the number the agent says; the
+number saved is always the one in the prepared read-back.
+When the model does not pass on the number the caller gave, the request is for
+the caller's own number and the read-back has no number.
 
 ## Voice setup
 
@@ -165,6 +218,43 @@ new action. The regular inbound SMS path receives the answer.
 This provides action confirmation, not an autonomous AI SMS chat agent. Reads
 use `POST /v1/sms-conversations/{conversation_id}/tool-reads`. See the
 [REST reference](/docs/api-reference) for exact fields and scopes.
+
+## More than one call-back request
+
+Every request to be called back that a caller confirms in a call is kept. Each
+one is read back and needs its own yes. A later request never replaces an
+earlier one.
+
+When a caller asks for two things in one breath, a word from the caller, such as
+"mm-hm", after the first question starts and before their yes can still cost the
+first of the two requests: only the second one is then asked and saved. A sound
+without words, such as a cough, does not on its own. It still can when it
+interrupts the first question and the agent simply asks that question again.
+
+Open a call on the **Calls** page to see its requests under **Callback
+requested**, the newest first, each with the time it was saved. A partner's
+clients see the same list in their portal.
+
+> **Agent:** Your request is saved.\
+> **Caller:** My dog Muri is coughing too. Monday at ten.\
+> **Agent:** Anna, a request: Muri is coughing, on Monday, January 18, 10:00. Do you confirm?\
+> **Caller:** Yes.
+
+| Saved at | Request |
+| --- | --- |
+| 10:04 | Anna, Muri is coughing, Monday, January 18, 10:00 |
+| 10:02 | Anna, check-up for Nurr, Friday, January 15, 14:00 |
+
+A correction after a request was saved is a new request too, so your team sees
+both. The newest one is what the caller confirmed last.
+
+A correction such as "make it Thursday instead" can be saved without the time.
+The time then stands only in the earlier request, so read both before you call
+back.
+
+The Calls list shows the newest request only. So does an SMS conversation in
+which you prepared several requests through the API; read an earlier one by its
+action ID.
 
 ## Receipts and uncertain outcomes
 
