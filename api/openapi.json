@@ -21,7 +21,7 @@
             "description": "Answer each caller in whichever selected language they speak. On by default for an agent with two or more languages whose transcriber can listen for them all (see AgentFollowCaller); send it only to record an explicit choice. Accepted at creation so a multilingual agent can be created in one request; enabling it explicitly requires at least two languages and is refused with 400 otherwise. Creation stores the choice only -- the first PATCH /v1/agents/{agent_id}/voice-stack publication is what proves one shared transcriber can listen for the selected set: an explicit enabled true is refused there when none can, and an agent that never chose publishes in its opening language instead. Changing it afterwards is a voice-stack save, not an agent update. An engine without a language axis (see voice_frontend) REFUSES this field with 400 rather than accepting and dropping it."
           },
           "follow_caller_where_supported": {
-            "description": "Hosted agents. Follow the other person's language for every language this setup supports where it can (Follow the caller: all, with one opening language); where it cannot (no simultaneous-listening transcriber, or fewer than two languages it supports) answer in the opening language only. Omit follow_caller, languages and language_profiles beside it. An engine without a language axis stores nothing, as today.",
+            "description": "Hosted agents. Follow the other person's language for every language this setup supports where it can (Follow the caller: all, with one opening language); where it cannot (no simultaneous-listening transcriber, or fewer than two languages it supports) answer in the opening language only. Omit follow_caller, languages and language_profiles beside it. An engine without a language axis stores nothing, as today. An agent that then follows every language on the default transcriber for its opening language starts with that language in expected_languages, when the transcriber takes hints.",
             "enum": [
               true
             ],
@@ -437,7 +437,7 @@
         "type": "object"
       },
       "AgentExpectedLanguages": {
-        "description": "Languages the callers of this AI agent speak most, so that the transcriber recognises short greetings in them more often. A hint: every other language is still followed. It is used on calls that follow every language (follow_caller scope all) with a transcriber that takes hints (language_detection.max_language_hints in the catalogue). Languages the agent does not follow, and engines without hints, are stored without effect. An AI agent that runs a workflow does not use the list yet. Omit it on a save to keep what is stored; an empty list clears it.",
+        "description": "Languages the callers of this AI agent speak most, so that the transcriber recognises short greetings in them more often. A hint: every other language is still followed, but one closely related to a language in the list can be mistaken for it, so add that one too. It is used on calls that follow every language (follow_caller scope all) with a transcriber that takes hints (language_detection.max_language_hints in the catalogue). Languages the agent does not follow, and engines without hints, are stored without effect. An AI agent that runs a workflow does not use the list yet. An agent created with follow_caller_where_supported starts with its opening language here when it follows every language and its transcriber is the default for that language and takes hints; otherwise creation leaves the list empty. Changing the opening language does not change the list. Omit it on a save to keep what is stored; an empty list clears it.",
         "items": {
           "maxLength": 35,
           "minLength": 2,
@@ -2226,7 +2226,7 @@
                 "null"
               ]
             },
-            "description": "Optional stt/llm/tts map to existing hosted-AI credential IDs (or null to use platform-managed selection). A credential stored in any project of the agent's workspace can be bound; it must be the customer's own, active, and for the selected component and provider. References are validated; secret upload is a separate write-only API.",
+            "description": "Optional stt/llm/tts map to existing hosted-AI credential IDs (or null to use platform-managed selection). A credential stored in any project of the agent's workspace can be bound; it must be the customer's own, active, and for the selected component and provider. References are validated; secret upload is a separate write-only API. Name the transcriber when you bring its key: without one the agent uses the default for its languages, and a key of another provider is refused.",
             "type": "object"
           },
           "expected_languages": {

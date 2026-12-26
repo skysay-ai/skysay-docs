@@ -372,12 +372,17 @@ transcriber in `GET /v1/agent-catalog` lists, in `default_languages`, the
 languages it is picked for automatically: the languages it was qualified for
 before it was offered for every call language, less any it refused. So Basque,
 Galician, Malayalam and Uzbek start on Azure AI Speech, and Estonian plus
-Finnish on Google Chirp 2. A language set starts on a transcriber qualified
+Finnish on [Soniox EU](/docs/eu-processing). A language set starts on a transcriber qualified
 for every language in it: one of its languages' own transcribers when one is,
 otherwise the first such transcriber offered, as Azure AI Speech is for
 Sinhala plus Tamil. Only when no transcriber is qualified for the whole set
-does it take one that hears every language, as Deepgram Nova-3 does for
+does it take one that hears every language, as Soniox EU does for
 Finnish plus Belarusian. An agent whose transcriber is saved keeps it.
+
+German, Spanish, Finnish, French, Italian, Dutch, Portuguese, Russian, Swedish
+and Ukrainian start on Soniox EU. When you bring your own transcriber key
+through the API, name the transcriber too: without one the agent uses the
+default for its languages, and a key of another provider is refused.
 
 Azure AI Speech and Google Chirp 2 need a regional tag for each language, so
 they are offered for the languages Skysay has a tag for. The table below lists
@@ -520,7 +525,7 @@ selected. This helps it recognise a short first word:
 - **It is a hint, not a limit.** Other languages are still heard. A language
   closely related to one of yours can be taken for yours more often.
 - **When no hint is sent.** With all supported languages selected there is
-  none, unless you name the languages your callers speak most (see below). A
+  none when the expected-languages list is empty (see below). A
   language that Soniox lists under a different code, such as Norwegian Bokmål,
   is left out of it.
 
@@ -533,14 +538,25 @@ fill in **Languages your callers speak most**. The API field is
 [`PATCH /v1/agents/{agent_id}/voice-stack`](/docs/rest-endpoints).
 
 - **Name every language your callers often greet you in, including the opening
-  language.** Do not name only one. With English alone, a short Estonian
-  "Tere." can be written down as the English "There.", and the AI agent stays
-  in English. With Estonian named as well, it is recognised more often.
+  language.** One language alone helps the callers who speak it. It can cost the
+  others: a closely related language, or a very short word, is more often taken
+  for the one you named. With Spanish alone, "Vorrei cambiare il mio indirizzo."
+  can be written down in Spanish. With English alone, a short Estonian "Tere."
+  can be written down as "There.". Add those languages too, and both are
+  expected.
 - **It is a hint, not a limit.** A German caller is still followed on an AI
   agent that names only Estonian, Russian and English. A one-word greeting can
   still be taken for another language.
-- **It starts empty**, and nothing is sent until you fill it in. An empty list
-  clears it.
+- **It can start with one language.** A new AI agent made on the create page, or
+  through the API with `follow_caller_where_supported: true`, starts with its
+  opening language in this list when it follows every language and is created
+  with the default transcriber for that language, if that transcriber uses the
+  list. Otherwise it starts empty, also when the API request sets
+  `follow_caller` itself. When the AI agent follows every language, an empty
+  list sends nothing. Saving an empty list clears it.
+- **Changing the opening language.** In the editor, a list that holds only the
+  old opening language changes to the new one. Through the API the list stays
+  as it is.
 - **Only some transcribers use it.** Soniox Real-time v6 does, also as
   [Soniox EU](/docs/eu-processing). With another
   transcriber the list is stored and has no effect, and the editor says it is
