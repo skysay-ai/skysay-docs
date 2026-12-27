@@ -272,6 +272,24 @@ before. Wrong party and cease contact are always checked on their own and still
 preempt any route. When a read tool sits between the line and the branch, the
 branch decides after that step, separately, as before.
 
+**When the decision is that none of your routes fits** a reply to such a spoken
+line, and no interrupt applies, the agent repeats the line. It says *"Sorry, I
+didn't catch that."* first, if the published version has that apology in the
+call's language and both fit the length limit for one line. The call's workflow
+path shows the reason `no_route_fits`. A reply that is no answer at all, such as
+a request to repeat, also repeats the line, but without the apology and with the
+reason `abstain`. This also applies to workflows you have already published.
+
+Each repeat counts as a visit to that step (`max_visits_per_step`, 3 by
+default), together with its earlier visits. When the visits are used up, the run
+fails with `MAX_VISITS_EXHAUSTED`, and the call ends. If the published version
+has the platform's failure message, the agent says it first; the goodbye of your
+end step is not used. A step in a [question group](#ask-one-question-over-several-steps)
+whose presentations are used up is not repeated: the run continues at the group's
+`on_exhausted` step. The run's turn limit can end it earlier.
+
+Give replies you expect, such as "No, that's all.", a route of their own.
+
 **Language change on an agent that follows the caller.** When the caller
 speaks, or asks for, another language the agent publishes, the call switches to
 that language and the same reply is still decided against your routes: a
@@ -880,9 +898,12 @@ has been heard in full. Then:
 
 - **The agent asks the same question again, after a short apology.** The
   apology is *"Sorry, I didn't catch that."*, said in the call's language. Like
-  the workflow's own lines, it is rendered into each published language when you
-  publish. A version published before the apology existed asks the question
-  again without it until you publish it again.
+  the workflow's own lines, it is rendered into each published language when
+  you publish. A version published before the apology existed asks the question
+  again without it until you publish it again. The same apology opens the
+  repeat when the caller's words were recognised but none of your routes fits
+  them, if it fits the length limit with the line; those repeats count as
+  visits to the step, not here.
 - **It asks again at most twice in a row for one question.** The third time,
   the workflow run fails with `fail_reason` `NO_WORDS_EXHAUSTED`. The agent says
   the workflow's goodbye line (see
