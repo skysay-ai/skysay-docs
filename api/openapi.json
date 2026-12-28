@@ -19453,6 +19453,62 @@
         ]
       }
     },
+    "/v1/calls/{call_id}/live-transcript": {
+      "get": {
+        "description": "The lines and events of a running call, in the order they were written. Poll about once a second with after set to the previous next_after. An item whose id was returned before replaces that one: an AI agent's line grows while it is spoken, and its state goes from speaking to done or interrupted. The finished transcript replaces these items after the call; read it from /transcript. available is false, with unavailable_reason, for a call that types private values on a phone menu (private_keypad_values), an AI agent that brings its own audio (no_transcript_source), a call on a self-hosted gateway (self_hosted_gateway) and a homepage demo call (homepage_demo). handed_over is true once a person took the call by transfer; what is said after that is not here.",
+        "operationId": "getCallLiveTranscript",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The next_after of the previous read",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{call_id, status, live, available, unavailable_reason, handed_over, items: [{seq, id, kind: turn, offset_ms, speaker: caller | agent, text, state: speaking | done | interrupted} | {seq, id, kind: tool_call, offset_ms, tool_kind, tool_name, ok, error_class, duration_ms} | {seq, id, kind: language_switch, offset_ms, from_language, to_language, reason} | {seq, id, kind: nav_menu | dtmf_sent | dtmf_unsupported | nav_hold | nav_person, offset_ms, ...the fields of the finished timeline} | {seq, id, kind: truncated, offset_ms}], next_after, has_more}"
+          },
+          "403": {
+            "description": "The credential lacks recordings:read, or reading recordings is paused for the workspace"
+          },
+          "404": {
+            "description": "The call is not in the authenticated workspace"
+          }
+        },
+        "summary": "Read a call's transcript while the call runs",
+        "tags": [
+          "Calls"
+        ],
+        "x-required-scopes": [
+          "recordings:read"
+        ]
+      }
+    },
     "/v1/calls/{call_id}/observability": {
       "get": {
         "description": "Bound to the authenticated workspace call before owner checks. Includes a safe appointment projection (id, UTC interval, timezone and state: submitting, booked, unavailable, unconfirmed or not_created); credentials, provider identities and reconciliation leases are excluded. closing_evidence contains bounded post-call close-owner receipts and an independent canonical ending. A tool result, accepted request, owner commit or provider close command is not proof of disconnection. Missing historical receipts stay unavailable. The existing paginated transcript API remains a stream of turns and uncaptioned caller moments; closing/tool receipts are obtained here. No live receipt transport is provided.",
