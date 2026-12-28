@@ -4612,6 +4612,111 @@
         ],
         "type": "object"
       },
+      "CallListenEnded": {
+        "properties": {
+          "ended": {
+            "type": "boolean"
+          },
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "ended"
+        ],
+        "type": "object"
+      },
+      "CallListenLease": {
+        "properties": {
+          "lease_seconds": {
+            "description": "The session ends by itself after this many seconds without a renewal.",
+            "type": "integer"
+          },
+          "renew_seconds": {
+            "description": "How often to renew.",
+            "type": "integer"
+          },
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "lease_seconds",
+          "renew_seconds"
+        ],
+        "type": "object"
+      },
+      "CallListenRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "delivery": {
+            "default": "livekit",
+            "enum": [
+              "livekit",
+              "websocket"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "CallListenSession": {
+        "properties": {
+          "call_id": {
+            "type": "string"
+          },
+          "delivery": {
+            "enum": [
+              "livekit",
+              "websocket"
+            ],
+            "type": "string"
+          },
+          "lease_seconds": {
+            "description": "The session ends by itself after this many seconds without a renewal.",
+            "type": "integer"
+          },
+          "renew_seconds": {
+            "description": "How often to renew.",
+            "type": "integer"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "token": {
+            "description": "Opens this session's room only, listen-only, for 30 seconds.",
+            "type": "string"
+          },
+          "tracks": {
+            "description": "The names of the two sides.",
+            "items": {
+              "enum": [
+                "caller",
+                "ai"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "url": {
+            "description": "The LiveKit server or the WebSocket to connect to.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "call_id",
+          "delivery",
+          "url",
+          "token",
+          "tracks",
+          "lease_seconds",
+          "renew_seconds"
+        ],
+        "type": "object"
+      },
       "CallRecording": {
         "description": "Metadata for the active recording. Use download_url for playback; storage_key and media_url are legacy implementation details, not download contracts.",
         "properties": {
@@ -19450,6 +19555,185 @@
         ],
         "x-required-scopes": [
           "calls:write"
+        ]
+      }
+    },
+    "/v1/calls/{call_id}/listen-sessions": {
+      "post": {
+        "description": "Opens a listen-only audio connection to a call in progress. Within 30 seconds, connect a LiveKit client to url with token, or, with delivery websocket, open a WebSocket to url with the subprotocol skysay.listen.v1 and the header Authorization: Bearer <token>; a token opens one WebSocket. The audio arrives within about ten seconds with the two sides apart: caller, and ai for the AI agent as it was played. The WebSocket sends JSON: start (encoding pcm_s16le, sample_rate, channels), then media (stream caller or ai, sequence, offset_ms from the start of the recording, gap_ms, audio in base64), and stop with a reason: audio_ended, no_audio, too_slow, refused or shutting_down. The connection cannot speak, and nobody on the call hears or is told about it. For an agent that runs on your own audio service, ai is whatever that service sends. Renew the session every 10 seconds. It ends when the call ends or a person takes the call. A call has at most 2 listeners and a workspace 20. Needs calls:listen and recordings:read. calls:listen must be named when the key is created: the bundles all, all-read and all-write do not include it.",
+        "operationId": "startCallListening",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CallListenRequest"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallListenSession"
+                }
+              }
+            },
+            "description": "The session and how to connect."
+          },
+          "400": {
+            "description": "Unknown field or delivery."
+          },
+          "401": {
+            "description": "Missing or invalid authentication credentials."
+          },
+          "403": {
+            "description": "The credential lacks calls:listen or recordings:read, or belongs to nobody in the workspace."
+          },
+          "404": {
+            "description": "The call is not in the authenticated workspace."
+          },
+          "409": {
+            "description": "reason: not_in_progress, handed_over (a person took the call), private_keypad_values (the AI agent types private values on phone menus), self_hosted_gateway, no_ai_agent or homepage_demo, call_listener_limit or organization_listener_limit."
+          },
+          "423": {
+            "description": "Reading recordings is paused for the workspace."
+          },
+          "503": {
+            "description": "Listening, or this delivery, is not configured on this installation."
+          }
+        },
+        "summary": "Listen to a call while it runs",
+        "tags": [
+          "Calls"
+        ],
+        "x-required-scopes": [
+          "calls:listen",
+          "recordings:read"
+        ]
+      }
+    },
+    "/v1/calls/{call_id}/listen-sessions/{session_id}/end": {
+      "post": {
+        "description": "Ends the session and its audio at once. The call goes on. Ending it again changes nothing. Needs calls:listen and recordings:read. calls:listen must be named when the key is created: the bundles all, all-read and all-write do not include it.",
+        "operationId": "endCallListening",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallListenEnded"
+                }
+              }
+            },
+            "description": "The session has ended."
+          },
+          "401": {
+            "description": "Missing or invalid authentication credentials."
+          },
+          "403": {
+            "description": "The credential lacks calls:listen or recordings:read, or belongs to nobody in the workspace."
+          },
+          "404": {
+            "description": "The call is not in the authenticated workspace, or the session is not this credential's."
+          }
+        },
+        "summary": "Stop listening to a call",
+        "tags": [
+          "Calls"
+        ],
+        "x-required-scopes": [
+          "calls:listen",
+          "recordings:read"
+        ]
+      }
+    },
+    "/v1/calls/{call_id}/listen-sessions/{session_id}/renew": {
+      "post": {
+        "description": "Keeps the session open for another 30 seconds. A refusal ends its audio. If the credential itself is refused, for example a revoked key, the audio ends when the current lease runs out. Needs calls:listen and recordings:read. calls:listen must be named when the key is created: the bundles all, all-read and all-write do not include it.",
+        "operationId": "renewCallListening",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallListenLease"
+                }
+              }
+            },
+            "description": "The session goes on."
+          },
+          "401": {
+            "description": "Missing or invalid authentication credentials."
+          },
+          "403": {
+            "description": "The credential lacks calls:listen or recordings:read, or belongs to nobody in the workspace."
+          },
+          "404": {
+            "description": "The call is not in the authenticated workspace, or the session is not this credential's."
+          },
+          "409": {
+            "description": "reason: not_in_progress, handed_over (a person took the call), private_keypad_values (the AI agent types private values on phone menus), self_hosted_gateway, no_ai_agent or homepage_demo, or listening_ended (the session had ended; start a new one)."
+          },
+          "423": {
+            "description": "Reading recordings is paused for the workspace."
+          }
+        },
+        "summary": "Keep listening to a call",
+        "tags": [
+          "Calls"
+        ],
+        "x-required-scopes": [
+          "calls:listen",
+          "recordings:read"
         ]
       }
     },
