@@ -272,6 +272,29 @@ before. Wrong party and cease contact are always checked on their own and still
 preempt any route. When a read tool sits between the line and the branch, the
 branch decides after that step, separately, as before.
 
+**When the decision is that none of your routes fits** a reply to such a spoken
+line, and no interrupt applies, the agent repeats the line. It says *"Sorry, I
+didn't catch that."* first, if the published version has that apology in the
+call's language and both fit the length limit for one line. The call's workflow
+path shows the reason `no_route_fits`. A reply that is no answer at all, such as
+a request to repeat, also repeats the line, but without the apology and with the
+reason `abstain`. This also applies to workflows you have already published.
+
+Each repeat counts as a visit to that step (`max_visits_per_step`, 3 by
+default), together with its earlier visits. When the visits are used up, the run
+fails with `MAX_VISITS_EXHAUSTED`, and the call ends. If the published version
+has the platform's failure message, the agent says it first; the goodbye of your
+end step is not used. A step in a [question group](#ask-one-question-over-several-steps)
+whose presentations are used up is not repeated: the run continues at the group's
+`on_exhausted` step. The run's turn limit can end it earlier.
+
+Give replies you expect, such as "No, that's all.", a route of their own.
+
+The **Payment reminder** templates have no route for a caller who is finished,
+such as "Okay, thanks, bye." The agent may then apologize and ask the question
+again. If such replies use up the step's visits, the call ends without a recorded
+outcome. Add a route for them before you publish.
+
 **Language change on an agent that follows the caller.** When the caller
 speaks, or asks for, another language the agent publishes, the call switches to
 that language and the same reply is still decided against your routes: a
@@ -614,6 +637,20 @@ you publish; drafts never affect live traffic. Restoring an old version copies
 it into a new draft — history is never rewritten — and version history shows
 what changed between versions.
 
+Skysay translates your workflow's lines into each published language when you
+publish, and when you start a Talk or Phone test of the draft. If you publish
+again without changing a line, the translations stay as they are.
+
+- **What is reused:** the translations in the published version, or those from
+  your latest Talk or Phone test of the draft.
+- **How to get a new translation:** change the wording of the line, then test or
+  publish. When you change, add or remove a line, all lines written in the same
+  language are translated again, into every published language. For example, if
+  you rephrase one question in an English workflow, all its English lines are
+  translated again, so listen to them in a test before you publish.
+- **When Skysay translates again without a change from you:** if Skysay has
+  updated how it translates, the next test or publish translates all lines again.
+
 ## Spoken workflow calls
 
 A phone call, a Phone test or a Talk test that runs a workflow needs two
@@ -887,9 +924,12 @@ has been heard in full. Then:
 
 - **The agent asks the same question again, after a short apology.** The
   apology is *"Sorry, I didn't catch that."*, said in the call's language. Like
-  the workflow's own lines, it is rendered into each published language when you
-  publish. A version published before the apology existed asks the question
-  again without it until you publish it again.
+  the workflow's own lines, it is rendered into each published language when
+  you publish. A version published before the apology existed asks the question
+  again without it until you publish it again. The same apology opens the
+  repeat when the caller's words were recognised but none of your routes fits
+  them, if it fits the length limit with the line; those repeats count as
+  visits to the step, not here.
 - **It asks again at most twice in a row for one question.** The third time,
   the workflow run fails with `fail_reason` `NO_WORDS_EXHAUSTED`. The agent says
   the workflow's goodbye line (see
@@ -1288,7 +1328,7 @@ tools for it. A step can run one of these:
 | --- | --- | --- |
 | **Search the knowledge base** | Searches the knowledge bases attached to the AI agent for the caller's question and quotes the documents' own sentences that answer it. | `{{tool.knowledge_answer}}`: whole sentences of the documents, exactly as written and in the documents' language |
 | **Check calendar availability** | Asks the AI agent's calendar for free times in the range the caller asked about. | `{{tool.available_times}}`: up to three offered times with their dates, said in the call's language with the calendar's time zone |
-| **Book an appointment** | An Action books one offered time after its built-in read-back and confirmation. | Five outcome routes; the read-back says what, when and for whom in about eight seconds. |
+| **Book an appointment** | An Action books one offered time after its built-in read-back and confirmation. | Five outcome routes; the read-back says the name, and the weekday, date and time of the selected start in the calendar's time zone. |
 | **Integration or webhook tool** | Read tools use **Read tool**; write tools use **Action** and require confirmation. | Reads expose the declared `{{tool.<key>}}` result values. Writes follow receipt outcome routes. |
 
 A tool runs only if the AI agent has it. Nothing is attached for you: the
@@ -1410,7 +1450,10 @@ availability. Its confirmation is built in, as for every other write. Connect
 for an uncertain provider result and must not claim the booking succeeded.
 
 The platform freezes the selected offer, caller details and calendar
-configuration, reads the entire booking back, and asks one yes/no question. A
+configuration. The read-back says the caller's name and the weekday, date and
+clock time of the selected start in the calendar's time zone, and asks one
+yes/no question; see
+[Before an appointment is booked](/docs/business-actions#before-an-appointment-is-booked). A
 later unconditional yes authorizes those details. An unclear answer gets one
 clarification; changes need a new read-back and yes. There is no timing-based
 shortcut or model-supplied confirmation flag.
