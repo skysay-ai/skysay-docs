@@ -4,6 +4,251 @@ description: Major Skysay releases, with links to the features and guides you ca
 icon: Journal
 ---
 
+## 29 December 2026
+
+### Settings shared by every language count once towards a call's size limit
+
+- An AI agent can have many languages and long instructions. Settings that are the same in every language now count once towards the size limit of a call, so the number of languages alone does not stop a call from starting.
+- A Simulations Lab run of such an agent can still be refused.
+- [Languages and multilingual calls](/docs/multilingual-outbound)
+
+### Listen to a running call
+
+- Open a call that is in progress in **Calls** and choose **Listen**. You hear the caller and the AI agent, and the sound starts within about ten seconds. The live transcript is on the same panel.
+- Listening is one way: a listener cannot speak, press keys, or change what the AI agent does. Nobody on the call hears the listener, and Skysay does not announce one, so put the notice you need in the AI agent's greeting. Each start is written to the audit log as `call.listening_started`.
+- Your own system can receive the same call as two audio tracks, `caller` and `ai`, with a LiveKit client: start with `POST /v1/calls/{call_id}/listen-sessions` and renew every 10 seconds. The key needs `calls:listen`, which is granted only by name, and `recordings:read`. WebSocket delivery is not switched on yet.
+- Two people or systems can listen to one call. Some calls cannot be listened to, and the start says why: for example a call a person has taken, a call on a self-hosted gateway, or a call with no AI agent on it. Client portals cannot listen.
+- [Listen to a running call](/docs/listen-to-a-call)
+
+### Take over a running call
+
+- A person can take a call in progress over from the AI agent: open it in **Calls**, choose **Take over**, and confirm. The AI agent stops for good, and you talk to the caller through the microphone of your computer. It works for incoming and outgoing calls.
+- The caller hears the voice change, and Skysay does not announce it, so say who you are. The AI agent does not come back: when you leave, the call ends.
+- One person can take a call. The recording goes on and includes you; the live transcript stops when you take the call. Who took it is written to the audit log as `call.takeover_requested` and `call.taken_over`.
+- In your own product, your server sends `POST /v1/calls/{call_id}/takeover` and your page joins with a LiveKit client and a microphone. The key needs `calls:listen`, `calls:write` and `recordings:read`.
+- [Take over a running call](/docs/take-over-a-call)
+
+### Read along while a call runs
+
+- Open a running call in **Calls**. Its **Live transcript** shows what the caller and the AI agent say, within a second or two, together with tool calls, language switches and phone-menu steps.
+- Reading along does not change the call, and nobody on the line can tell. The same people who can read a finished transcript can read a live one.
+- Some calls have no live transcript, and the page says why: for example a call on which the AI agent types a private value on phone menus, an AI agent on your own audio service, a call on a self-hosted gateway, or a call with no AI agent on it. Client portals show finished transcripts only.
+- In the API, poll `GET /v1/calls/{call_id}/live-transcript` about once a second. The MCP tool `get_live_transcript` takes the same arguments. Both need `recordings:read`.
+- [Read along while a call runs](/docs/read-call-evidence#read-along-while-a-call-runs)
+
+### Several short answers in a row are taken in together
+
+- A caller can say several short things in a row, such as “Yes.”, “Hello?” and “Are you still there?”. Skysay takes in up to four at once, in the order they were said, so the agent's reply or the next workflow step can come a few seconds later.
+- An action that waits for a yes waits for all of them, because a later “no” still counts. The agent may also read the action back again and ask again.
+- If a fifth begins while the four before it are still being taken in, a workflow call ends; a caller who has already been transferred and is talking to a person stays connected. For actions, Skysay stops taking confirmations for the rest of that call: an action still waiting for its yes does not run, and neither does a later one that needs a yes.
+- [Before an action runs](/docs/business-actions) and [Workflows](/docs/agent-workflows)
+
+### A cancelled action that the agent requests again does not run
+
+- If the agent requests a cancelled action again with the same details, without acting on a new answer from the caller, nothing runs and there is no new read-back. The agent is told that the action was not done, and to tell the caller so.
+- In the call's transcript on the **Calls** page, that request is marked **cancelled**. A calendar booking request shows **Calendar outcome not recorded** there, whatever its result.
+- [Business actions](/docs/business-actions) and [Read call evidence](/docs/read-call-evidence)
+
+### Phone menus: parts that arrive late, and option names
+
+- Soon after a keypad menu, the agent can hear a sentence with no key that it would otherwise treat as a new menu. It then first waits for a key that may still belong to the open menu, up to 4 seconds for a spoken question. If a part of the menu that names a key follows during the wait, and its keys do not clash with the keys the agent has heard, the agent normally treats both as part of the open menu.
+- When more of the menu arrives after the agent has chosen a key, that key is normally not sent, and the agent can be asked about the menu again.
+- On a call with no keypad value, ordinary words stay in the option names the agent is shown, even one that resembles a number word, such as the Spanish “Ventas” (sales). Number words and anything written with a digit, `*` or `#` are still removed whole, so “Sales24” disappears.
+- On a call with at least one keypad value, the names are cleaned more strictly, and an option can be missing its name.
+- [Phone-menu navigation](/docs/phone-menu-navigation)
+
+## 28 December 2026
+
+### A booking's read-back says the name, the day and the time
+
+- Before a calendar booking, the read-back has the name the booking is made under, the weekday, the date and the clock time of the selected start in the calendar's time zone, and then a yes-or-no question, as in "Oliver Tamm, an appointment, Thursday, January 14, 10:00 AM. Shall I book it?"
+- Skysay writes the day and the time itself. The name is the one the AI model passed with the booking, and Skysay does not compare it with what the caller said.
+- The line does not name the time zone. If a free-form agent offered times in the caller's own time zone, the read-back still says the calendar's time.
+- This holds for calls, SMS and workflow **Action** steps. In a free-form voice call the agent's model can reword the read-back.
+- [Before an appointment is booked](/docs/business-actions#before-an-appointment-is-booked)
+
+### A workflow repeats its line when no route fits the reply
+
+- When none of your routes fits a caller's reply to a spoken line, and no interrupt applies, the agent repeats the line. It says "Sorry, I didn't catch that." first, if the published version has that apology in the call's language and both fit the length limit for one line. This also applies to workflows you have already published.
+- Each repeat counts as a visit to that step. When the visits are used up, the run fails and the call ends, so give replies you expect, such as "No, that's all.", a route of their own.
+- The **Payment reminder** templates have no route for a caller who is finished. Add one before you publish.
+- [Workflows](/docs/agent-workflows)
+
+### On Standard, a prompt reply to a workflow question can count as the answer
+
+- Once a workflow question is complete, a reply can count as the answer. On Standard, the reply can include words spoken over the end of the question.
+- On GPT-Live 1.1, a reply given right after the question is still an interruption, and the question can be asked again.
+- [Workflows](/docs/agent-workflows)
+
+### Publishing a workflow again keeps its translations
+
+- If you publish a workflow again without changing a line, the translations stay as they are.
+- When you change, add or remove a line, all lines written in the same language are translated again, into every published language, so listen to them in a test before you publish.
+- [Workflows](/docs/agent-workflows)
+
+### A caller who speaks another published language may be answered in it
+
+- On an AI agent that follows the caller, a caller who speaks another published language may be answered in it when the transcriber did not report that language. This is not guaranteed, and a caller can always ask for a published language.
+- [Multilingual outbound calls](/docs/multilingual-outbound)
+
+### The ChatGPT connector leaves out partner enrollment and client funding
+
+- The OpenAI connector (`/mcp/openai`) does not offer the permissions `partner_join:write` and `partner_funding:write`, and it cannot list or run `join_partner_program` or `fund_partner_client`, even with an API key that has these permissions.
+- An existing OpenAI connection keeps its other permissions. You do not need to reconnect to keep placing calls.
+- [MCP](/docs/mcp)
+
+### Number requirements say when they were read from the carrier
+
+- In the number requirements answer of the API and a connected AI assistant, `cache.synced_at` is the time the requirements were read from the carrier. It used to be the time of your request.
+- [API reference](/docs/api-reference)
+
+## 26 December 2026
+
+### New AI agents in ten languages start on Soniox EU
+
+- New AI agents in German, Spanish, Finnish, French, Italian, Dutch, Portuguese, Russian, Swedish and Ukrainian start on [Soniox EU](/docs/eu-processing) as their transcriber.
+- A new AI agent that follows every language can start with its opening language under **Languages your callers speak most**, when its transcriber uses that list. A closely related language is then more often taken for it, so add the other languages your callers speak.
+- [Language qualification](/docs/language-qualification#languages-your-callers-speak-most)
+
+### Zoho CRM shows when call logging is paused
+
+- The call history shows **Paused** when Skysay needs permission to send call logs to Zoho again. The call itself can still finish, and new calls are not logged automatically while the connection needs authorization.
+- The API and a connected AI assistant return `reason: needs_reauth` for a paused log.
+- Reconnecting covers future calls only. Skysay does not resend cancelled logs.
+- [Zoho CRM](/docs/zoho)
+
+### A second action is not prepared when its first sentence comes back in English
+
+- When an action has already gone through in a free-form voice call, the read-back for another one says so first. If that first sentence still comes back in English, word for word, on a call in another language, the second action is not prepared: the agent is told that it was not done and that the earlier one went through.
+- [Business actions](/docs/business-actions)
+
+## 25 December 2026
+
+### Soniox EU as a transcriber
+
+- **Soniox Real-time STT v6 (EU)** is a new transcriber you can choose for an AI agent. It is the same model as Soniox Real-time v6, at the same price and with the same languages, and it runs in Soniox's EU region.
+- The usual Soniox Real-time v6 stays available, and AI agents that use it do not change.
+- [EU processing](/docs/eu-processing)
+
+### A call-back to another number is read back in full
+
+- When a call-back request is for another number than the caller's own, the read-back has every digit of the number that will be saved, with its country code, before the yes.
+- This holds for calls, SMS and workflow **Action** steps. The question takes a few seconds longer.
+- In a free-form voice call, when the agent's model does not pass on the number the caller gave, the request is for the caller's own number and the read-back has no number.
+- [Business actions](/docs/business-actions#a-call-back-to-another-number)
+
+### A cough on its own no longer costs a call-back request
+
+- When a caller asks for two things in one breath, a sound without words on the line, such as a cough, no longer costs the first request on its own. It still can when it interrupts the first question and the agent asks that question again.
+- A word from the caller, such as "mm-hm", between the first question and their yes can still cost the first request.
+- [Business actions](/docs/business-actions)
+
+### The pricing page shows what every plan includes
+
+- The AI inbox, social triggers and messaging automations are included on Pay as you go, Starter, Professional and Scale. No price or allowance changed.
+- [Pricing](https://skysay.ai/pricing)
+
+### Instagram comments and story replies can start a direct message
+
+- In the Instagram channel's settings you can add triggers: when someone comments on a post or replies to a story, Skysay sends them a direct message. A trigger can cover every post or one post, and react to any comment or to keywords you choose.
+- The AI agent can take the conversation over from there, and Messages shows where such a conversation came from.
+- Comment triggers need Instagram's permission to read comments; reconnect the account if Skysay asks for it.
+- Triggers are also available through the API and a connected AI assistant: [API reference](/docs/api-reference)
+
+### Every call-back request of a call is kept
+
+- When a caller asks to be called back about two things in one call, both requests are saved. Each one is read back and needs its own yes, and a later request no longer replaces an earlier one.
+- Open the call on the **Calls** page to see its requests under **Callback requested**, the newest first. Reload a browser tab that was already open.
+- A correction after a request was saved is kept as a new request, so your team sees both.
+- [Business actions](/docs/business-actions#more-than-one-call-back-request)
+
+### Invite teammates to your workspace
+
+- An owner or admin can invite people by email under **Organization → Members** and give each person a role. The link in the email works for 7 days, and teammates are free on every plan.
+- A person who belongs to several workspaces switches between them at the top of the sidebar.
+- Invitations also work through the API and a connected AI assistant. The permissions for that are never switched on for you: you choose them by name.
+- [Invite teammates](/docs/invite-teammates)
+
+### The agent editor publishes a language change together with other voice changes
+
+- You can add or remove a language and change a turn-taking setting or the transcriber in the same edit. Before, the editor refused to publish such an edit.
+- With your own transcriber key, a transcriber from another provider no longer ends in a refused publish. The editor names the transcriber the key does not fit, and you can publish once you choose **Skysay managed** or a transcriber the key fits.
+- [Agent workflows](/docs/agent-workflows)
+
+### A caller who asks for another language and keeps talking gets one answer
+
+- Callers often ask for another language and finish the sentence in the old one: "Let's go on in Russian, please. And call me back on this number." The AI agent now answers that sentence once, in the language they asked for. Before, the agent could ask its question a second time, so that the caller's first yes did not count, or go back to the old language.
+- This applies to AI agents with a separate transcriber and voice. A voice-to-voice engine handles language changes itself.
+- [Languages and multilingual calls](/docs/multilingual-outbound)
+
+### A second request in one call is announced as a second one
+
+- When one of your own tools, a connection tool or a calendar booking has already gone through in a call, the read-back for another one says so first: "One request has already been sent. Shall I send another one: ...?" The caller can then tell a second request from the first.
+- SMS, call-back requests, transfers and workflow steps keep their usual read-back.
+- [Business actions](/docs/business-actions)
+
+### Google Chirp 2 listens for the language of the call
+
+- An AI agent on Google Chirp 2 with two to four languages no longer loses its calls. Chirp 2 takes one language at a time in the region Skysay uses, so the agent listens for the language its call is in. Choose another transcriber if callers may switch to a second language during a call.
+- [How Skysay handles provider languages and voices](/docs/language-qualification)
+
+## 24 December 2026
+
+### The AI agent says when an action was not carried out
+
+- When an AI agent requests an action and Skysay has no current answer from the caller, for example because the connection that listens for the yes failed, nothing runs, and the agent is now told to say so. Before, the agent could tell the caller that the action had been done.
+- If an action of the same tool may already have run on the call, the agent is told to say that it cannot confirm whether it was done.
+- [Business actions](/docs/business-actions)
+
+### Get a number shows who can register it and what is needed
+
+- In **Numbers → Get a number**, each row now shows its eligibility (**Personal or business**, **Business only** or **Personal only**) and its upfront verification requirements before you open checkout. Open **What's needed** to see the exact fields.
+- [Regulated numbers](/docs/regulated-numbers)
+
+### Writes with another workspace's id answer 404
+
+- More write endpoints that take an id now answer `404` for a record in another workspace, as the reads do. Other writes still answer `403` there; the page lists both groups.
+- [Authentication](/docs/authentication)
+
+## 23 December 2026
+
+### A yes confirms only what the AI agent read out
+
+- When an AI agent is about to book, save a request, send a message or run another action that needs the caller's yes, the yes now counts only for the action the agent has just read out. If the agent said a different day, time, name or number, read nothing out, or asked something else afterwards, nothing runs and the agent reads the whole action out. If a second yes does not count either, the action is cancelled.
+- On Skysay's own voice engine the read-back is written in the language the AI agent speaks at that moment: a caller who changed to German hears a booking read back in German.
+- On phone calls with a Standard-engine AI agent, the agent no longer asks for a confirmation while a sentence the caller has just finished is still waiting to be heard. A name given in a second sentence is then part of the first read-back. A sentence the caller finishes only after the agent has already asked can still be missed.
+- [Business actions](/docs/business-actions)
+
+### A goodbye said back ends the call without a second goodbye
+
+- When the caller answers the AI agent's goodbye with only a goodbye or thanks, in any language, Skysay no longer speaks a second goodbye. It listens for about 2 more seconds and hangs up. A caller who adds a question is still answered.
+- A second goodbye can occasionally still be heard, for example when Skysay cannot tell in about a second which of the two it heard.
+- On a GPT Live AI agent, a sound without words after the agent's goodbye no longer cancels the hang-up.
+- [How calls end](/docs/how-calls-end)
+
+### Tell the AI agent which languages to expect
+
+- An AI agent that follows **All languages supported by this configuration** can be told which languages its callers speak most: open the AI agent, choose **Languages**, and fill in **Languages your callers speak most**. The API field is `expected_languages` on `PATCH /v1/agents/{agent_id}/voice-stack`. It is a hint to the transcriber, not a limit, and Soniox Real-time v6 uses it.
+- When you selected the languages yourself, Soniox is now told those languages, which helps it recognise a short first word such as a one-word greeting.
+- An AI agent on all supported languages with the Soniox transcriber can now confirm actions on a call; before, the caller's yes was not registered. These calls are billed like any other call.
+- When a caller changes language while the AI agent is looking something up, the agent asks its question once in the new language, not twice.
+- [Languages your callers speak most](/docs/language-qualification#languages-your-callers-speak-most) · [REST endpoints](/docs/rest-endpoints)
+
+### Workflows tell a refusal from a request to stop contact
+
+- A workflow can now treat "No thanks, I'm not interested" as a declined offer, "Please cancel that visit" as a withdrawn action, and "Don't call me again" as a request to stop contact. Enable **Cease contact** to handle the last one; when the workflow takes the `cease_contact` interrupt, the campaign marks the contact `do_not_call` and skips further calls to them.
+- [AI agent workflows](/docs/agent-workflows) · [Campaigns](/docs/campaigns#dispositions)
+
+### A number order that needs payment can be resumed
+
+- A number request that still needs payment is marked **Payment required**. Choose **Add funds** in **Phone numbers**, or **Continue to payment** in **Overview**, and return to the saved order without requesting the number again. Billing selects the smallest preset that covers the shortfall.
+- [Billing](/docs/billing) · [Tool reference](/docs/tool-reference)
+
+### A card dispute no longer suspends a partner
+
+- A card dispute on a payment into a partner's funding workspace is now recorded and does not suspend the partner. A refund that leaves that workspace's purchased balance below zero still does. This replaces the dispute rule of 22 December.
+- [White-label partner plans](/docs/plans#white-label-partner-plans)
+
 ## 22 December 2026
 
 ### Join the white-label partner programme yourself
