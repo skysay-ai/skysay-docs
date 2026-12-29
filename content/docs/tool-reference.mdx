@@ -21,7 +21,32 @@ under `_meta["ai.skysay/required_scopes"]`, with alternatives under
 | `get_workspace_context` | `account:read` | The workspace your credential belongs to and a page of its projects (id, name, environment), oldest first (`limit` 1–100, default 50; `offset`). Tools that ask for `project_id` take one of these ids; it works before the workspace has any agent. |
 | `get_activation_state` | `account:read` | The workspace's set-up checklist: eight steps, whether each is done, and the next step with what to do. With `project_id`, agents, numbers, number orders, SMS conversations and calls are counted for that project only. |
 | `create_wallet_topup` | `wallet:write` | Initiate an explicitly owner-approved purchased-wallet top-up for the authenticated workspace: return a direct Stripe Checkout URL, or use a compatible wallet’s approved shared payment token. Permission alone approves no payment; see [funding paths and limits](/docs/billing#adding-funds-through-mcp). Absent from the read-only connector. |
-| `create_topup_checkout` | `wallet:write` | Open a Stripe checkout page for the workspace owner; this tool moves no money. When Stripe top-ups are on, the answer carries the page's checkout_url; otherwise it says they are disabled or not configured, and no page is made. Nothing is charged until a person pays on that page, and only Stripe's signed confirmation then adds amount_minor (the wallet currency's minor units, within the server's top-up bounds) to the wallet as credit. With number_request_id (needs numbers:read too), the page is for a number order waiting for payment and returns to that order; once the wallet covers the order's first charge, fulfilment starts, and get_number_request shows it. success_url, cancel_url and idempotency_key are then not used. Without idempotency_key, an unpaid page for the same amount is returned again while Stripe can still take payment on it, inside the reuse window (15 minutes by default) and after it, when it was opened for the same order and return pages; for another order or other return pages the new one is refused (ConflictError) until that page can no longer be paid. Absent from the OpenAI connector, like `create_wallet_topup`. |
+| `create_topup_checkout` | `wallet:write` | Open a Stripe checkout page for the workspace owner; this tool moves no money. When Stripe top-ups are on, the answer carries the page's checkout_url; otherwise it says they are disabled or not configured, and no page is made. Nothing is charged until a person pays on that page, and only Stripe's signed confirmation then adds amount_minor (the wallet currency's minor units, within the server's top-up bounds) to the wallet as credit. With number_request_id (needs numbers:read too), the page is for a number order waiting for payment and returns to that order; once the wallet covers the order's first charge, fulfilment starts, and get_number_request shows it. success_url, cancel_url and idempotency_key are then not used. Without idempotency_key, an unpaid page for the same amount is returned again while Stripe can still take payment on it, inside the reuse window (15 minutes by default) and after it, when it was opened for the same order and return pages; for another order or other return pages the new one is refused (ConflictError) until that page can no longer be paid. An order that still needs verification (reason verification_required), or whose first payment the paid balance already covers (reason already_covered), is refused too, and no page is opened. Absent from the OpenAI connector, like `create_wallet_topup`. |
+
+## People
+
+See [Invite teammates](/docs/invite-teammates#invite-with-an-ai-assistant). The
+tools that change something need `team:write` and work only while the person
+behind the credential is an owner or admin.
+
+| Tool | Scope | Description |
+| --- | --- | --- |
+| `list_team` | `team:read` | The people of the workspace with their role. For an owner or admin also the open, expired and declined invitations, whether each email was sent, and which API keys each person created. |
+| `invite_teammate` | `team:write` | Email somebody an invitation to join as `member` or `admin`. It works for 7 days. |
+| `resend_team_invitation` | `team:write` | Email an open or expired invitation again and give it another 7 days. |
+| `cancel_team_invitation` | `team:write` | Cancel an invitation, so its link stops working. |
+| `change_teammate_role` | `team:write` | Make a person an owner, an admin or a member. Only an owner can make or change an owner. |
+| `remove_teammate` | `team:write` | End a person's access. API keys they created keep working unless you name them in `revoke_api_key_ids`. Only an owner can remove an owner. |
+
+These act for you, the person behind the credential, whatever your role:
+
+| Tool | Scope | Description |
+| --- | --- | --- |
+| `list_my_workspaces` | `memberships:write` | Your workspaces with your role, and the invitations waiting for you. |
+| `accept_workspace_invitation` | `memberships:write` | Join the workspace that invited you. The website opens it next. |
+| `decline_workspace_invitation` | `memberships:write` | Decline an invitation. Only a new one lets you join. |
+| `select_workspace` | `memberships:write` | Choose which of your workspaces the website opens. |
+| `leave_workspace` | `memberships:write` | End your access to the workspace this connection works in, including this connection. The last owner cannot leave. |
 
 ## Coverage & catalog
 
@@ -81,6 +106,20 @@ See [PBX connection keys](/docs/wire-an-agent#pbx-connection-keys).
 
 ## Numbers
 
+Ask your assistant to compare the first payment, monthly rental and verification
+requirements for the numbers you like. The first payment already includes any
+prepaid rental. Ask for a different area or number type if the search finds no
+matches. If a refresh fails, availability is still unknown.
+
+To choose a specific number, use [Phone numbers](https://skysay.ai/numbers?view=get).
+Entering a preferred number in a request does not reserve it. Skysay checks
+availability and price again before purchase.
+
+For MCP clients, read `structuredContent` for the data. The first text block
+contains the JSON result. If a number search, order or checkout response
+includes a second text block, treat it as guidance and parse only the first
+block as JSON.
+
 | Tool | Scope | Description |
 | --- | --- | --- |
 | `list_numbers` | `numbers:read` | Bounded newest-first `{ numbers, pagination }` page of phone numbers with registration status and `when_called`, what each number does when called (`limit` 1–50, default 10; at most 25,000 characters). |
@@ -94,8 +133,8 @@ See [PBX connection keys](/docs/wire-an-agent#pbx-connection-keys).
 | `create_phone_server` | `numbers:write` | Add a phone server: your own phone system (PBX) that Skysay calls over SIP. `server_address` is your phone system's public IPv4 address, or a domain name that resolves to public IPv4 addresses only ([a domain name as the address](/docs/phone-servers#a-domain-name-as-the-address)), `transport` `udp` or `tcp`; `username` and `password` are its SIP login, if it asks for one (the password is stored sealed and never returned); `phone_number_id` is your active Skysay number, or a confirmed number on your own SIP trunk; test calls show it. It reads `not_tested` until a test call is verified with `start_phone_server_test_call` and `enter_phone_server_test_call_code`. Once verified, an AI agent can [hand over a call](/docs/transfer-to-a-human#hand-over-to-a-phone-server) to its tested extensions, and a number rule can send all of a number's calls to one of them ([send a number's calls to your phone server](/docs/phone-servers#send-a-numbers-calls-to-your-phone-server)). Any input outside the tool's schema is refused. |
 | `start_phone_server_test_call` | `numbers:write` | Test a phone server or add another tested extension: Skysay calls the extension (3 to 20 digits) on the phone system, showing the server's number, and when answered speaks a six-digit code twice in the chosen `language` (`en`, `et`, `de`, `es`, `fr`, `ru`, `it`, or `ar`; default `en`) before hanging up. The code is never returned here; enter it with `enter_phone_server_test_call_code` within 5 minutes (at most 3 wrong tries). At most 20 tested extensions per server (a 21st answers `phone_server_extensions_full`; re-testing an already tested one is allowed). Allow calls from the addresses in the server's `allow_calls_from` first ([test a phone server](/docs/phone-servers)). |
 | `enter_phone_server_test_call_code` | `numbers:write` | Enter the six-digit `code` spoken on an `awaiting_code` phone server test call within 5 minutes (at most 3 wrong tries). Returns the test call together with the server's verification state; a match makes the server `verified` and adds that extension to `tested_extensions`. A wrong code answers `phone_server_code_wrong` with `tries_left`; too early answers `phone_server_test_not_ready`; too late answers `phone_server_code_expired`. The code is never logged or echoed back ([test a phone server](/docs/phone-servers)). |
-| `list_available_numbers` | `numbers:read` | List the exact numbers loaded for purchase, at most limit (default 100, at most 250), with each one's customer price and has_more. A row is a snapshot, not a reservation: availability and price are checked again with the carrier when the number is ordered. When nothing is loaded for a market, load it with search_available_numbers; order one with request_number. |
-| `search_available_numbers` | `numbers:write` | Load exact numbers from the carrier for one country and number type (default local), optionally narrowed by area code or region, and return at most limit of them (default 10, at most 20). Nothing is reserved, ordered or charged. A recent identical search is answered from the loaded numbers instead of asking the carrier again. Refused while the workspace's numbers are suspended. |
+| `list_available_numbers` | `numbers:read` | List cached numbers and customer prices. The default limit is 100 and the maximum is 250. When `has_more` is true the list may be incomplete. An empty cache says nothing about live availability. |
+| `search_available_numbers` | `numbers:write` | Search one country and number type (default `local`), optionally by area code or region. Returns up to 10 numbers by default, at most 20. A recent search can use cached results. Some markets offer only ranges. A search reserves nothing and costs nothing. Suspended workspaces cannot search. |
 | `get_number` | `numbers:read` | Read one phone number of the workspace: the record list_numbers shows, without when_called (who answers it: get_number_rules). |
 | `get_number_activation` | `numbers:read` | Read whether a number is active, and if not, what blocks it (for example verification still pending or information still needed) and what the customer can do. |
 | `list_number_requests` | `numbers:read` | List the workspace's number orders, newest first, a page of at most limit (default 50, at most 100), each with its status, the message and next step for the customer, and the number once one is assigned. Pass pagination.next_cursor as cursor for the next page. |
@@ -147,6 +186,11 @@ See [PBX connection keys](/docs/wire-an-agent#pbx-connection-keys).
 | `get_call` | `calls:read` | Get call status, recording state, and where its conversation workflow ended (outcome, interrupts taken, settled). |
 | `get_call_recording` | `recordings:read` | Get the record of a call's recording (metadata, never the audio) and the call's recording disclosure state. |
 | `get_call_transcript` | `recordings:read` | Get transcript turns. |
+| `get_live_transcript` | `recordings:read` | Get [what is being said on a running call](/docs/read-call-evidence#read-along-while-a-call-runs), after the last item you read. |
+| `start_call_listening` | `calls:listen`, `recordings:read` | Start [listening to a running call](/docs/listen-to-a-call): where to connect and a token that can only hear. |
+| `renew_call_listening` | `calls:listen`, `recordings:read` | Keep listening for another 30 seconds. |
+| `end_call_listening` | `calls:listen`, `recordings:read` | Stop listening. The call goes on. |
+| `take_over_call` | `calls:listen`, `calls:write`, `recordings:read` | Let a person [take a running call over](/docs/take-over-a-call) from the AI agent: where they join, with their own microphone. |
 | `get_call_summary` | `recordings:read` | Get the call's [AI summary](/docs/call-summaries): summary, follow-up, goal met and sentiment, each an AI estimate. |
 | `create_outbound_call` | `calls:write` | Request a policy-gated phone call from one of the workspace's numbers. The answer is the call record with its current status; it does not wait for the call to end. |
 | `cancel_call` | `calls:write` | Cancel an outbound call before it is dialled: queued, waiting while live calling is switched off, or held for review. A queued call's reserved credit is released. Refused once a call is being dialled, live or ended; hang up a live call with `hangup_call`. |

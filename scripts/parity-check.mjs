@@ -509,7 +509,36 @@ function isOwned(p) {
 // Checks
 // --------------------------------------------------------------------------
 
-async function comparePage(p, seoTitleOverrides) {
+const edges = new Map();
+
+function checkDiscovery(path, response, known) {
+  const site = resolveDocsSite(SITE_URL_OVERRIDE || process.env.NEXT_PUBLIC_SITE_URL);
+  const links = new Set();
+  const canonical = [];
+  const problems = [];
+  const robots = [response.headers["x-robots-tag"]];
+  function visit(node) {
+    const attrs = Object.fromEntries((node.attrs ?? []).map(({ name, value }) => [name, value]));
+    if (node.tagName === "link" && /\bcanonical\b/i.test(attrs.rel)) canonical.push(attrs.href);
+    if (node.tagName === "meta" && /^(robots|googlebot|bingbot)$/i.test(attrs.name)) robots.push(attrs.content);
+    if (attrs.hidden !== undefined || node.tagName === "template") return;
+    if (node.tagName === "a" && attrs.href && !/\bnofollow\b/i.test(attrs.rel)) {
+      const url = new URL(attrs.href, site + path);
+      if (url.origin === site && /^\/docs(?:\/|$)/.test(url.pathname)) {
+        if (known.has(url.pathname)) links.add(url.pathname);
+        else if (!/\.\w+$/.test(url.pathname)) problems.push("unknown link " + url.pathname);
+      }
+    }
+    for (const child of node.childNodes ?? []) visit(child);
+  }
+  visit(parseHtml(response.body));
+  if (canonical.length !== 1 || canonical[0] !== site + path) problems.push("expected a single self canonical");
+  if (/\b(noindex|nofollow|none)\b/i.test(robots.join(","))) problems.push("indexing restricted");
+  edges.set(path, links);
+  if (problems.length) record("discovery", path, false, [...new Set(problems)].join(", "));
+}
+
+async function comparePage(p, seoTitleOverrides, known) {
   let local;
   try {
     local = await request(`${LOCAL}${p}`);
@@ -529,6 +558,7 @@ async function comparePage(p, seoTitleOverrides) {
     return;
   }
 
+  if (known.has(p)) checkDiscovery(p, local, known);
   const override = seoTitleOverrides.get(p);
   const expectedLocalSeoTitle = override ? normalizeWhitespace(`${override.seoTitle} - Skysay`) : null;
   if (expectedLocalSeoTitle && localTitle !== expectedLocalSeoTitle) {
@@ -715,9 +745,16 @@ async function main() {
     );
   }
 
+  const known = new Set(docPaths);
   for (const p of allPages) {
-    await comparePage(p, seoTitleOverrides);
+    await comparePage(p, seoTitleOverrides, known);
   }
+  const reachable = new Set(["/docs"]);
+  for (const path of reachable) {
+    for (const link of edges.get(path) ?? []) reachable.add(link);
+  }
+  const orphaned = docPaths.filter(path => !reachable.has(path));
+  record("reachable", "/docs", !orphaned.length, orphaned.join(", ") || "all documents linked");
 
   // The permanent redirect. Next emits 308 for `permanent: true`; that is what
   // the live site returns today, so 308 is the parity target (not 301).
