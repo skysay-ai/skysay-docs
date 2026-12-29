@@ -97,12 +97,6 @@ Skysay admits your carrier's networks automatically once a number is
 attached for incoming calls. The connection's `setup.network` reads
 `admitted` when every Skysay SIP host has applied them.
 
-Until one of the connection's numbers passes its ownership check, the
-networks stay admitted for 24 hours after you last save the connection,
-attach a number or check again. After that `setup.network` reads
-`not_admitted`; save the connection or check again to admit them for
-another 24 hours. A confirmed number keeps them admitted.
-
 ## Attach a number
 
 ```bash
@@ -130,57 +124,34 @@ curl -X POST https://api.skysay.ai/v1/sip-connections/$CONNECTION_ID/numbers \
     parts only.
   - A call with an outside audio agent costs a flat **$0.05 per minute**,
     incoming and outgoing, in full minutes. The fee is its own line on the
-    call's charges.
+    call's charges. Its [transcript](/docs/audio-stream-protocol#what-else-applies)
+    adds **$0.03 per minute**, also its own line.
 
-## Ownership check
+## Ownership
 
-Before Skysay places calls with your number as caller ID, it checks that the
-number's incoming calls really reach this connection.
+The first incoming call to a number over this connection confirms that the
+number is yours. Before that, Skysay does not place calls with the number as
+caller ID.
 
-<Diagram name="sip-trunk-ownership-check.svg" alt="To confirm the number is yours, Skysay calls it through its own carrier; your provider routes the call back to Skysay over your SIP trunk, and Skysay answers by itself and listens for the one-time code it played. Code heard means calls out with that number are allowed; a call that never arrives means your provider must send its calls to Skysay's SIP server, and a code not heard means your provider must pass keypad tones (DTMF)." />
+1. Your carrier sends a call to the number over this connection, as
+   configured above. Any caller will do: call the number yourself once.
+2. The call is answered by the number's AI agent or forwarded to your phone.
+3. The number's `ownership.status` becomes `confirmed` and
+   `outbound_allowed` becomes `true`. The workspace shows **Confirmed**.
 
-1. When you attach the number, Skysay calls it over the public phone network
-   through its own carrier.
-2. Your carrier routes the call to Skysay, as configured above. Skysay
-   answers it by itself and listens for a one-time code it plays on the
-   call. Nobody needs to pick up, and the check usually takes under a
-   minute.
-3. When the code is heard on this connection, the number's
-   `ownership.status` becomes `confirmed` and `outbound_allowed` becomes
-   `true`.
+Until then `ownership.status` reads `not_confirmed` (**Waiting for the first
+incoming call** in the workspace), and outgoing calls with that caller ID are
+refused with `sip_ownership_not_confirmed`. Incoming calls work as soon as the
+number is attached.
 
-Until then, outgoing calls with that caller ID are refused with
-`sip_ownership_not_confirmed`. Incoming calls work as soon as the number is
-attached.
-
-If the check fails, `ownership.last_check` reads `failed` with a reason:
-
-- `not_received`: the check call did not reach this connection. Make sure
-  your carrier sends the number's incoming calls to the Skysay SIP host from
-  the networks on the connection.
-- `code_not_heard`: the call arrived but the code did not. Make sure your
-  carrier passes keypad tones on the call, either as RFC 2833 events or as
-  audio tones.
-- `connection_paused`: the call arrived while the connection was paused
-  for unusual call volume, so it was refused like any call. Nothing needs
-  fixing on the carrier side: check again once the connection has resumed.
-
-Fix the route, then check again:
-
-```bash
-curl -X POST https://api.skysay.ai/v1/sip-connections/$CONNECTION_ID/numbers/$NUMBER_ID/ownership-checks \
-  -H "Authorization: Bearer $SKYSAY_API_KEY"
-```
-
-Checks are rate limited per number and per workspace; a refusal says when
-to try again. Changing the connection's source networks or carrier host
-means every number needs a new check.
+A call that Skysay refuses does not confirm the number: a call while the
+connection is paused, a call to a suspended workspace or number, or a call
+that arrives over another connection. A confirmed number stays confirmed when
+you later change the connection's networks or carrier host.
 
 A number attached for outgoing calls only cannot be confirmed by a call,
-because its incoming calls go elsewhere. Contact support to confirm it.
-
-During a check's two-minute window, a call to the number from a withheld
-caller ID or from Skysay's check number is treated as the check call.
+because its incoming calls go elsewhere. Its status reads `needs_support`:
+contact support to confirm it.
 
 ## Readiness checks
 
@@ -226,7 +197,8 @@ curl -X POST https://api.skysay.ai/v1/sip-connections/$CONNECTION_ID/numbers/$NU
 
 A test call is an ordinary outgoing call from the number to `to`, answered by
 the agent `agent_id`: a Skysay-hosted agent, or an outside audio agent
-(`external_audio`), which is billed at the flat $0.05 per minute. A text
+(`external_audio`), which is billed at the flat $0.05 per minute plus $0.03
+per minute for its transcript. A text
 agent is refused with `sip_connection_needs_hosted_agent`. A test call is
 billed like any call and needs the `calls:write` scope and a confirmed number. `dial_format` is optional: it
 tries another dialled-number format for this one call without changing the
@@ -339,10 +311,6 @@ Every refusal names its reason in `error`.
   - `number_already_connected` or `sip_connection_alias_conflict` (409):
     another connection or workspace already holds the number or its digits;
   - `sip_connection_number_limit_reached` (409).
-- **The ownership check:**
-  - `sip_ownership_check_in_progress` (409);
-  - `sip_ownership_check_rate_limited` or `sip_ownership_check_busy` (429,
-    with `retry_after_seconds`).
 - **Readiness checks:**
   - `sip_connection_probe_in_progress` (409), `sip_connection_probe_rate_limited`
     or `sip_connection_probe_busy` (429): the reachability check;
@@ -363,7 +331,7 @@ Every refusal names its reason in `error`.
   reason, for example `sip_connection_host_not_public` when the carrier host
   stopped resolving to public addresses, or `sip_connection_setup_busy`
   while another setup holds the platform's lock (`setup.state` reads
-  `pending`; saving again or "Check again" retries).
+  `pending`; saving again retries).
 - **Calls:**
   - outbound from a number that is not confirmed is refused with
     `sip_ownership_not_confirmed`;

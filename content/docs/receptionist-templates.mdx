@@ -1,0 +1,78 @@
+---
+title: Receptionist and law firm starter templates
+description: Ready-to-use inbound receptionist templates for clinics, real estate, salons, gyms, auto workshops, and US law firm practice-area intake, selectable in the workspace, REST API, and MCP.
+icon: ViewGrid
+---
+
+# Receptionist and law firm starter templates
+
+Skysay ships active starter templates for common inbound front-desk and legal intake workflows so you can launch an agent in minutes without writing prompts from scratch.
+
+Every template is data-only: it seeds a starter name, opening message (`begin_message`), working instructions (`system_prompt`), and suggested knowledge and tool hints. Your agent's language always remains an explicit choice, and applying a template never attaches knowledge bases, authorizes tools, buys phone numbers, or publishes automatically.
+
+## Available templates
+
+### Vertical receptionists (English and Arabic ready)
+
+| Template ID (`preset_id`) | Category | Best for | Key guardrails |
+| --- | --- | --- | --- |
+| `clinic_receptionist` | `receptionist` | Medical, dental, dermatology, and veterinary clinics | Takes visit, reschedule, and cancellation requests; explicitly refuses medical advice, diagnosis, or dosage recommendations; directs emergencies to emergency services and transfers when a transfer tool is configured |
+| `real_estate_receptionist` | `receptionist` | Brokerages, agencies, and property managers | Qualifies buyers, tenants, and landlords by community, budget, and timeline; captures listing references and viewing slots without inventing prices or ROI |
+| `salon_receptionist` | `receptionist` | Hair, nail, skin, and spa studios | Takes treatment requests by stylist and time window; shares cancellation and prep notes only from your approved knowledge, without inventing prices or availability |
+| `gym_receptionist` | `receptionist` | Gyms, studios, and personal training clubs | Handles trial visits, membership questions, class schedules, and freeze/cancellation callbacks |
+| `auto_service_receptionist` | `receptionist` | Dealership service desks, workshops, and tyre centers | Captures vehicle make, model, plate or VIN, and service request; flags roadside breakdowns for priority desk callback or transfer |
+
+### US law firm intake (English and Spanish ready)
+
+Every law firm intake template's starter opening message carries an AI disclosure and a no-legal-advice notice. Each template checks whether the caller is already represented, politely pauses callers who start sharing sensitive or adverse facts on the intake line, and triages urgent deadlines or custody situations, transferring to a person when a transfer tool is configured.
+
+| Template ID (`preset_id`) | Category | Practice area | Urgent transfer triggers |
+| --- | --- | --- | --- |
+| `law_personal_injury_intake` | `legal` | Motor vehicle, slip-and-fall, workplace, and serious injury | Active hospitalization, immediate scene or evidence preservation needs, approaching filing deadlines |
+| `law_immigration_intake` | `legal` | Visas, family petitions, asylum, and removal defense | Current ICE detention, recent immigration arrest, deportation orders, imminent court dates |
+| `law_family_intake` | `legal` | Divorce, custody, support, and domestic matters | Immediate safety concerns, emergency protective orders, imminent custody hearings |
+| `law_criminal_defense_intake` | `legal` | Misdemeanor, felony, DUI, and arrest defense | Caller or family member currently in police custody, active warrant, arraignment within 48 hours |
+
+## Workspace setup
+
+Open **Agents -> New AI agent** in the workspace. Use the category filter tabs (**All**, **General**, **Receptionist**, **Law firm**) to browse the starter catalog, pick any template tile, choose your opening language, add your business notes or documents, and generate or customize the agent instructions before choosing a voice.
+
+## REST API
+
+### List active starter templates
+
+Requires the `agents:read` scope. Supports `locale`, `category` (`all`, `general`, `receptionist`, `legal`), and `include_scenarios=true` to inspect the scripted starter simulation scenarios for each vertical or law firm template.
+
+```bash
+curl -sS "https://api.skysay.ai/v1/agent-templates?locale=en&category=receptionist&include_scenarios=true" \
+  -H "Authorization: Bearer $SKYSAY_API_KEY"
+```
+
+### Create an agent from a template
+
+Pass `preset_id` to `POST /v1/agents` (requires `agents:write`). Missing `name`, `begin_message`, and `system_prompt` fields are filled from the active template; any field you send explicitly overrides the starter default.
+
+```bash
+curl -sS -X POST "https://api.skysay.ai/v1/agents" \
+  -H "Authorization: Bearer $SKYSAY_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "organization_id": "org_123",
+    "project_id": "proj_123",
+    "preset_id": "clinic_receptionist",
+    "name": "Jumeirah Dental Reception",
+    "mode": "hosted",
+    "language": "en"
+  }'
+```
+
+## MCP parity
+
+The same workflow is available through the hosted MCP server:
+
+- `list_agent_templates` (`agents:read`, read-only): returns the bounded active template catalog with optional `locale`, `category`, and `include_scenarios` filters.
+- `create_agent` (`agents:write`): accepts `preset_id` alongside `project_id`, `name`, `mode`, and `language` to seed the starter prompt and opening message.
+
+## Starter simulation scenarios
+
+Each vertical receptionist template includes 10 scripted caller scenarios (English and Arabic) covering, across the set, bookings, cancellations, pricing boundaries, urgent escalations, and no-medical-advice guardrails. Each US law firm template includes 12 scripted caller scenarios (English and Spanish) covering opening disclosures, legal-advice refusals, already-represented callers, adverse-facts stops, angry callers, and urgent warm transfers. Fetch them with `include_scenarios=true` to seed your [Simulations Lab](/docs/simulations-lab) test suites before going live.

@@ -5,15 +5,16 @@ icon: Codepen
 ---
 
 Use OpenAI Agents SDK with hosted Skysay MCP to inspect a workspace and,
-when separately configured and approved, operate calls and SMS. Start with one
-read-only tool; no private repository or phone-carrier account is needed.
+when separately configured and approved, operate calls and SMS. The example verifies workspace access or checks number types and calling and SMS support
+for one country. Each mode calls a single read tool; no private repository or phone-carrier account is needed.
 
 <Diagram name="assistant-and-voice-agent.svg" alt="Your AI assistant (an MCP client such as Claude Code, Codex or Grok Bot, or your app's agent) configures and operates Skysay through Skysay MCP, which checks your key or OAuth scopes, and you approve each paid call, SMS or number. The person on the call hears your voice agent, hosted in Skysay or your own audio integration, never your assistant." />
 
 ## Prerequisites
 
 - Python 3.13 and uv; a Skysay workspace.
-- A workspace key with `account:read`, held in `SKYSAY_API_KEY` through your
+- A workspace key with `account:read` for the default check, or `coverage:read`
+  for the country lookup. Put the key in `SKYSAY_API_KEY` through your
   local environment or secret manager. Never commit it or paste it into chat.
 - No OpenAI key is needed for the default transport probe. The optional
   model-mediated mode needs your own securely configured `OPENAI_API_KEY`.
@@ -38,57 +39,34 @@ virtual environment. The combined sample installs both SDKs for reproducibility.
 
 ## Connect and verify a tool result
 
-Save the following as `openai_agent.py`. The default run initializes MCP,
-limits the model-visible tools to `account_overview`, and calls that tool
-directly. It does not request model inference or print account contents.
-
-```python
-"""Inspect Skysay through OpenAI Agents SDK. Default mode makes no model call."""
-import argparse
-import asyncio
-import os
-from agents import Agent, Runner, set_tracing_disabled
-from agents.mcp import MCPServerStreamableHttp, create_static_tool_filter
-
-URL = 'https://api.skysay.ai/mcp/read-only'
-
-def connection_params():
-    return {'url': URL, 'headers': {'Authorization': f"Bearer {os.environ['SKYSAY_API_KEY']}"}, 'timeout': 15}
-
-async def main(ask_model=False):
-    set_tracing_disabled(True)  # Account/tool content must not enter hosted traces.
-    async with MCPServerStreamableHttp(name='skysay', params=connection_params(),
-            tool_filter=create_static_tool_filter(allowed_tool_names=['account_overview']),
-            max_retry_attempts=0) as server:
-        tools = await server.list_tools()
-        if [tool.name for tool in tools] != ['account_overview']:
-            raise RuntimeError('Expected the account_overview tool; check the endpoint and permissions.')
-        result = await server.call_tool('account_overview', {})
-        if result.is_error:
-            raise RuntimeError('Account read refused; check account:read and the workspace credential.')
-        print('Connected: account_overview succeeded. No phone action was performed.')
-        if ask_model:
-            agent = Agent(name='Workspace reader',
-                instructions='Use account_overview to confirm the workspace is accessible. Do not repeat private account details.',
-                mcp_servers=[server])
-            response = await Runner.run(agent, 'Confirm that my Skysay workspace is accessible.', max_turns=3)
-            print(response.final_output)
-
-if __name__ == '__main__':
-    parser = argparse.ArgumentParser()
-    parser.add_argument('--ask-model', action='store_true', help='Optional model request: requires OPENAI_API_KEY and may incur model charges.')
-    asyncio.run(main(parser.parse_args().ask_model))
-```
-
-Expected output:
+The [sample source](https://github.com/skysay-ai/skysay-docs/blob/main/examples/agent-sdks/openai_agent.py)
+uses the read-only MCP endpoint and calls `account_overview` directly.
+SDK tracing is disabled to keep workspace tool data out of hosted traces.
+A successful default run prints:
 
 ```text
 Connected: account_overview succeeded. No phone action was performed.
 ```
 
-OpenAI tracing is disabled so workspace tool inputs and results are not sent
-to hosted traces. A successful read demonstrates this key's account access;
-it does not prove that a model has used the tool.
+## Check phone-number coverage for a country
+
+Use a key with only `coverage:read`. Pass the English country name, quoting
+names with spaces:
+
+```bash
+uv run --no-sync python openai_agent.py --country "United Kingdom"
+```
+
+This mode uses the standard MCP address, `https://api.skysay.ai/mcp`, because
+the fixed read-only endpoint does not expose `get_coverage`. The sample calls
+only `get_coverage` with the country you enter. The result lists number types
+and reports incoming and outgoing calls and SMS separately. Read the
+qualifiers: an available service may require review or an SMS-enabled number.
+If the catalogue cannot confirm a number type, the sample says so.
+
+The lookup makes no model request and orders no number. It describes coverage
+at country level. Check the [requirements for the specific number type](/docs/regulated-numbers)
+before relying on it for a particular customer.
 
 ## Optional: let an agent make the read
 
@@ -115,8 +93,8 @@ Your SDK agent configures and operates Skysay. It is **not** automatically the
 voice model speaking to the person on the phone. Configure the voice agent's
 published flow before enabling real calls.
 
-Keep the initial read-only endpoint. Enabling the full MCP resource is a
-separate application change: use the least scopes for the selected tools, an
+A country lookup grants no permission to order a number. Before adding paid actions
+to your application, use the least scopes for the selected tools, an
 explicit destination/action/cost confirmation, and a server-side approval flow
 before number purchases, calls or SMS. An SDK allowlist is not an authorization
 or spending boundary. [Quickstart](/docs/quickstart#before-any-billable-action)
@@ -127,19 +105,21 @@ and arguments. This guide does not dial, text or purchase a number.
 
 - **401:** confirm the workspace key is active and present in the launching
   process. Do not print the key while debugging.
-- **Tool error / missing scope:** the initial key needs `account:read`.
+- **Tool error / missing scope:** the workspace check needs `account:read`; the country lookup needs `coverage:read`.
   Connection success alone does not prove authorization to call the tool.
 - **405 in your browser:** MCP uses POST. Opening the endpoint as a web page
   is not an initialization or tool-call test.
 - **Timeout:** check outbound HTTPS to `api.skysay.ai` and proxy configuration.
   Do not disable TLS validation.
-- **Unexpected tools:** confirm the read-only URL and use a clean example
+- **Unexpected tools:** check which mode and endpoint you selected. Use a clean example
   directory. Do not inherit unrelated MCP, shell or file tools.
 
 ## What was verified
 
-The pinned client packages were exercised against the real Skysay HTTP handler
-in an isolated local workspace with disposable credentials. No production
+The pinned OpenAI client verified the default workspace read, United Kingdom
+and Germany coverage, an unconfirmed country, and refusal with the wrong
+scope against the real Skysay HTTP handler in an isolated local workspace.
+The tests used disposable credentials. No production
 account, customer data, hosted model request, phone call, SMS or number purchase
 was used. Optional model-mediated runs above remain untested; they incur
 provider usage. This is transport/configuration acceptance, not a live-carrier

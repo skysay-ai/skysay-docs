@@ -1,4 +1,4 @@
-// Numbers → Import a number: DIDWW, DIDLogic, or your own SIP trunk.
+// Numbers → Import a number: supported carriers or your own SIP trunk.
 // Labels, hints and buttons are the workspace's own wording. Skysay's SIP
 // address is the `skysay` block every workspace gets from
 // GET /v1/sip-connections (a reserved IP; there is no host name for it).
@@ -209,7 +209,7 @@ const sipTrunk = {
       label: "Numbers",
       title: "Add your numbers",
       intro:
-        "When you add a number, Skysay calls it once through the phone network to confirm it's yours. Nobody needs to answer: the call comes back to Skysay through your carrier, and the check usually takes under a minute. Calls out always show that number as caller ID.",
+        "The first incoming call to a number through your carrier confirms it's yours. Until then it can't call out. Calls out always show that number as caller ID.",
       main: [
         {
           type: "rows",
@@ -219,13 +219,13 @@ const sipTrunk = {
               detail: "Front desk · SMS: not available on SIP trunks",
               badges: [{ text: "Confirmed", tone: "ok" }, { text: "Calls out: On" }],
             },
-            { title: NUM2, detail: "Front desk", badges: [{ text: "Checking…" }, { text: "Calls out: After the check" }] },
+            { title: NUM2, detail: "Front desk", badges: [{ text: "Waiting for the first incoming call" }, { text: "Calls out: Off until confirmed" }] },
           ],
         },
         {
           type: "text",
           muted: true,
-          text: "Ownership reads **Confirmed**, **Checking…**, **Not confirmed** (the row says why; fix it at your carrier, then **Check again**) or **Needs support** (the number takes no incoming calls here).",
+          text: "Ownership reads **Waiting for the first incoming call** until the first call to the number over this connection, then **Confirmed**. **Needs support** means the number takes no incoming calls here.",
         },
         { type: "heading", text: "Add a number" },
         {
@@ -575,13 +575,55 @@ const didlogic = {
   ],
 };
 
+const telnyxSide = (text) => ({ label: "At Telnyx", blocks: [{ type: "note", text }] });
+const telnyx = {
+  id: "telnyx", label: "From Telnyx", title: "Import a number you own",
+  lede: "Connect an active Telnyx voice number with one API key. Your carrier keeps billing its number and traffic.",
+  steps: [
+    {
+      label: "API key", title: "Import from your carrier",
+      main: [keyFields("Telnyx"), { type: "details", summary: "Where do I get my API key?", blocks: [
+        { type: "list", ordered: true, items: ["Sign in to your own Telnyx account.", "Open API Keys → Create API Key.", "Name the key Skysay, copy it, then paste it here. This grants account access."] },
+      ] }, { type: "buttons", items: [{ text: "List my numbers", primary: true }] }],
+      side: telnyxSide("Use the key for your own Telnyx account. Skysay does not keep it after setup. Account and balance restrictions still apply."),
+    },
+    {
+      label: "Choose a number", title: "Choose a number",
+      intro: "Search for a complete number or use the next page.",
+      main: [numberList("Select", true), { type: "buttons", items: [{ text: "Next page" }] }],
+      side: telnyxSide("Listing is read-only. No number is purchased and no route changes at this step."),
+    },
+    {
+      label: "What it does", title: "Choose what it should do",
+      main: [{ type: "fields", fields: [{ label: "AI agent for incoming calls", value: "Front desk" }] },
+        { type: "checks", items: [{ text: "Connect outgoing calls", checked: true }] },
+        { type: "note", text: "SMS is not connected through this voice import." },
+        { type: "buttons", items: [{ text: "Review setup", primary: true }] }],
+      side: telnyxSide("Choose a published AI agent, or set up incoming later to preserve the current route. Both directions use an existing enabled global outbound voice profile."),
+    },
+    {
+      label: "Review", title: "Review setup",
+      main: [{ type: "value", mono: false, label: "Current incoming route", value: "The connection Telnyx reports today" },
+        { type: "note", text: "Connecting incoming moves only this number to Skysay. Outgoing uses a separate dedicated connection. Telnyx bills the number, carrier traffic and applicable programmable voice usage directly; Skysay bills AI/platform usage." },
+        { type: "checks", items: [{ text: "Replace this number’s incoming route with the selected Skysay AI agent.", checked: true }] },
+        { type: "buttons", items: [{ text: "Connect this number", primary: true }] }],
+      side: telnyxSide("Do not edit the route at the same time. Existing number translation or forwarding can prevent safe setup. Other numbers and messaging profiles stay unchanged."),
+    },
+    {
+      label: "Result", title: "Check the result",
+      main: [{ type: "status", tone: "ok", title: "Number connected", lines: ["Incoming setup complete", "Outgoing configured", "SMS is not connected through this voice import."] }],
+      side: telnyxSide("Configuration checked does not mean a call has connected: test both directions. Disconnect blocks Skysay calling but leaves the Telnyx route and number unchanged; reroute at Telnyx and remove its dedicated outgoing connection to revoke carrier authorization."),
+    },
+  ],
+};
+
 const walkthrough = {
   id: "import-a-number",
   title: "Import a number",
   crumb: "Numbers / Import a number",
   defaultTab: "sip",
   note: "Example values only. Your workspace shows your own numbers and AI agents.",
-  tabs: [didww, didlogic, sipTrunk],
+  tabs: [didww, didlogic, telnyx, sipTrunk],
 };
 
 export default walkthrough;
