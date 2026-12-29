@@ -375,36 +375,59 @@ revision you reviewed.
 
 ### Let callers interrupt a knowledge answer
 
-The **Receptionist** starter gives callers three choices while they hear a
-knowledge answer. For example, a caller listening to opening hours can ask
-"Where's the parcel locker?" and hear its location. A caller who says "Could
-you repeat that?" hears the answer again without another search. "That's
-everything, goodbye" takes the call straight to the closing words.
+The **Receptionist** starter answers a question and offers more help in the
+same turn. What happens next depends on when the caller speaks.
 
-On Standard, a brief acknowledgement such as "Mm-hmm, go on" lets a paused
-answer continue. A request for a person still follows the human-request
-interrupt. These choices apply to the answer, leaving the greeting unchanged.
+| When the caller speaks | What they say | What they hear |
+| --- | --- | --- |
+| During the answer | "Mm-hmm, go on." | The paused answer continues on Standard. |
+| During or after the answer | "Thanks, where's the parcel locker?" | The location, from a new search. |
+| During or after the answer | "Could you repeat that?" | The previous answer again, using the same search result. |
+| During or after the answer | "That's everything, goodbye." | The closing words. |
+| After the offer | "Thank you." or "Yes." | A short invitation to ask another question. |
+| After the offer | "No thanks." | The closing words. |
 
-If you already use a Receptionist workflow, your saved steps stay as you
-published them. To add the same choices to your draft:
+A caller can still ask for a person. The greeting keeps its own choices.
 
-1. After **Answer from approved knowledge**, add a separate **Branch**.
-   Keep **Waits for the caller after speaking** on for the answer. Leave the
-   greeting connected to **Understand intent**.
-2. On the new branch, mark **The caller may say this while the line is still
-   playing** for each of the three routes below. Use the labels in the table
-   so the agent can distinguish a new question from a repeat or a goodbye.
-3. Keep your routes for a person and for leaving a message available after
-   the line. Leave those two routes unmarked.
-4. Test all three interruptions and a brief acknowledgement on a call.
-   Check the words the caller hears and the route in the turn evidence
-   before you publish.
+#### Update an existing Receptionist
 
-| Route label | Destination |
-| --- | --- |
-| Asks a new question, even about another topic, or declines a transfer and wants help here | **Search knowledge base** |
-| Explicitly asks to hear this answer again without asking a new question | **Answer from approved knowledge** |
-| Says goodbye or clearly ends this call. After the full offer of more help, also declines it. Thanks alone is not goodbye | A **Say** step with "Thank you for calling." Turn off waiting on that step and connect it to an **End** step with "Goodbye." |
+Your saved workflow keeps its steps until you edit and publish a draft.
+To give callers the same choices as the starter, open your draft and leave
+the greeting connected to **Understand intent**.
+
+1. In **Answer from approved knowledge**, turn off **Waits for the caller
+   after speaking**. Replace the combined answer and question with the
+   [knowledge result line](#speak-a-result) below. Keep the search step's
+   error path to **Take a message**.
+2. Connect the answer to a **Tell / say** step named **Offer more help**.
+   Enter "What else can I help with, if anything?" and turn on **Waits for
+   the caller after speaking**. The caller hears both lines before the
+   workflow waits for a reply.
+3. Connect **Offer more help** to a separate **Branch** named **After the
+   answer**. If your draft already has that branch, reuse it.
+4. Set up the six routes below. Check **The caller may say this while the
+   line is still playing** only for the three marked **Yes**.
+5. Test a new question, a repeat and a goodbye during the answer. Then try
+   "Thank you", "Yes" and "No thanks" after the offer. Listen to the replies
+   and check the route in the turn evidence before publishing.
+
+| Route label | Destination | While speaking |
+| --- | --- | --- |
+| Asks a new question, even about another topic, or declines a transfer and wants help here | **Search knowledge base** | Yes |
+| Explicitly asks to hear this answer again without asking a new question | **Answer from approved knowledge** | Yes |
+| Says goodbye or clearly ends this call. Only after the full offer, also declines more help, including a bare no or no thanks. Thanks alone is not goodbye | **Thank the caller** | Yes |
+| Only acknowledges, says thanks, needs a moment or wants more help without asking a question yet. Excludes a decline | **Offer more help** | No |
+| Wants a person | **Transfer to reception** | No |
+| Wants to leave a message | **Take a message** | No |
+
+For **Thank the caller**, use a **Tell / say** step with "Thank you for
+calling." Turn off waiting and connect it to an **End** step that says only
+"Goodbye." If your existing ending already thanks the caller, create a
+separate **End** here so the caller hears the thanks once.
+
+The default limit is three visits per step. The first offer and two more
+invitations use all three visits to **Offer more help**. The caller can still
+say goodbye after the third offer.
 
 ### Payment reminder identity clarification
 
@@ -1450,10 +1473,12 @@ For example, with a workflow that protects the balance:
 
 A step's results are values in the `tool.` namespace that later lines of the
 workflow can say. They are optional, so a line says one inside its own section,
-as with any optional [call variable](#call-variables):
+as with any optional [call variable](#call-variables). The knowledge line
+includes words to say if the result is empty. Put any question for the
+caller in the following step so a retry repeats just the question.
 
 ```text
-{{#tool.knowledge_answer}}{{tool.knowledge_answer}}{{/tool.knowledge_answer}} Is there anything else I can help with?
+{{#tool.knowledge_answer}}{{tool.knowledge_answer}}{{/tool.knowledge_answer}}{{^tool.knowledge_answer}}I don't have that information.{{/tool.knowledge_answer}}
 ```
 
 ```text
