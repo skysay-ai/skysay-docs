@@ -45,6 +45,7 @@ languages** picker offers those languages. See
 | Deepgram Nova-3 | Every call language | English, Tamil | Skysay or your supported credential |
 | Azure Realtime | Every call language Skysay has an Azure regional tag for | English, Sinhala | Skysay only |
 | Soniox STT-RT v6 | Every call language | English | Skysay or your supported credential |
+| Soniox STT-RT v6 ([EU](/docs/eu-processing)) | Every call language | — | Skysay only |
 | OpenAI GPT-Live Transcribe | Every call language | English | Skysay only |
 
 GPT-Live Transcribe is a finite **workflow listener**. It is not offered as a
@@ -94,6 +95,13 @@ ends; before then nothing is said or disclosed and the workflow does not move to
 another step. The extra listening is billed as listener audio: up to 0.95
 seconds more per caller turn. GPT-Live Transcribe finalizes only when the turn
 ends, so with it the workflow decides after the hold, as before.
+
+A caller can say several short things in a row, such as “Yes.”, “Hello?” and
+“Are you still there?”. Skysay takes in up to four at once, and the workflow
+receives them in the order they were said, so the next step can come a few
+seconds later. If a fifth begins while the four before it are still being
+taken in, the call ends. A caller who has already been transferred and is
+talking to a person stays connected.
 
 ### Questions that need a longer answer
 
@@ -210,6 +218,10 @@ so renaming a label never changes execution identity. Moving nodes, zooming,
 or collapsing groups changes layout metadata only — the compiled contract is
 proven independent of everything visual.
 
+An **Action** step asks the caller to confirm before it acts. An **Outcome**
+can be recorded as soon as a route reaches it, so put a question in front of a
+result that is costly or hard to undo, such as recording a cancellation.
+
 **Global interrupts** — wrong party, dispute, hardship, cease contact,
 callback, human request, language change — are configured once on a separate
 rail. They can preempt any ordinary step, and when a caller's utterance
@@ -267,6 +279,29 @@ before. Wrong party and cease contact are always checked on their own and still
 preempt any route. When a read tool sits between the line and the branch, the
 branch decides after that step, separately, as before.
 
+**When the decision is that none of your routes fits** a reply to such a spoken
+line, and no interrupt applies, the agent repeats the line. It says *"Sorry, I
+didn't catch that."* first, if the published version has that apology in the
+call's language and both fit the length limit for one line. The call's workflow
+path shows the reason `no_route_fits`. A reply that is no answer at all, such as
+a request to repeat, also repeats the line, but without the apology and with the
+reason `abstain`. This also applies to workflows you have already published.
+
+Each repeat counts as a visit to that step (`max_visits_per_step`, 3 by
+default), together with its earlier visits. When the visits are used up, the run
+fails with `MAX_VISITS_EXHAUSTED`, and the call ends. If the published version
+has the platform's failure message, the agent says it first; the goodbye of your
+end step is not used. A step in a [question group](#ask-one-question-over-several-steps)
+whose presentations are used up is not repeated: the run continues at the group's
+`on_exhausted` step. The run's turn limit can end it earlier.
+
+Give replies you expect, such as "No, that's all.", a route of their own.
+
+The **Payment reminder** templates have no route for a caller who is finished,
+such as "Okay, thanks, bye." The agent may then apologize and ask the question
+again. If such replies use up the step's visits, the call ends without a recorded
+outcome. Add a route for them before you publish.
+
 **Language change on an agent that follows the caller.** When the caller
 speaks, or asks for, another language the agent publishes, the call switches to
 that language and the same reply is still decided against your routes: a
@@ -319,8 +354,8 @@ The rules, which validation enforces:
   leads to directly, can be marked. Unmarked routes are never offered over a
   line.
 - A marked route can't be one of the step's `verified_routes`, and can't be on
-  a step that checks a protected value. A statement over a line never confirms
-  who the caller is.
+  a step that checks a protected value. Taking a marked statement route never
+  confirms who the caller is.
 - A marked route may lead only to a spoken line, a Branch, a Read tool step, or
   an Ask step that does not verify identity. It may not lead straight to an
   action (a write, a transfer or an SMS), an outcome or an end; reach those
@@ -473,9 +508,10 @@ who keeps talking over three steps can hear the question up to nine times. A
   confirmation then takes its route as usual. A stop request, a wrong-person
   reply and the other global interrupts are decided first, so a spent group
   never holds them back.
-- A presentation the caller talked over still counts toward the limit, but it
-  never confirms anyone. Only an answer to a question the caller heard in full
-  can.
+- A presentation that has started counts toward the limit, also when the
+  caller talks over it. Words taken as an interruption never confirm anyone. A
+  reply that counts as an answer can, even on the last allowed presentation
+  and, on Standard, even when it overlaps the question's last words.
 - Protected values follow the same rule as everywhere else: `on_exhausted` and
   the steps after it may not say one the group's steps have not released.
 
@@ -608,6 +644,20 @@ you publish; drafts never affect live traffic. Restoring an old version copies
 it into a new draft — history is never rewritten — and version history shows
 what changed between versions.
 
+Skysay translates your workflow's lines into each published language when you
+publish, and when you start a Talk or Phone test of the draft. If you publish
+again without changing a line, the translations stay as they are.
+
+- **What is reused:** the translations in the published version, or those from
+  your latest Talk or Phone test of the draft.
+- **How to get a new translation:** change the wording of the line, then test or
+  publish. When you change, add or remove a line, all lines written in the same
+  language are translated again, into every published language. For example, if
+  you rephrase one question in an English workflow, all its English lines are
+  translated again, so listen to them in a test before you publish.
+- **When Skysay translates again without a change from you:** if Skysay has
+  updated how it translates, the next test or publish translates all lines again.
+
 ## Spoken workflow calls
 
 A phone call, a Phone test or a Talk test that runs a workflow needs two
@@ -692,6 +742,7 @@ Test your own languages before you launch.
 | Listener | Deepgram Nova-3 (`nova-3`) | Every call language | English, Tamil |
 | Listener | Azure AI Speech real-time transcription | Every call language Skysay has an Azure regional tag for | English, Sinhala |
 | Listener | Soniox Real-time v6 (`stt-rt-v6`) | Every call language | English |
+| Listener | Soniox Real-time v6 on [Soniox EU](/docs/eu-processing) (`stt-rt-v6`) | Every call language | — |
 | Listener | OpenAI GPT-Live Transcribe (`gpt-live-transcribe`) | Every call language | English |
 | Voice (Standard) | ElevenLabs Flash v2.5 (`eleven_flash_v2_5`) | The languages ElevenLabs lists for the model | English |
 | Voice (Standard) | Azure AI Speech neural voices | All the languages it lists | Sinhala, English |
@@ -766,8 +817,14 @@ Which languages count:
 On both engines the workflow decides the route; GPT-Live's wording never
 changes which step comes next.
 
-On both engines, words the caller says before a step's line has been heard in
-full are never an answer to it.
+On both engines, once Skysay has marked the current question complete, a reply
+can count if the detected start of the caller's turn is at or after the
+question's completion boundary. On Standard, the reply can include words spoken
+over the end of the question. On GPT-Live 1.1, Skysay marks a question complete
+only after a short silence following its last words, so a reply given right
+after the question is still an interruption, and the question can be asked
+again. On both engines, a turn whose detected start is earlier than the
+boundary follows the interruption rules below.
 
 On **Standard**, a line pauses as soon as the caller makes a sound over it. A
 cough or line noise lets it go on. When the caller's words take one of the
@@ -874,9 +931,12 @@ has been heard in full. Then:
 
 - **The agent asks the same question again, after a short apology.** The
   apology is *"Sorry, I didn't catch that."*, said in the call's language. Like
-  the workflow's own lines, it is rendered into each published language when you
-  publish. A version published before the apology existed asks the question
-  again without it until you publish it again.
+  the workflow's own lines, it is rendered into each published language when
+  you publish. A version published before the apology existed asks the question
+  again without it until you publish it again. The same apology opens the
+  repeat when the caller's words were recognised but none of your routes fits
+  them, if it fits the length limit with the line; those repeats count as
+  visits to the step, not here.
 - **It asks again at most twice in a row for one question.** The third time,
   the workflow run fails with `fail_reason` `NO_WORDS_EXHAUSTED`. The agent says
   the workflow's goodbye line (see
@@ -1275,7 +1335,7 @@ tools for it. A step can run one of these:
 | --- | --- | --- |
 | **Search the knowledge base** | Searches the knowledge bases attached to the AI agent for the caller's question and quotes the documents' own sentences that answer it. | `{{tool.knowledge_answer}}`: whole sentences of the documents, exactly as written and in the documents' language |
 | **Check calendar availability** | Asks the AI agent's calendar for free times in the range the caller asked about. | `{{tool.available_times}}`: up to three offered times with their dates, said in the call's language with the calendar's time zone |
-| **Book an appointment** | An Action books one offered time after its built-in read-back and confirmation. | Five outcome routes; the read-back says what, when and for whom in about eight seconds. |
+| **Book an appointment** | An Action books one offered time after its built-in read-back and confirmation. | Five outcome routes; the read-back says the name, and the weekday, date and time of the selected start in the calendar's time zone. |
 | **Integration or webhook tool** | Read tools use **Read tool**; write tools use **Action** and require confirmation. | Reads expose the declared `{{tool.<key>}}` result values. Writes follow receipt outcome routes. |
 
 A tool runs only if the AI agent has it. Nothing is attached for you: the
@@ -1397,7 +1457,10 @@ availability. Its confirmation is built in, as for every other write. Connect
 for an uncertain provider result and must not claim the booking succeeded.
 
 The platform freezes the selected offer, caller details and calendar
-configuration, reads the entire booking back, and asks one yes/no question. A
+configuration. The read-back says the caller's name and the weekday, date and
+clock time of the selected start in the calendar's time zone, and asks one
+yes/no question; see
+[Before an appointment is booked](/docs/business-actions#before-an-appointment-is-booked). A
 later unconditional yes authorizes those details. An unclear answer gets one
 clarification; changes need a new read-back and yes. There is no timing-based
 shortcut or model-supplied confirmation flag.
