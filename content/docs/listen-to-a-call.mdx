@@ -1,0 +1,237 @@
+---
+title: Listen to a running call
+description: Hear a call while it runs, in the workspace or in your own system, with the caller and the AI agent as two separate audio streams.
+icon: HeadsetBolt
+---
+
+You can hear a call while it is still going on. In the workspace, one click
+plays both sides. Your own system, for example a CRM, can receive the same call
+as two labelled audio streams: one with the caller, one with the AI agent.
+
+<Diagram name="listen-to-a-call.svg" alt="The caller and the AI agent talk on a call. Skysay copies what each of them says into two separate streams, caller and ai. A colleague hears both in the Calls page of the workspace, and your own system receives them over a WebSocket or with a LiveKit client. Nothing goes back: a listener cannot speak or change the call. When a person takes the call, listening stops." />
+
+Listening is one way. A listener cannot speak, press keys, or change what the
+AI agent does. To speak with the caller yourself,
+[take the call over](/docs/take-over-a-call).
+
+## In the workspace
+
+1. Open **Calls** and choose a call that is in progress.
+2. Choose **Listen**. The sound starts within about ten seconds.
+3. Choose **Stop listening**, or close the panel.
+
+If the browser holds the sound back, choose **Turn on sound**. The
+[live transcript](/docs/read-call-evidence#read-along-while-a-call-runs) is on
+the same panel, so you can read along while you listen.
+
+## Tell people that somebody may listen
+
+Nobody on the call hears the listener, and Skysay does not announce one. Many
+countries require that callers are told, and some that staff are. Decide what
+your notice has to say, and put it in the AI agent's greeting or in the notice
+you already give. Each start is written to the
+[audit log](/docs/rest-endpoints) as `call.listening_started`, with who started
+it.
+
+## In your own system
+
+<Callout title="WebSocket delivery is not switched on yet">
+A start with `"delivery": "websocket"` answers `503` for now. Until it is
+switched on, leave `delivery` out and connect
+[with a LiveKit client](#with-a-livekit-client). The key, renewing and stopping
+are the same.
+</Callout>
+
+### Create a key that may listen
+
+Listening has its own permission, `calls:listen`. A key also needs
+`recordings:read`, and `calls:read` to find running calls. `calls:listen` is
+granted only by name: the bundles `all`, `all-read` and `all-write` do not
+include it. Create the key under **API keys**, or see
+[Authentication](/docs/authentication).
+
+### Start, renew, stop
+
+| Step | Request |
+| --- | --- |
+| Start | `POST /v1/calls/{call_id}/listen-sessions` with `{"delivery": "websocket"}` |
+| Renew, every 10 seconds | `POST /v1/calls/{call_id}/listen-sessions/{session_id}/renew` |
+| Stop | `POST /v1/calls/{call_id}/listen-sessions/{session_id}/end` |
+
+The answer to a start says where to connect:
+
+```json
+{
+  "session_id": "listen_...",
+  "call_id": "call_...",
+  "delivery": "websocket",
+  "url": "wss://...",
+  "token": "...",
+  "tracks": ["caller", "ai"],
+  "lease_seconds": 30,
+  "renew_seconds": 10
+}
+```
+
+Connect within 30 seconds. Open `url` as a WebSocket with the subprotocol
+`skysay.listen.v1` and the header `Authorization: Bearer <token>`. A token opens
+one connection; to connect again, start a new session.
+
+A session that is not renewed ends after 30 seconds. When a renewal is refused
+because of the call, the audio stops, normally at once. When the key itself is refused,
+for example because you revoked it, the audio stops when those 30 seconds are over.
+
+### What you receive
+
+Every message is JSON text. `start` comes first:
+
+```json
+{
+  "type": "start",
+  "protocol": "skysay.listen.v1",
+  "session_id": "listen_...",
+  "streams": ["caller", "ai"],
+  "encoding": "pcm_s16le",
+  "sample_rate": 8000,
+  "channels": 1
+}
+```
+
+Then `media`, about ten times a second for each side:
+
+```json
+{
+  "type": "media",
+  "stream": "caller",
+  "sequence": 12,
+  "offset_ms": 14820,
+  "gap_ms": 0,
+  "audio": "<base64>"
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `stream` | `caller` is the person on the phone, whoever placed the call. `ai` is the AI agent, as it was played to them. The two are never mixed. |
+| `sequence` | Counts up by one for each side. A missing number means audio was lost. |
+| `offset_ms` | Where this piece begins, counted from the start of the recording. Use it to line the two sides up. |
+| `gap_ms` | Time since the previous piece of this side in which nothing was sent. Fill it with silence if you write a file. |
+| `audio` | 16-bit little-endian samples, 8,000 a second, one channel, in base64. |
+
+The last message is `stop` with a `reason`, and the connection closes:
+
+| Reason | What happened | Close code |
+| --- | --- | --- |
+| `audio_ended` | The call ended, a person took it, or the session ended. | 1000 |
+| `no_audio` | No audio came within 25 seconds. | 4404 |
+| `too_slow` | Your program read too slowly and fell about five seconds behind. | 4408 |
+| `refused` | The token was not accepted. | 4401 |
+| `shutting_down` | Skysay is restarting this service. Start a new session. | 1001 |
+
+A program that stops reading can lose the connection without the `stop` message.
+
+### Example: keep the two sides apart
+
+This Python program listens to one running call and writes `caller.wav` and
+`ai.wav`, both starting at the same moment. It needs `pip install aiohttp`.
+
+```python
+import asyncio, base64, json, os, sys, wave
+import aiohttp
+
+API = os.environ.get("SKYSAY_API", "https://api.skysay.ai")
+HEADERS = {"Authorization": f"Bearer {os.environ['SKYSAY_API_KEY']}"}
+
+
+async def renew(http, session_url, seconds):
+    while True:
+        await asyncio.sleep(seconds)
+        async with http.post(f"{session_url}/renew", headers=HEADERS) as answer:
+            if answer.status == 409:
+                print("listening ended:", (await answer.json())["reason"])
+                return
+
+
+async def listen(call_id):
+    sessions = f"{API}/v1/calls/{call_id}/listen-sessions"
+    sides, first = {"caller": bytearray(), "ai": bytearray()}, None
+    async with aiohttp.ClientSession() as http:
+        async with http.post(sessions, headers=HEADERS, json={"delivery": "websocket"}) as answer:
+            session = await answer.json()
+            if answer.status != 201:
+                sys.exit(f"cannot listen: {session}")
+        session_url = f"{sessions}/{session['session_id']}"
+        renewing = asyncio.create_task(renew(http, session_url, session["renew_seconds"]))
+        try:
+            async with http.ws_connect(session["url"], protocols=("skysay.listen.v1",),
+                                       headers={"Authorization": f"Bearer {session['token']}"}) as ws:
+                async for message in ws:
+                    event = json.loads(message.data)
+                    if event["type"] == "media":
+                        first = event["offset_ms"] if first is None else first
+                        side = sides[event["stream"]]
+                        # Two bytes a sample, eight samples a millisecond: put it where it belongs.
+                        start = max(len(side), (event["offset_ms"] - first) * 16)
+                        side.extend(bytes(start - len(side)) + base64.b64decode(event["audio"]))
+                    elif event["type"] == "stop":
+                        print("stopped:", event["reason"])
+        finally:
+            renewing.cancel()
+            await http.post(f"{session_url}/end", headers=HEADERS)
+    for name, pcm in sides.items():
+        with wave.open(f"{name}.wav", "wb") as file:
+            file.setnchannels(1), file.setsampwidth(2), file.setframerate(8000)
+            file.writeframes(pcm)
+
+
+asyncio.run(listen(sys.argv[1]))
+```
+
+Find a running call with `GET /v1/calls`: its `status` is `in_progress`.
+
+### With a LiveKit client
+
+Leave `delivery` out, or send `"livekit"`, and connect any
+[LiveKit client](https://docs.livekit.io/home/client/connect/) to `url` with
+`token`. You receive two audio tracks named `caller` and `ai`. This suits a page
+that plays the call. The LiveKit tracks are compressed on the way; the WebSocket
+sends the recorded samples unchanged. Leave the room yourself if no track
+arrives within 25 seconds.
+
+### From an AI assistant
+
+The MCP tools `start_call_listening`, `renew_call_listening` and
+`end_call_listening` do the same. When you connect an assistant, the permission
+is called **Listen to live calls** and starts unticked.
+
+## When you cannot listen
+
+A start or a renewal is refused with `409` and a `reason`:
+
+| Reason | Why |
+| --- | --- |
+| `not_in_progress` | The call has not started yet, or is over. |
+| `handed_over` | A person has taken the call. Listening stops the moment they answer, before the AI agent introduces the caller. |
+| `call_listener_limit` | Two people or systems already listen to this call. |
+| `organization_listener_limit` | The workspace already has 20 listeners. |
+| `private_keypad_values` | The AI agent types a private value on phone menus, that is, a [call variable](/docs/call-variables) with a keypad setting. |
+| `self_hosted_gateway` | The call runs on a self-hosted gateway, so its audio stays there. |
+| `no_ai_agent` | No AI agent is on the call, for example one forwarded to a phone number. |
+| `homepage_demo` | The call is a demo on Skysay's homepage. |
+| `listening_ended` | On a renewal: the session had already ended. Start a new one. |
+
+Listening is also paused while reading recordings is paused for the workspace
+(`423`). Client portals cannot listen.
+
+## Good to know
+
+- Audio starts with the next check the call makes, about every five seconds. If
+  you start in the last seconds of a call, you may hear nothing.
+- While an outgoing call still rings you may hear the ringing tone, an
+  announcement from the phone company, or nothing yet.
+- The audio is 8 kHz, like the phone line and the recording.
+- With an AI agent on [your own audio service](/docs/audio-stream-protocol), `ai`
+  is whatever your service sends.
+- Listening costs nothing extra.
+- Skysay keeps no copy for the listener. The recording follows your
+  [recording settings](/docs/read-call-evidence) as before.
