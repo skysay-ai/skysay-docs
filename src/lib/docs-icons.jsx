@@ -16,6 +16,7 @@ import {
   Book,
   BookStack,
   Brain,
+  Building,
   PlugTypeA,
   ChatBubbleEmpty,
   ChatPlusIn,
@@ -85,6 +86,7 @@ import {
   AntennaSignal,
   CableTag,
   MagicWand,
+  Mail,
   Podcast,
   SineWave,
   SoundHigh,
@@ -177,6 +179,7 @@ const ICONS = {
   PlaySolid,
 
   // --- Guides ---
+  Building,
   ViewGrid,
   Link,
   ShareAndroid,
@@ -203,6 +206,7 @@ const ICONS = {
   Headset,
   HeadsetBolt,
   HeadsetHelp,
+  Mail,
   HelpCircle,
   DocMagnifyingGlass,
   DatabaseSearch,
