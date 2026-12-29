@@ -209,7 +209,7 @@ const sipTrunk = {
       label: "Numbers",
       title: "Add your numbers",
       intro:
-        "When you add a number, Skysay calls it once through the phone network to confirm it's yours. Nobody needs to answer: the call comes back to Skysay through your carrier, and the check usually takes under a minute. Calls out always show that number as caller ID.",
+        "The first incoming call to a number through your carrier confirms it's yours. Until then it can't call out. Calls out always show that number as caller ID.",
       main: [
         {
           type: "rows",
@@ -219,13 +219,13 @@ const sipTrunk = {
               detail: "Front desk · SMS: not available on SIP trunks",
               badges: [{ text: "Confirmed", tone: "ok" }, { text: "Calls out: On" }],
             },
-            { title: NUM2, detail: "Front desk", badges: [{ text: "Checking…" }, { text: "Calls out: After the check" }] },
+            { title: NUM2, detail: "Front desk", badges: [{ text: "Waiting for the first incoming call" }, { text: "Calls out: Off until confirmed" }] },
           ],
         },
         {
           type: "text",
           muted: true,
-          text: "Ownership reads **Confirmed**, **Checking…**, **Not confirmed** (the row says why; fix it at your carrier, then **Check again**) or **Needs support** (the number takes no incoming calls here).",
+          text: "Ownership reads **Waiting for the first incoming call** until the first call to the number over this connection, then **Confirmed**. **Needs support** means the number takes no incoming calls here.",
         },
         { type: "heading", text: "Add a number" },
         {
