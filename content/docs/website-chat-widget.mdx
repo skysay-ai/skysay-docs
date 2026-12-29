@@ -1,0 +1,95 @@
+---
+title: Website chat widget
+description: Embed a hosted AI agent as a website text chat widget with live SSE replies, human takeover, RTL support, and Switch to Voice handoff.
+icon: ChatBubbleCheck
+---
+
+Skysay lets you embed any hosted AI agent with an enabled public link as a website text chat widget at `/embed/chat/<slug>`. Conversations flow directly into the shared Messages inbox so staff can monitor, take over, and reply in real time while the visitor stays connected over SSE.
+
+## One-line embed snippet
+
+Add the `<skysay-agent>` tag and the Skysay embed script to any website:
+
+```html
+<skysay-agent link="aurora-clinic" mode="both" position="launcher"></skysay-agent>
+<script src="https://skysay.ai/embed.js" async></script>
+```
+
+### Supported attributes
+
+| Attribute | Values | Default | Notes |
+| --- | --- | --- | --- |
+| `link` | Public link slug | Required | Matches the agent's public link slug. |
+| `mode` | `voice`, `chat`, `both` | `voice` | `chat` renders text chat only; `both` renders text chat with a Switch to Voice control. |
+| `position` | `inline`, `launcher` | `inline` | `launcher` renders a floating corner chat button that toggles the widget panel. |
+| `theme` | `light`, `dark` | `light` | Controls the iframe color scheme. |
+| `lang` | `en`, `ar`, `de`, `es`, `et`, `fr`, `it`, `ru` | Browser locale | Sets widget UI language and automatically flips to RTL for Arabic (`lang="ar"`). |
+| `auth-token` | One-use HS256 bootstrap JWT | None | Signs the visitor in (see below). Immediately stripped from the DOM and handed to the widget iframe over `postMessage` once ready (never placed in URL query strings). |
+
+## Managing widget settings via API and MCP
+
+Use `GET /v1/agents/{agent_id}/web-chat-widget` (`get_agent_web_chat_widget`) and `PATCH /v1/agents/{agent_id}/web-chat-widget` (`update_agent_web_chat_widget`) to configure:
+
+- `chat_enabled`: switches `/embed/chat/<slug>` on or off (returns `404` when disabled).
+- `welcome_message`: optional greeting shown before the visitor's first message (up to 400 characters).
+- `consent_notice`: optional privacy or disclosure line displayed under the message composer (up to 400 characters).
+- `allowed_origins`: optional list of up to 20 `https://` origins. Leave empty (default) to allow embedding on any website.
+- `max_messages_per_session`: per-conversation message cap (`5` to `200`, default `50`).
+- `max_sessions_per_ip_day`: per-visitor daily new-session cap (`1` to `500`, default `30`).
+- `voice_handoff_enabled`: controls whether the Switch to Voice button appears when live voice is enabled on the public link.
+
+## Signed-in visitor authentication (HS256 JWT)
+
+For logged-in customer portals and apps, you can authenticate website chat visitors without exposing Skysay API keys to the browser. Each signed-in visitor binds cleanly to a canonical person profile (reusing an existing phone/SMS/WhatsApp contact when `phone` is supplied) and keeps their conversation history across reloads.
+
+### 1. Create a per-agent HS256 signing key
+
+In the workspace, open the AI agent's **Share** section. With **Website text chat widget** switched on, **Signed-in visitor identity** lists the keys and their active sessions and creates new keys. Over the API and MCP:
+
+- `GET /v1/agents/{agent_id}/web-chat/signing-keys` (`list_agent_web_chat_signing_keys`, scope `agents:read`): list active, expired, and revoked key metadata (plaintext secrets are never returned after creation). Active signed-in sessions (with optional `sessions_cursor` pagination and `subject` filtering) are included when the credential also holds `sms:read`.
+- `POST /v1/agents/{agent_id}/web-chat/signing-keys` (REST API only, scopes `agents:write`, `sms:read`, and `sms:send`): create a per-agent HS256 signing key (`issuer`, optional `label`, optional `expires_in_days` up to `365`; max `5` active keys per agent). Store the one-time `signing_secret` securely on your backend. Signing-key creation is intentionally REST-only so plaintext secrets never enter MCP model context.
+- `DELETE /v1/agents/{agent_id}/web-chat/signing-keys/{kid}` (`revoke_agent_web_chat_signing_key`, scope `agents:write`): revoke a signing key. Omit `revoke_sessions` to rotate cleanly while keeping existing sessions alive, or pass `?revoke_sessions=true` as an immediate kill switch.
+- `POST /v1/agents/{agent_id}/web-chat/sessions/{session_id}/revoke` (`revoke_agent_web_chat_session`, scope `agents:write`): immediately sign out one active website chat session. The response's `session` holds `id`, `status` (`revoked`) and `revoked_at`.
+
+### 2. Mint a one-use bootstrap JWT on your backend
+
+Sign a short-lived HS256 JWT (`alg: "HS256"`, `kid` set to the key's `kid`; `typ`, if sent, is `"JWT"`) with a TTL (`exp` minus `iat`) of at most `300` seconds. `iss` must equal the key's issuer, `aud` is `skysay:web_chat`, and `org_id`, `project_id` and `agent_id` must be those of the AI agent. Include the optional `phone` claim (strict E.164) only when your backend has verified the user's phone number, because Skysay uses it to unify CRM identities across voice, SMS, WhatsApp, and website chat:
+
+```json
+{
+  "iss": "https://portal.example.com",
+  "aud": "skysay:web_chat",
+  "sub": "user_42",
+  "jti": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+  "iat": 1796900000,
+  "exp": 1796900120,
+  "org_id": "org_...",
+  "project_id": "prj_...",
+  "agent_id": "agt_...",
+  "name": "Maya Lin",
+  "phone": "+14155550199",
+  "email": "maya@example.com"
+}
+```
+
+### 3. Pass the bootstrap JWT over `postMessage`
+
+Pass the one-use token via the `auth-token` attribute on `<skysay-agent>` or at runtime via `window.Skysay.setAuthToken(slug, jwt)`. On pages mounting multiple chat frames for the same agent, pass an async provider function `window.Skysay.setAuthToken(slug, () => fetchFreshJwt())` so each frame receives its own one-use `jti`. Call `await window.Skysay.logout(slug)` before redirecting when your user signs out of your app so the iframe clears storage and revokes the server session first (visitors can also click **Sign out** inside the chat widget).
+
+`window.Skysay` exists once the embed script has run. Load it without `async` before you call it, as below, or call it from the script's `load` event.
+
+```html
+<skysay-agent link="aurora-clinic" mode="chat"></skysay-agent>
+<script src="https://skysay.ai/embed.js"></script>
+<script>
+  window.Skysay.setAuthToken("aurora-clinic", bootstrapJwt);
+</script>
+```
+
+The widget exchanges the one-use JWT once (enforcing atomic `jti` replay protection) for a revocable opaque session token (`wcs_...`). Cross-channel `do_not_contact` suppressions immediately block authentication, sending, and active SSE streams.
+
+## Visitor session security and human takeover
+
+- Visitors never receive workspace, project, agent, or API credentials. Anonymous visitors receive a short-lived signed visitor token; signed-in visitors receive a revocable opaque session token scoped strictly to one agent and conversation.
+- When a team member takes over the thread in the Messages inbox, automated AI replies pause immediately and staff replies stream live into the visitor's open chat widget over SSE.
+- Clicking **Switch to Voice** lazily loads the voice call panel inside the same frame and logs a continuity note in the chat thread.

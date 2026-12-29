@@ -19,6 +19,9 @@ import { walkthroughNodeText } from "./src/walkthroughs/index.js";
 export const docs = defineDocs({
   dir: "content/docs",
   docs: {
+    schema: frontmatterSchema.extend({
+      seoTitle: z.string().optional(),
+    }),
     postprocess: { includeProcessedMarkdown: { stringify: walkthroughNodeText } },
   },
 });
