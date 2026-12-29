@@ -311,7 +311,9 @@ Tool calls return a `text` content block containing JSON and the same data in
 `result.structuredContent`. A tool that answers with a plain list uses
 `{ "items": [...] }` in structured content; the paged collection tools
 (`list_agents`, `list_calls`, `list_numbers`) answer with a named array and a
-`pagination` object instead. A refused tool returns `result.isError: true` and
+`pagination` object instead. Some answers carry a second `text` block with a
+suggestion for the assistant, such as [the next step for a new workspace](#the-next-step-for-a-new-workspace);
+it is not part of `structuredContent`. A refused tool returns `result.isError: true` and
 `structuredContent.error` with `type` and `message`. Unexpected failures use
 `internal_error` and a `request_id` to quote to support. An unknown tool, or a
 `params`, `name` or `arguments` that is not the right shape, remains a JSON-RPC
@@ -358,6 +360,37 @@ These refusals follow the official
 [Streamable HTTP transport specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http):
 supplied origins are validated and contradictory version headers/body claims
 are refused before tools run.
+
+### The next step for a new workspace
+
+While a workspace has no AI agent, or a single one made from a starter, some
+answers name one next step in a second `text` block. An assistant can offer it
+instead of stopping at an empty overview:
+
+| What the workspace has | The step | Answers that can carry it |
+| --- | --- | --- |
+| No AI agent | Create the first one from a starter, with the default voice when one is available | `account_overview`, `get_activation_state`, `get_number_catalog`, `check_number_requirements`, `search_available_numbers` |
+| One agent made from a starter, without a voice | Give it the default voice | `account_overview`, `get_activation_state`, `create_agent` |
+| One agent made from a starter, with a voice and an opening line | Try it in a free text test | `account_overview`, `get_activation_state`, `create_agent`, `set_agent_voice_stack` |
+
+The step contains the tool to call and its arguments when the connection has
+the permissions for that call. Otherwise it says what the workspace owner can
+do in the Skysay workspace. With `project_id`, `account_overview` and
+`get_activation_state` look at that project only. A workspace with two or more
+agents gets no such step.
+
+The step is a suggestion: nothing is created or changed until the assistant
+makes the call. Creating an agent is not charged.
+
+What it looks like for a customer:
+
+> Customer: "I connected Skysay. What now?"
+> Assistant: calls `account_overview`. The answer says there is no AI agent
+> yet and how to create one.
+> Assistant: "You have no AI agent yet. I can create one free: it could answer
+> your calls, help customers, follow up leads or remind about payments."
+> Customer: "Answer my calls."
+> Assistant: calls `create_agent`, then offers a free text test.
 
 ### Bounded results and paging
 
