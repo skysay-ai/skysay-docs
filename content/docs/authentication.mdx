@@ -19,7 +19,9 @@ with a verified Google/GitHub identity or an email code; password sign-in does
 not create an unverified account. All methods use the same account and workspaces.
 
 Signing in is how you get a workspace on hosted Skysay: your first sign-in
-creates it, with you as its owner. The API does not create workspaces for
+creates it, with you as its owner. If somebody invited you to their workspace,
+you choose between joining it and creating your own; see
+[Invite teammates](/docs/invite-teammates). The API does not create workspaces for
 callers without a key. On hosted Skysay `POST /v1/organizations` answers `403`;
 it exists only for non-production installs that turn it on.
 
@@ -101,9 +103,9 @@ curl -s -X POST "$SKYSAY_BASE_URL/v1/api-keys" \
 
 | Bundle | Grants |
 | --- | --- |
-| `all` | Every customer-grantable scope, present and future, except `speech:write`. |
+| `all` | Every customer-grantable scope, present and future, except `speech:write`, `team:write`, `memberships:write` and the two partner scopes. |
 | `all-read` | Every customer-grantable scope ending `:read`, present and future. |
-| `all-write` | Every customer-grantable write/send/arm scope (`:write`, `:send`, `:arm`), present and future, except `speech:write`. |
+| `all-write` | Every customer-grantable write/send/arm scope (`:write`, `:send`, `:arm`), present and future, except `speech:write`, `team:write`, `memberships:write` and the two partner scopes. |
 
 A bundle is not a wildcard. Scope clamping still applies — a key can only mint
 a bundle its own minting credential also holds the full expansion of — and no
@@ -112,6 +114,9 @@ bundle, no matter who mints it, ever yields:
 - **`speech:write`**, which spends purchased funds on
   [text to speech](/docs/text-to-speech). Select it by name when you create
   the key, so an existing broad key never gains it.
+- **`team:write`**, which [invites and removes people](/docs/invite-teammates#invite-with-the-api),
+  and **`memberships:write`**, which [joins, chooses and leaves workspaces](/docs/invite-teammates#join-choose-or-leave-with-the-api-or-an-ai-assistant)
+  for you. Select them by name too.
 - **Operator-only scopes**: the operator console, worker job queues, release
   gates, provider-mutation review and approval, usage writes, and the
   platform-media worker role.
@@ -302,8 +307,16 @@ credential's own, whether or not that organization exists.
 
 Some by-id writes already answer this way: `PATCH /v1/campaigns/{campaign_id}`
 and its `launch`, `pause`, `resume`, `cancel` and `duplicate` actions,
-`POST /v1/campaigns/{campaign_id}/reviews/{attempt_id}/resolve`, and
-`POST /v1/agents/{agent_id}/workflow/phone-pin` with its `/disarm` sibling.
+`POST /v1/campaigns/{campaign_id}/reviews/{attempt_id}/resolve`,
+`POST /v1/agents/{agent_id}/workflow/phone-pin` with its `/disarm` sibling,
+`PATCH /v1/numbers/{number_id}/number-rules`,
+`POST /v1/numbers/{number_id}/detach-agent`,
+`POST /v1/numbers/{number_id}/registration`,
+`PATCH /v1/number-requests/{request_id}`,
+`POST /v1/end-users/{end_user_profile_id}/submit-registration`,
+`DELETE /v1/calls/{call_id}/recording`, and
+`PATCH /v1/gateway-deployments/{gateway_id}/content-storage` with its
+`/outbound-execution-mode` sibling.
 
 Every other by-id write — `PATCH /v1/agents/{agent_id}` and
 `PATCH /v1/agents/{agent_id}/voice-stack` among them — still answers `403` for

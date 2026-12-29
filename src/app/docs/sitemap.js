@@ -1,4 +1,5 @@
 import { resolveDocsSite } from "@/lib/docs-structured-data";
+import dates from "../../../.source/content-dates.json";
 import { source } from "@/lib/source";
 
 // Sitemap for /docs pages owned by this app, published at /docs/sitemap.xml
@@ -15,6 +16,7 @@ export default function sitemap() {
   const site = resolveDocsSite();
   return source.getPages().map((page) => ({
     url: absoluteUrl(site, page.url),
+    ...(dates[page.url] ? { lastModified: dates[page.url] } : {}),
     changeFrequency: "weekly",
     priority: page.url === "/docs" ? 0.8 : 0.7,
   }));

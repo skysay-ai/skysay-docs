@@ -31,12 +31,84 @@ captured for another reason. A completed call with no recorded reason shows
 → GET recording.download_url              # recordings:read — playable audio bytes
 → get_call_transcript(call_id="cl_...")  # recordings:read — transcript turns
 → get_call_summary(call_id="cl_...")     # recordings:read — AI summary (see Call summaries)
+→ get_live_transcript(call_id="cl_...")  # recordings:read — what is being said on a running call
 ```
 
 `list_calls` returns one newest-first page of call records (without the
 `runtime_config` that `get_call` includes). Pass `pagination.next_cursor` back
 as `cursor` while `pagination.has_more` is true to read older calls; see
 [Bounded results and paging](/docs/mcp#bounded-results-and-paging).
+
+## Read along while a call runs
+
+Open a running call in **Calls**. Its **Live transcript** shows what the caller
+and the AI agent say, within a second or two, together with tool calls,
+language switches and phone-menu steps.
+
+- The caller's words appear when the caller finishes a sentence, with the time it
+  ended. The finished transcript gives the time it began.
+- The AI agent's words appear when it starts to speak. If the caller cuts it
+  off, the line is marked **Interrupted** and still shows the whole reply it had
+  prepared, as in the finished transcript.
+- In an agent workflow, a fixed line appears once it has been said.
+- After the call the lines stay until the finished transcript replaces them.
+  The last line can appear a few seconds after the hang-up.
+- If the call is transferred and a person answers, the page says so. What that
+  person says is not shown live.
+
+Reading along does not change the call, and nobody on the line can tell. The
+same people who can read a finished transcript can read a live one, so your
+notice that calls are recorded and transcribed covers both.
+
+To hear the call as well, choose **Listen**; see
+[Listen to a running call](/docs/listen-to-a-call).
+
+These calls have no live transcript, and the page says why:
+
+- The AI agent types a private value on phone menus, that is, a
+  [call variable](/docs/call-variables) with a keypad setting. The finished
+  transcript, with the value masked, appears after the call.
+- The AI agent runs on [your own audio service](/docs/audio-stream-protocol).
+- The call runs on a self-hosted gateway.
+- No AI agent is on the call, for example one forwarded to a phone number.
+
+Client portals show finished transcripts only.
+
+### Through the API and MCP
+
+Poll `GET /v1/calls/{call_id}/live-transcript` about once a second and pass the
+previous answer's `next_after` as `after`. The MCP tool `get_live_transcript`
+takes the same arguments.
+
+```json
+{
+  "call_id": "cl_...",
+  "status": "in_progress",
+  "live": true,
+  "available": true,
+  "unavailable_reason": "",
+  "handed_over": false,
+  "items": [
+    { "seq": 4, "id": "c1", "kind": "turn", "speaker": "caller", "offset_ms": 4200,
+      "text": "Hi, can I move my cleaning to Friday?", "state": "done" },
+    { "seq": 5, "id": "aspeech_2", "kind": "turn", "speaker": "agent", "offset_ms": 7100,
+      "text": "Let me check Friday", "state": "speaking" }
+  ],
+  "next_after": 5,
+  "has_more": false
+}
+```
+
+- An item with an `id` you have already seen replaces the earlier one. The AI
+  agent's line grows while it speaks.
+- Read again at once while `has_more` is true. When `live` is false, the last line
+  can still arrive a few seconds later: keep reading until `get_call_transcript`
+  returns `transcript_settled` true, for one minute at most. A call nobody
+  answered has no turns.
+- When `available` is false, `unavailable_reason` is `private_keypad_values`,
+  `no_transcript_source`, `no_ai_agent`, `self_hosted_gateway` or `homepage_demo`.
+- Live items are removed when the finished transcript is stored, so keep your
+  own copy if you need one.
 
 ## Translate a transcript
 
@@ -532,7 +604,9 @@ call. The caller's own turns always stay in the order they were spoken, even on
 a call where only some of them have a measured start.
 
 A tool row shows the tool's name when Skysay can identify it, whether it
-succeeded or failed, how long it took, and its offset into the call. Phone-menu
+succeeded, failed or was cancelled, how long it took, and its offset into the
+call. A calendar booking row shows **Calendar outcome not recorded** instead of
+whether it succeeded, failed or was cancelled. Phone-menu
 actions show their names: `press_digits`, `wait_on_hold` and
 `abandon_navigation`. When the recording evidence cannot identify the tool,
 the row uses a generic label. Calls recorded before the 18 November 2026
@@ -616,8 +690,8 @@ only:
 - the tool's **kind** (webhook, connection, `send_sms`, `end_call`, and so on),
 - an opaque internal reference to the configured tool,
 - whether it **succeeded**,
-- a closed **error class** if it failed, which is `cancelled` for a tool that
-  was cancelled and `unknown` for every other failure,
+- a closed **error class** (`cancelled` or `unknown`) if the tool did not
+  succeed,
 - its **duration**, which is empty when nothing measured it,
 - its **offset** into the call.
 

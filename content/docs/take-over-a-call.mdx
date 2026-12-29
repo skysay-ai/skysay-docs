@@ -1,0 +1,152 @@
+---
+title: Take over a running call
+description: Step into a call the AI agent is having and talk to the caller yourself, in the workspace or in your own product.
+icon: MicrophoneCheck
+---
+
+A person can take a call in progress over from the AI agent. The AI agent stops
+for good, and the person talks to the caller through the microphone of their
+computer. It works for incoming and outgoing calls.
+
+> **Caller:** I have asked twice now. My order came with the wrong tiles.
+>
+> **AI agent:** I am sorry about that. I can open a return for...
+>
+> *Maya, who is reading along, presses Take over. The AI agent stops in the middle of its sentence.*
+>
+> **Maya:** Hello, this is Maya from the shop. I have your order in front of me.
+>
+> **Caller:** Oh good, a person.
+
+## In the workspace
+
+1. Open **Calls** and choose a call that is in progress. You can read the
+   [live transcript](/docs/read-call-evidence#read-along-while-a-call-runs) and
+   [listen](/docs/listen-to-a-call) first.
+2. Choose **Take over**, and confirm.
+3. Allow the microphone if your browser asks. The AI agent goes on talking
+   until you are connected, usually for up to three seconds.
+4. When the page says **You are on the call**, speak. **Mute** switches your
+   microphone off, **End call** hangs up.
+
+You can close the panel and open other pages of the workspace: a small bar with
+**Mute** and **End call** stays on the screen. Reloading or closing the browser
+tab ends the call, so the browser warns you first.
+
+You need permission to change calls and to read recordings.
+
+## What the caller notices
+
+The voice changes, possibly in the middle of a sentence. Skysay does not
+announce the change, so say who you are. If you must tell callers that somebody
+may listen or step in, put it in the AI agent's greeting.
+
+## Good to know
+
+- The AI agent does not come back. When you leave, the call ends.
+- One person can take a call. A second one is told that it is taken.
+- If your connection drops, you have about twenty seconds to come back before
+  the call ends.
+- If you cannot be connected, for example because the browser has no
+  microphone, the AI agent keeps the call.
+- Something the AI agent had already sent to another system, for example a
+  booking, is still completed.
+- The recording goes on and includes you. The live transcript stops when you
+  take the call.
+- Who took the call is written to the [audit log](/docs/rest-endpoints) as
+  `call.takeover_requested` and `call.taken_over`.
+
+## In your own product
+
+Use this to put a **Take over** button into your own CRM or, as a partner, into
+the product your clients see. The person speaks through your page; they do not
+need a Skysay sign-in.
+
+### Create a key that may take calls over
+
+The key needs `calls:listen`, `calls:write` and `recordings:read`.
+`calls:listen` is granted only by name: the bundles `all`, `all-read` and
+`all-write` do not include it. Keep the key on your server.
+
+### Ask for a place in the call
+
+Your server sends `POST /v1/calls/{call_id}/takeover` with no body:
+
+```json
+{
+  "takeover_id": "take_...",
+  "call_id": "call_...",
+  "url": "wss://...",
+  "token": "...",
+  "page_url": "https://skysay.ai/calls?call_id=call_..."
+}
+```
+
+Give `url` and `token` to your page. The token is one person's place in this one
+call and has to be used within 60 seconds. `page_url` opens the call in the
+Skysay workspace for a signed-in member; it is left out for a partner's client
+workspace.
+
+### Join and speak
+
+Connect any [LiveKit client](https://docs.livekit.io/home/client/connect/) with
+a microphone. Joining is the request:
+
+1. The person hears the call at once and cannot speak yet. The AI agent goes on.
+2. Usually within three seconds the permission changes to **can publish**, and
+   the AI agent's sound is off. Publish the microphone now.
+3. When the person leaves the room, the call ends.
+
+```js
+import { Room, RoomEvent, Track } from "livekit-client";
+
+export async function takeOver({ url, token }, { onTheCall, over }) {
+  const room = new Room();
+  let speaking = false;
+  room.on(RoomEvent.TrackSubscribed, (track) => {
+    if (track.kind === Track.Kind.Audio) document.body.append(track.attach());
+  });
+  room.on(RoomEvent.ParticipantPermissionsChanged, async (_before, participant) => {
+    if (participant !== room.localParticipant || !participant.permissions?.canPublish || speaking) return;
+    speaking = true;
+    await room.localParticipant.setMicrophoneEnabled(true);
+    onTheCall();
+  });
+  room.on(RoomEvent.Disconnected, () => over(speaking ? "ended" : "the AI agent kept the call"));
+  await room.connect(url, token);
+  return {
+    mute: (muted) => room.localParticipant.setMicrophoneEnabled(!muted),
+    end: () => room.disconnect(),
+  };
+}
+```
+
+Call it from a click, so the browser lets the page play sound, and ask for the
+microphone before you send the request: then a person without one never takes a
+call.
+
+### From an AI assistant
+
+The MCP tool `take_over_call` returns the same answer. An assistant cannot do
+the talking: it gives you `page_url`, or hands `url` and `token` to your own
+software.
+
+## When you cannot take a call over
+
+The request is refused with `409` and a `reason`:
+
+| Reason | Why |
+| --- | --- |
+| `not_in_progress` | The call has not started yet, or is over. |
+| `handed_over` | A person already has the call. |
+| `transfer_in_progress` | The AI agent is [transferring the call](/docs/transfer-to-a-human). |
+| `unsupported_call` | It is not a phone call, for example a test in the browser, or the AI agent runs on [your own audio service](/docs/audio-stream-protocol). |
+| `private_keypad_values` | The AI agent types a private value on phone menus. |
+| `self_hosted_gateway` | The call runs on a self-hosted gateway. |
+| `no_ai_agent` | No AI agent is on the call. |
+| `homepage_demo` | The call is a demo on Skysay's homepage. |
+
+A call can also change between the request and the join: it ends, or the AI agent
+starts a transfer. Then the person is taken out of the room and the AI agent
+goes on. Requests are paused with `423` while reading recordings is paused for
+the workspace.
