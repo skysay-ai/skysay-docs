@@ -22,6 +22,28 @@ Select one location and choose **New request**. Pick a contact and a sending acc
 
 Use **Automation** under **Edit location** to pause invitations or change the delay and the time between requests to a contact. The defaults are one hour and 30 days. Invitations go out between 09:00 and 18:00 in the location's time zone. Changes hold pending requests for inspection. You can cancel a scheduled request in its location. **Delivered** means the provider reported delivery. It tells you nothing about whether the customer posted a review.
 
+### Choose wording and send several invitations
+
+Under **Edit location**, expand **Invitation templates**. Pick a language and choose a standard, brief or warm opening separately for SMS and email. Your invitation language is independent of your dashboard language. Each template keeps the request neutral and explains how to opt out. Save after checking the preview. Editing a location holds its pending requests.
+
+Choose **Bulk invitations**, select a sending account, then select existing contacts and enter a different completed visit reference for each. Alternatively, upload a CSV with up to 25 visits, one per contact, with this header and plain values. Do not include quotes, commas inside fields or names in place of IDs.
+
+```csv
+person_id,job_ref
+person-example-1,visit-101
+person-example-2,visit-102
+```
+
+For contacts outside the recent list, add a third column, `consent_ref`, with the existing opt-in ID for each row. Uploading a file replaces your selection. It cannot create a contact or grant consent. Check the recipients, times, consent and total charge. Only eligible visits are scheduled when you confirm. Each visit is checked separately, including at delivery. If an operation is interrupted, check **Requests** and retry using the same references.
+
+### See clicks and costs
+
+Choose one or more locations to see their combined request totals. **SMS spend** uses captured charges, grouped by currency. A quote or pending reservation does not count as spending. Check the wallet for adjustments.
+
+By default, invitations go directly to Google. If you turn on **Count clicks**, a short confirmation page explains the measurement and opens the location's Google link when someone presses the button. The sample link in the preview is replaced on sending. Each invitation counts at most once. Opening the confirmation page alone does not count. A click cannot tell you if someone wrote a review.
+
+If you archive a location or lose access to Reviews, tracked links stop working. Direct links and printed codes remain valid. To print a card or save it as a PDF, open **Link & QR** and select **Print or save PDF**.
+
 ### Connect a booking system
 
 Use a server-side Skysay API key with the scopes listed below. Recording a visit requires messaging access and explicit billing permission, including for email. Staff can also use the Reviews page.
@@ -55,6 +77,16 @@ Use a server-side Skysay API key with the scopes listed below. Recording a visit
 | `POST /v1/reviews/locations/archive` | `archive_review_location` | `sms:send`, `wallet:write` |
 | `GET /v1/reviews/requests` | `list_review_requests` | `sms:read` |
 | `POST /v1/reviews/events` | `record_review_event` | `sms:read`, `sms:send`, `wallet:write` |
+
+### Run the booking workflow in n8n
+
+[Download the review visits workflow](https://raw.githubusercontent.com/skysay-ai/skysay-docs/refs/heads/main/examples/n8n/review-visits.json) and import it into n8n. We tested the workflow with n8n 2.43.6 and a local test workspace. It starts in preview mode.
+
+1. Connect the two HTTP Request nodes to a dedicated n8n Header Auth credential with the event scopes above. Store the key in n8n only.
+2. In **Location policy**, set your project ID, location ID, current revision, sender ID and channel. Use a separate policy for each location. For SMS, set `smsSender` to the actual sender shown in the preview, then set the wallet currency and the maximum approved charge per invitation in minor units. Zero blocks paid sends.
+3. Call this sub-workflow from a trusted booking workflow. Authenticate the source and verify any webhook before calling it. Restrict which parent workflows can call it. Send one event at a time with the location ID, event type and visit reference. A completion also needs the contact and opt-in IDs. Never use an open webhook or accept a customer-supplied location mapping.
+4. Keep `autoConfirm` false for the first run. Inspect **Preview visit**. Check the consent, destination, message, sender and cost. Only after an owner has approved the mapping and limits, set `autoConfirm` to true for that workflow. Test with a consenting contact.
+5. Forward cancellations, no-shows and reschedules with the original reference. Check the journal before retrying. If you edit the location, review the new settings before updating the pinned revision in n8n.
 
 ## Human takeover and handback
 

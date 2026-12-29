@@ -1,0 +1,188 @@
+{
+  "name": "Skysay review invitation after a confirmed visit",
+  "nodes": [
+    {
+      "name": "Booking event",
+      "id": "executeWorkflowTrigger-0",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Location policy",
+      "id": "code-1",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "// Owner settings. Pin one location, revision and sender. Never take policy from the event.\nconst policy = {\n  project_id: \"\", location_id: \"\", revision: 0,\n  sender_id: \"\", channel: \"email\", autoConfirm: false,\n  currency: \"\", maxSmsMinor: 0,\n};\nif ($input.all().length !== 1) throw Error(\"Send one visit at a time\");\nconst input = $input.first().json;\nif (!policy.location_id || !policy.project_id || !policy.sender_id || !policy.revision ||\n    input.location_id !== policy.location_id || ![\"completed\",\"cancelled\",\"no_show\",\"rescheduled\"].includes(input.event)) {\n  throw Error(\"Check the mapping for this location and event\");\n}\nconst {project_id, location_id, revision, sender_id, channel} = policy;\nconst event = {project_id,location_id,revision,job_ref:input.job_ref,event:input.event};\nif (event.event === \"completed\") Object.assign(event, {sender_id,channel,person_id:input.person_id,consent_ref:input.consent_ref});\nreturn [{json:{event,policy}}];"
+      },
+      "position": [
+        265,
+        0
+      ]
+    },
+    {
+      "name": "Preview visit",
+      "id": "httpRequest-2",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "url": "https://api.skysay.ai/v1/reviews/events",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 10000
+        },
+        "method": "POST",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.event }}"
+      },
+      "position": [
+        530,
+        0
+      ]
+    },
+    {
+      "name": "Check approved policy",
+      "id": "code-3",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const {event,policy} = $('Location policy').first().json;\nconst result = $input.first().json;\nconst approval = result.approval;\nconst priced = approval && Number.isSafeInteger(approval.amount_minor) && (\n  (event.channel === \"email\" && approval.amount_minor === 0) ||\n  (event.channel === \"sms\" && policy.smsSender && policy.smsSender === approval.sender && policy.currency && approval.currency === policy.currency &&\n   Number.isSafeInteger(policy.maxSmsMinor) && approval.amount_minor > 0 && approval.amount_minor <= policy.maxSmsMinor));\nconst eligible = event.event === \"completed\" ? result.status === \"scheduled\" && priced :\n  result.would_cancel || [\"cancelled\",\"skipped\"].includes(result.status);\nconst submit = !!(policy.autoConfirm === true && result.preview === true && !result.duplicate && eligible);\nreturn [{json:{submit, result, request: submit ? {...event,confirm:true,approval:approval || {}} : null}}];"
+      },
+      "position": [
+        795,
+        0
+      ]
+    },
+    {
+      "name": "Approved by owner",
+      "id": "if-4",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "owner",
+              "leftValue": "={{ $json.submit }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        1060,
+        0
+      ]
+    },
+    {
+      "name": "Record decision",
+      "id": "httpRequest-5",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "url": "https://api.skysay.ai/v1/reviews/events",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 10000
+        },
+        "method": "POST",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.request }}"
+      },
+      "position": [
+        1325,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Booking event": {
+      "main": [
+        [
+          {
+            "node": "Location policy",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Location policy": {
+      "main": [
+        [
+          {
+            "node": "Preview visit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preview visit": {
+      "main": [
+        [
+          {
+            "node": "Check approved policy",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check approved policy": {
+      "main": [
+        [
+          {
+            "node": "Approved by owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved by owner": {
+      "main": [
+        [
+          {
+            "node": "Record decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false
+  },
+  "pinData": {},
+  "tags": []
+}
