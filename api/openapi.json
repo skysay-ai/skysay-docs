@@ -5177,6 +5177,35 @@
         ],
         "type": "object"
       },
+      "CallTakeover": {
+        "properties": {
+          "call_id": {
+            "type": "string"
+          },
+          "page_url": {
+            "description": "The call in the Skysay workspace, where a signed-in member can press Take over. Absent for a client workspace of a partner.",
+            "type": "string"
+          },
+          "takeover_id": {
+            "type": "string"
+          },
+          "token": {
+            "description": "One person's place in this call, to be used within 60 seconds.",
+            "type": "string"
+          },
+          "url": {
+            "description": "The LiveKit server to connect to.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "takeover_id",
+          "call_id",
+          "url",
+          "token"
+        ],
+        "type": "object"
+      },
       "CallTranscriptPage": {
         "properties": {
           "call_id": {
@@ -20153,6 +20182,64 @@
           "Calls"
         ],
         "x-required-scopes": [
+          "recordings:read"
+        ]
+      }
+    },
+    "/v1/calls/{call_id}/takeover": {
+      "post": {
+        "description": "A person takes a phone call in progress over from the AI agent and talks to the caller. In your own software, connect a LiveKit client to url with token within 60 seconds. Joining is the request. The client hears the call at once and cannot speak yet; the AI agent goes on talking. When the call changes hands, usually within three seconds, the client's permission changes to can publish and the AI agent's audio tracks are muted: publish the microphone then. If the call cannot change hands any more, because it is ending, being transferred or already taken, the client is taken out of the room and the AI agent goes on. The AI agent never comes back. The call ends when the person leaves; a client that lost its connection has about twenty seconds to return. Recording goes on and includes the person. Nobody on the call is told. On page_url a member of the workspace does the same in the browser. Needs calls:listen, calls:write and recordings:read. calls:listen must be named when the key is created: the bundles all, all-read and all-write do not include it.",
+        "operationId": "takeOverCall",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallTakeover"
+                }
+              }
+            },
+            "description": "A place in the call. The AI agent still has it."
+          },
+          "400": {
+            "description": "The request has a field; it takes none."
+          },
+          "401": {
+            "description": "Missing or invalid authentication credentials."
+          },
+          "403": {
+            "description": "The credential lacks a scope, or belongs to nobody in the workspace."
+          },
+          "404": {
+            "description": "The call is not in the authenticated workspace."
+          },
+          "409": {
+            "description": "reason: not_in_progress, handed_over (a person already has the call), transfer_in_progress, unsupported_call (not a phone call, or the AI agent runs on your own audio service), private_keypad_values, self_hosted_gateway, no_ai_agent or homepage_demo."
+          },
+          "423": {
+            "description": "Reading recordings is paused for the workspace."
+          },
+          "503": {
+            "description": "Live audio is not configured on this installation."
+          }
+        },
+        "summary": "Take a running call over from the AI agent",
+        "tags": [
+          "Calls"
+        ],
+        "x-required-scopes": [
+          "calls:listen",
+          "calls:write",
           "recordings:read"
         ]
       }
