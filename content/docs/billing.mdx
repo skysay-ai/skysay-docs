@@ -206,23 +206,29 @@ being purchased again.
 
 ## Adding funds for a number request
 
-When a new number request needs paid funds right away, saving it opens
-**Billing** with that request selected. If you leave checkout, you can
-return to the saved order without requesting the number again.
+When a new number request needs paid funds right away, saving it opens the
+payment step for that order in **Phone numbers**. It shows the number you
+ordered, its first payment, your paid balance and one button to pay. Nothing is
+charged until you pay, and the order stays saved if you leave.
 
-- In **Phone numbers**, find the request marked **Payment required** and choose **Add funds**.
-- If **Overview** shows **Payment required**, choose **Continue to payment** on that order.
+You can come back to the payment step from:
 
-Billing selects the smallest preset that covers the shortfall, or the default
-amount if no preset covers it. Choose **Custom** to enter a different amount
-within the limits shown. Check the first charge on the order, including any
-prepaid months, before you confirm the amount.
+- **Phone numbers**: find the request marked **Payment required** and choose **Add funds**.
+- **Overview**: choose **Continue to payment** on that order.
+- **Billing**: **Your number is waiting for payment** names the order. With several unfinished orders the heading is **Number orders not finished yet**; an order that needs documents, or that your balance already covers, has **See the order** instead of a payment button.
+- **The reminder email**: its button opens the payment step for the order it names.
+
+The step selects the smallest preset that covers the shortfall, or the default
+amount if no preset covers it. Choose **Change amount** for another preset or a
+custom amount within the limits shown. Check the first payment, including any
+prepaid months, before you confirm the amount. A first payment converted from
+another currency is marked as estimated.
 
 For example, if your paid balance is $0 and the first charge is $3, a $10
 top-up leaves $7 for calls and texts after payment. Other charges can change
-that balance. If Billing shows a remaining shortfall, increase the top-up
-to cover it. If the request no longer needs payment, open its details for
-the next step.
+that balance. If the step shows an amount still needed after the top-up,
+increase the top-up to cover it. If the order needs verification first or no
+longer needs payment, the same link shows the order and its next step.
 
 A top-up buys purchased wallet funds. It does not reserve a number, increase
 capacity, satisfy verification, or guarantee activation. Browser-testing credit
@@ -232,16 +238,24 @@ cannot pay for phone-number setup, registration or rental. See
 Checkout success and cancellation return to the same request. Only a confirmed
 Stripe payment credits the wallet. A browser redirect alone cannot add funds.
 Retries in the same checkout context reuse the recorded session and frozen
-return destinations. If another same-amount checkout is still payable or its
-outcome is unknown, Billing explains the conflict and lists known open checkout
-links. Resolve that checkout first; a different request must not silently
-inherit its return destination. An unknown checkout outcome is not confirmation
-that no payment page exists.
+return destinations. If another payment page for the same amount is still open,
+the payment step says so. Choose **Continue that payment** when it is offered,
+or choose another amount. Paying the open page adds its amount to your wallet,
+and your order is paid from the wallet. For an ordinary top-up, **Billing**
+explains the conflict and lists the open pages it has links to. When a page's
+outcome is unknown there is no link; that is not confirmation that no payment
+page exists.
 
 API callers can pass `number_request_id` and, optionally, `project_id` to
 `POST /v1/billing/stripe/topup-sessions`. This requires `numbers:read` in addition
-to `wallet:write`; the request must belong to the authenticated workspace and
-still require payment. The server builds the Numbers return URL from the
+to `wallet:write`; the request must belong to the authenticated workspace and be
+payable now. Otherwise the answer is **409** and no payment page is created or
+returned. Its `reason` is `verification_required` when the order needs
+verification first, or `already_covered` when the paid balance already covers the
+first payment. A conflict with an open page has `reason`
+`topup_context_conflict` and that page's `checkout_url` when it is known; the
+address of a page opened for a number order is left out for a caller without
+`numbers:read`. The server builds the Numbers return URL from the
 configured site origin. In this mode the persisted checkout claim governs
 idempotency, including when a caller supplies its own key. Standalone top-ups
 keep their ordinary return behavior.
