@@ -1,0 +1,105 @@
+---
+title: Tell the AI agent what to do during a call
+description: Send the AI agent an instruction while it is on a call. It follows it in its own words, and the person on the phone does not hear it.
+icon: SendDiagonal
+---
+
+You can steer a call without taking it over. Type what the AI agent should do,
+and it does it at the next pause, in its own words. The person on the phone does
+not hear your message. It works for incoming and outgoing calls.
+
+> **Caller:** It is a bit more than I wanted to spend.
+>
+> *Maya, who is reading along, types: Offer them 10 percent off if they book today.*
+>
+> **AI agent:** By the way, if you book today, we can offer you 10 percent off.
+>
+> **Caller:** Oh, then let's do Thursday.
+
+## In the workspace
+
+1. Open **Calls** and choose a call that is in progress. You can read the
+   [live transcript](/docs/read-call-evidence#read-along-while-a-call-runs) and
+   [listen](/docs/listen-to-a-call) first.
+2. Write in **Tell the AI agent what to do**, and choose **Send** or press
+   Enter.
+3. The list under the box shows **The AI agent has it**, usually within ten
+   seconds. What it says next appears in the live transcript.
+
+You need permission to change calls and to read recordings.
+
+## What you can ask for
+
+| You write | What happens |
+| --- | --- |
+| Something to say, offer or ask: "Ask whether they have been here before" | The AI agent says it once, at the next pause. |
+| Something to do: "Transfer them to a colleague", "End the call politely" | The AI agent uses its own tool for it. It can only do what it is set up to do. |
+| A rule: "Do not discuss parking, a colleague will email them" | The AI agent keeps to it until the call ends. |
+
+You can write in any language. The AI agent answers in the language of the call.
+
+## Good to know
+
+- The AI agent finishes its sentence and lets the caller finish theirs first.
+- The AI agent's own rules still apply. It can decline an instruction that goes
+  against them.
+- **The AI agent has it** does not say that it has acted. Read what it says next.
+- An instruction cannot be taken back. Send another one that corrects it.
+- The AI agent is told not to mention your message. If a caller asks whether
+  somebody told it to say something, it says that it cannot go into how it
+  works. It is an AI model, so do not send anything the caller must never hear.
+- An instruction holds for this one call. To change every call, edit the
+  AI agent.
+- One call takes up to 20 instructions of up to 500 characters each.
+- Instructions are deleted together with the live transcript when the finished
+  transcript is stored. The [audit log](/docs/rest-endpoints) keeps who sent one
+  and when, as `call.instruction_sent`, without the text.
+
+## In your own product
+
+Your server sends `POST /v1/calls/{call_id}/instructions`:
+
+```json
+{ "text": "Offer them 10 percent off if they book today." }
+```
+
+The key needs `calls:listen`, `calls:write` and `recordings:read`.
+`calls:listen` is granted only by name: the bundles `all`, `all-read` and
+`all-write` do not include it.
+
+`GET /v1/calls/{call_id}/live-transcript` lists the call's `instructions`, each
+with a `status`:
+
+| Status | Meaning |
+| --- | --- |
+| `sent` | On its way to the AI agent. |
+| `received` | The AI agent has it. |
+| `not_delivered` | The call ended or changed hands first. |
+
+If you did not get an answer, send the same text again. Within a minute it
+counts once.
+
+### From an AI assistant
+
+The MCP tool `instruct_call_agent` does the same. Ask your assistant, for
+example, "Tell the agent on the running call to offer a call back on Friday."
+
+## When a call takes no instruction
+
+The request is refused with `409` and a `reason`:
+
+| Reason | Why |
+| --- | --- |
+| `not_in_progress` | The call has not started yet, or is over. |
+| `handed_over` | A person has the call. |
+| `transfer_in_progress` | The AI agent is [transferring the call](/docs/transfer-to-a-human). |
+| `scripted_agent` | The AI agent follows a workflow. A person can [take the call over](/docs/take-over-a-call). |
+| `instruction_limit` | The call already has 20 instructions. |
+| `unsupported_call` | It is not a phone call, for example a test in the browser, or the AI agent's voice engine takes none. |
+| `private_keypad_values` | The AI agent types a private value on phone menus. |
+| `self_hosted_gateway` | The call runs on a self-hosted gateway. |
+| `no_ai_agent` | No AI agent is on the call. |
+| `homepage_demo` | The call is a demo on Skysay's homepage. |
+
+Requests are paused with `423` while reading recordings is paused for the
+workspace.
