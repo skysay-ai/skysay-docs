@@ -1,0 +1,185 @@
+---
+title: White-label partner portal
+description: Run isolated client workspaces under your own domain with custom branding, partner-funded wallets, and invited read-only clinic portals.
+icon: Building
+---
+
+The white-label partner portal lets telecom operators, agencies, and vertical software providers deliver Skysay AI agents to their own clients under a custom subdomain (such as `ai.yourcompany.com`).
+
+You manage every client workspace, AI agent, phone system connection, and wallet allocation from **Partner** in your Skysay workspace on `skysay.ai/partner`. Your clients sign in on your branded domain with an email verification code and see only the views you allow, with no Skysay branding, pricing, or billing controls.
+
+## Join and choose a partner plan
+
+1. In your Skysay workspace, open **Account → Partner** and select **Become a partner**. A workspace owner or admin has to do this. The workspace becomes your partner funding workspace.
+2. On **Billing**, choose a partner plan and complete a verified payment. Until then you can't create client workspaces, set up branding or a domain, or fund clients.
+
+| Partner plan | Price | What it includes |
+| --- | --- | --- |
+| Partner | $299 a month or $2,990 a year | Your own domain with SSL, custom email sender domain, brand colors and logo, up to 100 client workspaces, client wallet transfers |
+| Partner Pro | $799 a month or $7,990 a year | Everything in Partner plus [the portal embedded in your PBX](#embed-the-client-portal-inside-your-pbx-signed-sso-iframe) |
+
+Calling minutes on both plans are pay as you go from your partner funding wallet. See [White-label partner plans](/docs/plans#white-label-partner-plans).
+
+## How the partner model works
+
+Each client you create gets its own isolated Skysay organization and project:
+
+- **One workspace per client:** AI agents, phone numbers, SIP trunks, call recordings, transcripts, and message threads never cross client boundaries. Even when two clients share the same PBX extension numbers on a multi-tenant phone system, each client's public number routes to its own AI agent and hands back to its own front desk.
+- **Partner-funded billing:** You fund each client's wallet from your partner funding wallet and set a monthly included-minute allowance per client. Client users never see wholesale rates, wallet balances, Stripe checkout, or top-up prompts.
+- **Role separation:** Partner team members sign in on `skysay.ai` to manage clients, brand settings, and custom domains. Client users sign in on your custom domain (`https://ai.yourcompany.com/start`) using a six-digit email code sent only to invited addresses.
+
+## Set up your custom domain
+
+Custom domains use DNS CNAME routing with automatic TLS certificates. You need a Partner or Partner Pro plan. You only change DNS records, either automatically or by hand.
+
+1. Open **Partner** on `skysay.ai/partner` and select **Brand & Domain**.
+2. Enter the subdomain you want clients to visit (for example, `ai.yourcompany.com`) and select **Save domain**.
+3. Add the DNS records in one of two ways:
+   - **Automatic DNS (Domain Connect):** select **Check automatic setup**. If your DNS provider supports it, select **Configure DNS with** your provider and approve the records in the provider's window. This is free. If your provider isn't supported, or its window doesn't accept the records, use manual DNS.
+   - **Manual or self-hosted DNS:** add the records from the **Required DNS records** table at any DNS host.
+4. Return to **Brand & Domain** and select **Verify DNS**. Once DNS ownership and the TLS certificate are both active, the domain status changes to **Active** and client sign-in goes live at `https://<your-subdomain>/start`.
+
+The **Required DNS records** table lists:
+
+- **CNAME record:** points your subdomain to `partners.skysay.ai`.
+- **Ownership TXT record:** `_skysay-verify.<your-subdomain>` with the exact verification token shown.
+- **Certificate validation TXT record:** may appear once ownership is confirmed. If it does, add it too.
+
+### Replace or remove a custom domain
+
+- **Zero-downtime replacement:** entering a new hostname while an existing domain is active keeps your current active domain serving traffic until the new domain completes DNS ownership and TLS verification, then switches over atomically.
+- **Removal:** selecting **Remove domain** asks you to confirm the hostname before deactivating it. Removing a domain immediately stops client sign-in on that hostname.
+
+## Customize portal branding
+
+From **Partner** -> **Brand & Domain**, you can configure what your clients see on your domain:
+
+- **Brand display name:** shown in the browser tab, portal header, sign-in card, web app manifest, and verification emails.
+- **Primary and accent colors:** six-digit hex colors. Skysay calculates WCAG 2.1 AA contrast live across primary actions, hover states, soft surfaces, and focus rings so buttons and labels stay legible.
+- **Support email and HTTPS support link:** shown on the sign-in screen so invited users can reach your team directly.
+- **Email sender display name:** used as the sender name on one-time sign-in code emails sent for your domain (unless overridden in [Send emails from your own domain](#send-emails-from-your-own-domain)).
+- **Logo and favicon:** upload a static PNG, JPEG, or WebP file (up to 2 MB, between 16x16 and 4096x4096 pixels). Skysay strips image metadata and generates same-origin PNG assets for the portal header logo, browser favicons (32x32 and 192x192), and Apple touch icon automatically. SVG and animated images are refused.
+
+## Send emails from your own domain
+
+By default, post-call lead alerts and portal sign-in codes are sent from the platform sender address using your brand display name. You can verify your own domain so every email arrives from an address you control (for example, `noreply@yourcompany.com`) with your brand logo, display name, and links to your custom portal domain.
+
+### Configure and verify an email sender domain
+
+1. Open **Partner** -> **Brand & Domain** and scroll to **Email sender domain**.
+2. Enter your **From email address** (free webmail domains are not accepted), an optional **Reply-To email**, and an optional **Sender display name**, then select **Save sender**.
+3. Add the DNS records in one of two ways:
+   - **Automatic DNS (Domain Connect):** select **Check automatic setup**. If your DNS host supports Domain Connect, select **Configure DNS with** your provider and approve the records in the provider's window. This is free. If your DNS host is self-hosted or not supported, use manual DNS.
+   - **Manual or self-hosted DNS:** add the records listed under **DNS records for email verification** at any DNS host:
+     - **Ownership TXT record (required):** `_skysay-email-verify.<your-domain>` with the exact verification token shown.
+     - **Three DKIM CNAME records (required):** authenticate outgoing mail sent on behalf of your domain.
+     - **MAIL FROM MX and SPF TXT records (optional):** point `bounce.<your-domain>` to the mail feedback host to improve SPF alignment without changing your main inbox MX records.
+4. Return to **Brand & Domain** and select **Verify DNS**. Each row in the DNS table refreshes with its live status (**Found**, **Missing**, or **Mismatch**) so you can see immediately which records are live and which still need attention. Once ownership and DKIM checks pass, the status changes to **Verified**.
+
+### Delivery requirements, fallback, and unsubscribe links
+
+- **Active portal domain required:** Custom-domain sending starts once your email sender domain is **Verified** and your [custom portal domain](#set-up-your-custom-domain) is **Active**. Call alert buttons (`https://<your-subdomain>/calls?call_id=...`) and one-click unsubscribe links (`https://<your-subdomain>/email/unsubscribe`) stay completely on your own hostname.
+- **Safe fallback:** Until verification passes, or if you remove the sender or DNS checks later lapse, alerts automatically fall back to the default platform sender so client teams never miss a lead.
+- **Unsubscribe and bounce protection:** Every post-call alert includes a one-click unsubscribe link on your portal domain. Recipients who unsubscribe or report spam stop receiving future alerts for that client workspace, and hard-bouncing addresses are suppressed automatically to protect your sender reputation.
+
+## Create a partner-funded client workspace
+
+1. Open **Partner** -> **Clients** and select **+ New client**.
+2. Enter the client's name, optional external reference (for example, a PBX domain or customer ID), and monthly included minutes.
+3. Choose which portal views client users can access:
+   - **Overview:** high-level call volume and recent activity (without cost or wallet figures).
+   - **Calls:** answered and missed calls, transcripts, summaries, and same-origin audio playback.
+   - **Messages:** read-only SMS, WhatsApp, Telegram, and web chat conversation history.
+   - **Knowledge:** the knowledge bases already attached to the client's AI agents. See [Knowledge access levels](#knowledge-access-levels).
+4. Optionally enter the first client user's email address and name to send an invitation immediately, then select **Create client**.
+
+Your plan covers up to 100 client workspaces.
+
+To add money to a client, select **Fund** on its row and enter an amount. The money comes from your partner funding wallet. Only purchased funds can be transferred; welcome credit stays in your own workspace.
+
+### Knowledge access levels
+
+Set **Knowledge** for each client in its row under **Partner** -> **Clients**. A change applies to the client's active session immediately.
+
+| Level | What client users can do |
+| --- | --- |
+| **Off** | They don't see Knowledge. |
+| **View only** | See the attached documents, preview their extracted text and run answer tests. |
+| **Can edit** | Everything in **View only**, plus upload and delete documents, replace unreadable files and retry failed documents. |
+
+At every level, client users can't create or delete knowledge bases, change which AI agent uses them, or see wallet and billing views.
+
+## Embed the client portal inside your PBX (signed SSO iframe)
+
+When your clients already sign in to your own PBX or customer portal (for example, `https://pbx.yourcompany.com`), you can embed their branded Skysay portal directly inside an `<iframe>` so they never need a second login or email code.
+
+Embedding needs the **Partner Pro** plan with a verified payment. If you lose Partner Pro, Skysay turns embedding off, removes the key and ends open embedded sessions.
+
+### Configure Embedded PBX SSO
+
+1. Make sure your partner custom domain is **Active** under **Partner** -> **Brand & Domain**.
+2. In the **Embedded PBX SSO** section, enable **Enable embedded PBX single sign-on**.
+3. Enter one or more explicit HTTPS parent origins under **Allowed parent frame origins** (for example, `https://pbx.yourcompany.com`, up to 10 origins, no wildcards) and select **Save SSO settings**. Skysay serves `Content-Security-Policy: frame-ancestors` strictly for those origins and blocks framing from any other site.
+4. Select **Generate / rotate key** to create a dedicated `skysay_psso_` API key. Copy it once and store it securely in your PBX backend. Rotating or revoking the key invalidates pending tokens (and revoking immediately ends active embedded sessions).
+
+### Iframe handshake flow
+
+Embed the token-free entry point inside your PBX page:
+
+```html
+<iframe src="https://ai.yourcompany.com/sso" style="width:100%;height:720px;border:0"></iframe>
+```
+
+1. The frame loads `/sso`, receives a short-lived browser-bound nonce cookie, and posts `{ type: "skysay:sso:ready", nonce }` strictly to your configured parent origin.
+2. Your PBX backend verifies which invited client user and clinic organization are open, then calls `POST https://api.skysay.ai/v1/partner/sso/tokens` with `Authorization: Bearer <skysay_psso_key>` and JSON `{ organization_id, email, nonce, parent_origin, target_path }`. Skysay returns a 60-second single-use token bound to that exact clinic, user, host, parent origin, and nonce.
+3. Your PBX page posts `{ type: "skysay:sso:token", nonce, token }` back to the iframe.
+4. The iframe redeems the token server-side, sets a partitioned host-only session cookie (`__Host-skysay.embed_session_token; HttpOnly; Secure; SameSite=None; Partitioned`), and opens the compact embedded portal (`/overview`, `/calls`, `/messages`, or `/knowledge`) without a duplicate sidebar or Skysay branding.
+5. Embedded sessions stay strictly pinned to the single clinic organization that minted the token. If staff open another clinic in a second tab, the earlier tab locks automatically and prompts to reconnect so data never crosses clinics.
+
+> **Security notes:** Only active invited `partner_client` accounts can use embedded PBX SSO; Skysay operator and partner admin accounts are always refused. The standalone sign-in page (`/start`) is never framable.
+
+Monthly usage is tracked in UTC calendar months from settled live calls across each client workspace. The **Clients** table shows each client's used minutes against its included allowance, overage minutes, active portal users, and pending invitations.
+
+## Invite and revoke client portal users
+
+Client sign-in on your custom domain is strictly invite-only. Self-signup, password sign-in, and third-party social login are disabled on partner domains.
+
+1. In **Partner** -> **Clients**, select **Invite user** on a client row.
+2. Enter the user's work email and optional full name, then select **Send invite**.
+3. The user visits `https://<your-subdomain>/start`, enters their invited email address, and signs in with the six-digit code emailed under your brand name.
+4. To remove access at any time, open **Invite user** on the client row and select **Revoke**. Revoking a membership immediately blocks future sign-ins and invalidates active portal access.
+
+Sessions created on your custom domain are bound to that exact hostname using host-only cookies. A verification code or session from one domain cannot be used on `skysay.ai` or another partner's domain.
+
+## Open a client workspace as a partner
+
+Each client row gives your team two ways to inspect or configure that client without sharing credentials:
+
+- **Open workspace (Partner support mode):** opens the client's full Skysay workspace (AI agents, numbers, phone servers, workflows, calls, and messages) under a short-lived, audited support grant. A sticky **Partner support mode** banner stays pinned at the top with a one-click **Return to Partner Admin** button.
+- **Preview portal:** opens the restricted client portal view so you can verify exactly what the client sees with their enabled capabilities, using the same one-click return banner to exit back to **Partner**.
+
+## If your partner account is suspended
+
+Skysay suspends a partner automatically when a refund leaves the partner funding workspace's purchased balance below zero. A card dispute on a payment into that workspace is recorded and does not suspend the partner. Contact us to have a suspension lifted.
+
+While a partner is suspended, calls, SMS and web chat of its client workspaces are refused with `423` and `reason: "suspended"`. In detail:
+
+- You and your team can't open **Partner**, and client users can't sign in on your domain. Client API keys and phone system keys stop working.
+- Every client workspace stops taking new work:
+  - Incoming calls to client numbers are not answered, including calls set to forward to a phone or to your phone system.
+  - Outbound and campaign calls are not placed, including calls that were already queued. A running campaign's remaining contacts are closed as failed before dialling and are not called after the suspension is lifted: start the campaign again.
+  - Outbound texts and automatic text replies are not sent. Incoming texts are still stored, but a reply to a pending text action is not acted on.
+  - Guest web chat on public links doesn't start.
+- A call already in progress finishes.
+
+When Skysay lifts the suspension, new calls, SMS and chat work again at once in every client workspace. Nothing in the client workspaces needs to change.
+
+Client phone numbers stay assigned while the suspension lasts. Their monthly fees are not charged during it; they are charged after the suspension is lifted, oldest month first.
+
+## Multi-tenant phone system routing
+
+When connecting multiple client workspaces that live behind one shared partner PBX (such as FusionPBX, FreePBX, or 3CX with one domain per client and overlapping internal extension numbers like `101` or `201`):
+
+- Assign each client workspace its own public phone number on Skysay so inbound calls select the client by called number.
+- Configure a [phone server](/docs/phone-servers) inside each client workspace pointing to that client's own PBX domain so live hand-overs return to the right client's front desk.
+- Keep [your own SIP trunk](/docs/bring-your-own-sip-trunk) or Skysay-managed numbers scoped per client workspace so outbound calls, call recordings, and monthly minute usage remain isolated per client.
