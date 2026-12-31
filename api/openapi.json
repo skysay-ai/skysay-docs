@@ -204,6 +204,21 @@
         "additionalProperties": false,
         "description": "Per-agent post-call alert settings for answered calls.",
         "properties": {
+          "daily_digest_enabled": {
+            "default": false,
+            "type": "boolean"
+          },
+          "digest_hour_local": {
+            "default": 9,
+            "maximum": 23,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "digest_timezone": {
+            "default": "UTC",
+            "maxLength": 80,
+            "type": "string"
+          },
           "enabled": {
             "default": false,
             "type": "boolean"
@@ -245,6 +260,16 @@
             "type": "string"
           },
           "webhook_enabled": {
+            "default": false,
+            "type": "boolean"
+          },
+          "weekly_digest_day": {
+            "default": 0,
+            "maximum": 6,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "weekly_digest_enabled": {
             "default": false,
             "type": "boolean"
           },
@@ -2855,6 +2880,164 @@
         ],
         "type": "object"
       },
+      "BookingItem": {
+        "properties": {
+          "agent": {
+            "properties": {
+              "deleted": {
+                "type": "boolean"
+              },
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "calendar": {
+            "properties": {
+              "booked_target_id": {
+                "type": "string"
+              },
+              "booked_target_label": {
+                "type": "string"
+              },
+              "current_target_id": {
+                "type": "string"
+              },
+              "deleted": {
+                "type": "boolean"
+              },
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "provider": {
+                "type": "string"
+              },
+              "reconfigured_since_booking": {
+                "type": "boolean"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "can_resolve": {
+            "type": "boolean"
+          },
+          "channel": {
+            "enum": [
+              "inbound_call",
+              "outbound_call",
+              "sms",
+              "unknown"
+            ],
+            "type": "string"
+          },
+          "contact_details_redacted": {
+            "type": "boolean"
+          },
+          "contact_email": {
+            "type": "string"
+          },
+          "contact_name": {
+            "description": "Empty when voice contact details are redacted (missing recordings:read scope, retired recordings, or unestablished source ownership).",
+            "type": "string"
+          },
+          "contact_phone": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "end_utc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "reconciling": {
+            "type": "boolean"
+          },
+          "source": {
+            "properties": {
+              "call_id": {
+                "type": "string"
+              },
+              "channel": {
+                "type": "string"
+              },
+              "sms_conversation_id": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "start_utc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "booked",
+              "unconfirmed",
+              "unavailable",
+              "not_created",
+              "submitting"
+            ],
+            "type": "string"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "BookingListResponse": {
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BookingItem"
+            },
+            "type": "array"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "next_cursor": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "returned": {
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "BrowserAudioStats": {
         "additionalProperties": false,
         "description": "Optional. What the visitor's browser counted on this call's audio, sent with the settle. Every key is optional; a figure the browser does not report is left out, never sent as 0. Anything unknown, negative, not finite or over its bound drops the whole object, and the settle still succeeds. The first valid report is stored once as the call's browser.media_stats event; it decides nothing and is never billed.",
@@ -3363,8 +3546,23 @@
             "default": false,
             "type": "boolean"
           },
+          "break_window": {
+            "description": "Optional daily break [start, end] in local minutes since midnight (for example [720, 780] for 12:00 to 13:00). Prohibits appointment intervals overlapping the break across DST transitions; buffers may sit inside the break.",
+            "items": {
+              "maximum": 1440,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "buffer_minutes": {
             "default": 0,
+            "description": "Spacing buffer applied around each existing booking and candidate slot. Because both sides reserve the buffer, back-to-back bookings can require up to twice buffer_minutes between them.",
             "maximum": 120,
             "minimum": 0,
             "type": "integer"
@@ -3404,6 +3602,12 @@
           },
           "target_id": {
             "maxLength": 512,
+            "type": "string"
+          },
+          "target_label": {
+            "default": "",
+            "description": "Optional human-readable label for the selected calendar or event type; populated from provider selections when omitted.",
+            "maxLength": 200,
             "type": "string"
           },
           "test_connection": {
@@ -17765,6 +17969,120 @@
         ]
       }
     },
+    "/v1/bookings": {
+      "get": {
+        "description": "Pure read bound to the authenticated workspace and project. Requires agents:read, calls:read, and sms:read. Voice-derived contact_name and contact_email are included only when the caller also holds recordings:read and the originating call's recordings have not been retired.",
+        "operationId": "listBookings",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "window",
+            "required": false,
+            "schema": {
+              "default": "upcoming",
+              "enum": [
+                "upcoming",
+                "past",
+                "all"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "enum": [
+                "all",
+                "booked",
+                "unconfirmed",
+                "unavailable",
+                "not_created",
+                "submitting"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "agent_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "channel",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "enum": [
+                "all",
+                "inbound_call",
+                "outbound_call",
+                "sms"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "maxLength": 512,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookingListResponse"
+                }
+              }
+            },
+            "description": "Keyset-paginated calendar bookings"
+          },
+          "400": {
+            "description": "Invalid filter or cursor"
+          },
+          "403": {
+            "description": "Missing required scopes or cross-tenant access"
+          },
+          "404": {
+            "description": "Project not found in organization"
+          }
+        },
+        "summary": "List calendar bookings for a workspace project",
+        "tags": [
+          "Integrations"
+        ]
+      }
+    },
     "/v1/business-hours/holidays": {
       "get": {
         "operationId": "listBusinessHoursHolidays",
@@ -24253,6 +24571,316 @@
         ]
       }
     },
+    "/v1/intercom/connect": {
+      "post": {
+        "description": "Start a ten-minute installation for the requesting owner or admin. Confirm the agent, caller ID and workspace region first. Return the link for that same person to open in Skysay. Never ask for codes or tokens. Starting again invalidates the previous link. Only the installing Intercom teammate can confirm a paid callback and approve a private note in a conversation.",
+        "operationId": "connectIntercom",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "agent_id": {
+                    "maxLength": 96,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,96}$",
+                    "type": "string"
+                  },
+                  "number_id": {
+                    "maxLength": 96,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,96}$",
+                    "type": "string"
+                  },
+                  "organization_id": {
+                    "description": "Optional. Defaults to the authenticated workspace; when supplied it must be that workspace's id.",
+                    "type": "string"
+                  },
+                  "project_id": {
+                    "maxLength": 96,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,96}$",
+                    "type": "string"
+                  },
+                  "region": {
+                    "enum": [
+                      "US",
+                      "EU",
+                      "AU"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "project_id",
+                  "agent_id",
+                  "number_id",
+                  "region"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "installation_url": {
+                      "format": "uri",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "installation_url"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Connect Intercom Inbox"
+          },
+          "400": {
+            "description": "Invalid configuration or request"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Owner or admin of this workspace required"
+          },
+          "404": {
+            "description": "Project or installation not found"
+          },
+          "409": {
+            "description": "Installation changed or already connected"
+          }
+        },
+        "summary": "Connect Intercom Inbox",
+        "tags": [
+          "Integrations"
+        ],
+        "x-required-scopes": [
+          "agents:write",
+          "numbers:read",
+          "calls:write",
+          "calls:read",
+          "recordings:read"
+        ]
+      }
+    },
+    "/v1/intercom/connection": {
+      "get": {
+        "description": "For a workspace owner or admin. Return the linked Inbox, selected agent and number and up to 50 active numbers in this project, without credentials.",
+        "operationId": "getIntercomConnection",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "maxLength": 96,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_-]{1,96}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "connection": {
+                      "properties": {
+                        "agent_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "number_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "region": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string"
+                        },
+                        "workspace_id": {
+                          "type": "string"
+                        }
+                      },
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    },
+                    "numbers": {
+                      "items": {
+                        "properties": {
+                          "e164": {
+                            "type": "string"
+                          },
+                          "id": {
+                            "maxLength": 96,
+                            "minLength": 1,
+                            "pattern": "^[A-Za-z0-9_-]{1,96}$",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "maxItems": 50,
+                      "type": "array"
+                    },
+                    "numbers_truncated": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "connection",
+                    "numbers",
+                    "numbers_truncated"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Check Intercom installation"
+          },
+          "400": {
+            "description": "Invalid configuration or request"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Owner or admin of this workspace required"
+          },
+          "404": {
+            "description": "Project or installation not found"
+          },
+          "409": {
+            "description": "Installation changed or already connected"
+          }
+        },
+        "summary": "Check Intercom installation",
+        "tags": [
+          "Integrations"
+        ],
+        "x-required-scopes": [
+          "agents:read",
+          "numbers:read"
+        ]
+      }
+    },
+    "/v1/intercom/disconnect": {
+      "post": {
+        "description": "Only after explicit administrator confirmation for this installation. Remove credentials and revoke Intercom access. Already started calls and notes in flight are not cancelled. If revoked is false, remove the app in Intercom as well.",
+        "operationId": "disconnectIntercom",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "confirmed": {
+                    "const": true,
+                    "type": "boolean"
+                  },
+                  "connection_id": {
+                    "maxLength": 96,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,96}$",
+                    "type": "string"
+                  },
+                  "organization_id": {
+                    "description": "Optional. Defaults to the authenticated workspace; when supplied it must be that workspace's id.",
+                    "type": "string"
+                  },
+                  "project_id": {
+                    "maxLength": 96,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]{1,96}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "project_id",
+                  "connection_id",
+                  "confirmed"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "disconnected": {
+                      "type": "boolean"
+                    },
+                    "revoked": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "disconnected",
+                    "revoked"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Disconnect Intercom Inbox"
+          },
+          "400": {
+            "description": "Invalid configuration or request"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Owner or admin of this workspace required"
+          },
+          "404": {
+            "description": "Project or installation not found"
+          },
+          "409": {
+            "description": "Installation changed or already connected"
+          }
+        },
+        "summary": "Disconnect Intercom Inbox",
+        "tags": [
+          "Integrations"
+        ],
+        "x-required-scopes": [
+          "agents:write",
+          "numbers:read",
+          "calls:write",
+          "calls:read",
+          "recordings:read"
+        ]
+      }
+    },
     "/v1/knowledge-bases": {
       "get": {
         "operationId": "listKnowledgeBases",
@@ -27546,6 +28174,7 @@
                 "properties": {
                   "channel": {
                     "enum": [
+                      "email",
                       "whatsapp",
                       "sms",
                       "telegram"
@@ -29882,6 +30511,398 @@
         "summary": "List supported country and number-type requirements with simple onboarding terms and cache metadata",
         "tags": [
           "Numbers"
+        ]
+      }
+    },
+    "/v1/reviews/events": {
+      "post": {
+        "description": "Preview a completed service with a person, sender, channel and consent reference, or cancel by job reference. Only after explicit approval, repeat with confirm=true and the returned approval. SMS costs money. Reuse one job reference per occurrence across manual and automated events. Never infer a visit from a call.",
+        "operationId": "recordReviewEvent",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "approval": {
+                    "type": "object"
+                  },
+                  "channel": {
+                    "enum": [
+                      "sms",
+                      "email"
+                    ],
+                    "type": "string"
+                  },
+                  "confirm": {
+                    "type": "boolean"
+                  },
+                  "consent_ref": {
+                    "maxLength": 120,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "event": {
+                    "enum": [
+                      "completed",
+                      "cancelled",
+                      "rescheduled",
+                      "no_show"
+                    ],
+                    "type": "string"
+                  },
+                  "job_ref": {
+                    "maxLength": 120,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "location_id": {
+                    "maxLength": 120,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "organization_id": {
+                    "description": "Optional. Defaults to the authenticated workspace; when supplied it must be that workspace's id.",
+                    "type": "string"
+                  },
+                  "person_id": {
+                    "maxLength": 120,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "project_id": {
+                    "maxLength": 120,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "revision": {
+                    "maximum": 2147483647,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "sender_id": {
+                    "maxLength": 120,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "location_id",
+                  "revision",
+                  "event",
+                  "job_ref"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Record service completion or cancellation"
+          }
+        },
+        "summary": "Record service completion or cancellation",
+        "tags": [
+          "Reviews"
+        ],
+        "x-required-scopes": [
+          "sms:read",
+          "sms:send",
+          "wallet:write"
+        ]
+      }
+    },
+    "/v1/reviews/locations": {
+      "get": {
+        "description": "List up to 50 active locations in a project. Pass the last location id as after while has_more is true.",
+        "operationId": "listReviewLocations",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project_id",
+            "schema": {
+              "maxLength": 120,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "maxLength": 120,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "List review locations"
+          }
+        },
+        "summary": "List review locations",
+        "tags": [
+          "Reviews"
+        ],
+        "x-required-scopes": [
+          "sms:read"
+        ]
+      },
+      "post": {
+        "description": "Create a branch or replace its settings with location_id and revision. Use an IANA time zone. Only official Google review links are accepted. Set review_url to an empty string to clear it. Confirm the destination before saving.",
+        "operationId": "saveReviewLocation",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "cooldown_days": {
+                    "maximum": 365,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "delay_minutes": {
+                    "maximum": 1440,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "email_style": {
+                    "enum": [
+                      "standard",
+                      "brief",
+                      "warm"
+                    ],
+                    "type": "string"
+                  },
+                  "language": {
+                    "enum": [
+                      "en",
+                      "de",
+                      "et",
+                      "es",
+                      "fr",
+                      "it",
+                      "ru",
+                      "ar"
+                    ],
+                    "type": "string"
+                  },
+                  "location_id": {
+                    "maxLength": 120,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "name": {
+                    "maxLength": 80,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "organization_id": {
+                    "description": "Optional. Defaults to the authenticated workspace; when supplied it must be that workspace's id.",
+                    "type": "string"
+                  },
+                  "paused": {
+                    "type": "boolean"
+                  },
+                  "project_id": {
+                    "maxLength": 120,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "review_url": {
+                    "maxLength": 420,
+                    "type": "string"
+                  },
+                  "revision": {
+                    "maximum": 2147483647,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "sms_style": {
+                    "enum": [
+                      "standard",
+                      "brief",
+                      "warm"
+                    ],
+                    "type": "string"
+                  },
+                  "timezone": {
+                    "maxLength": 120,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "track_clicks": {
+                    "description": "Use a Google review button and count one click per invitation. Direct links by default.",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "name",
+                  "timezone"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Save a review location"
+          }
+        },
+        "summary": "Save a review location",
+        "tags": [
+          "Reviews"
+        ],
+        "x-required-scopes": [
+          "sms:send",
+          "wallet:write"
+        ]
+      }
+    },
+    "/v1/reviews/locations/archive": {
+      "post": {
+        "description": "Remove one branch from active locations. Printed QR codes still point directly at Google. Confirm before archiving.",
+        "operationId": "archiveReviewLocation",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "location_id": {
+                    "maxLength": 120,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "organization_id": {
+                    "description": "Optional. Defaults to the authenticated workspace; when supplied it must be that workspace's id.",
+                    "type": "string"
+                  },
+                  "project_id": {
+                    "maxLength": 120,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "revision": {
+                    "maximum": 2147483647,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "location_id",
+                  "revision"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Archive a review location"
+          }
+        },
+        "summary": "Archive a review location",
+        "tags": [
+          "Reviews"
+        ],
+        "x-required-scopes": [
+          "sms:send",
+          "wallet:write"
+        ]
+      }
+    },
+    "/v1/reviews/requests": {
+      "get": {
+        "description": "Read up to 25 invitations and totals. Use the last id as before for earlier requests. Delivery never proves a review.",
+        "operationId": "listReviewRequests",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project_id",
+            "schema": {
+              "maxLength": 120,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "schema": {
+              "maxLength": 120,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "location_ids",
+            "schema": {
+              "items": {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "List review requests"
+          }
+        },
+        "summary": "List review requests",
+        "tags": [
+          "Reviews"
+        ],
+        "x-required-scopes": [
+          "sms:read"
         ]
       }
     },
@@ -34259,6 +35280,10 @@
     {
       "description": "Placing, reading and controlling calls, with their recordings and transcripts.",
       "name": "Calls"
+    },
+    {
+      "description": "Location-specific review links and requests.",
+      "name": "Reviews"
     },
     {
       "description": "SMS messages and conversations.",

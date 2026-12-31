@@ -99,11 +99,11 @@ refuse booking. Payment, approval, seated and unsupported event types are
 rejected. Real-account proof is required separately for each provider; support
 for one account is not proof for the other three.
 
-The main settings are the booking destination, appointment length and timezone
-(for example `Europe/Tallinn`). Google/Outlook show a summary of your working
-hours with an expandable editor. **Advanced** holds buffers, notice periods,
-booking horizon, location, invitations and test permissions. Closing Advanced
-preserves those settings.
+The main settings are split into **Booking hours** and **Booking rules**:
+
+- **Booking hours** sets the working days, either **Same hours every day** or per-day start and end times, the IANA timezone (for example `Europe/Tallinn`), and an optional daily **Lunch break** (`break_window`, a `[start_minute, end_minute]` pair within local civil time). Slots overlapping the break are excluded automatically across daylight-saving transitions, and saving requires at least one bookable slot across your working days after subtracting the break.
+- **Booking rules** sets the appointment length (presets or custom minutes), gap between appointments (`buffer_minutes`), minimum notice (`minimum_notice_minutes`), and booking horizon (`horizon_days`). Double-booking protection is always active: Skysay allows one appointment at a time per connected calendar.
+- **Advanced** holds optional meeting location, caller calendar invitations, and dedicated test connection permissions. Closing Advanced preserves those settings.
 
 For Calendly/Cal.com, choosing an event type prefills its duration when available;
 it must match that event type. Availability, buffers, notice, location and
@@ -111,13 +111,14 @@ invitations follow the selected provider event type. Use **Edit settings in
 Cal.com/Calendly** to change those rules there. Skysay does not mirror or sync
 those settings.
 
-**Advanced → Add additional restrictions** optionally narrows what Skysay offers.
-Existing extra hours, notice and spacing remain active when Advanced is closed.
+**Add additional restrictions** optionally narrows what Skysay offers with extra
+working hours, a daily break window, minimum notice, spacing, or a shorter horizon.
+Existing extra restrictions remain active when collapsed.
 **Remove additional restrictions** explicitly resets Skysay to provider hours,
-zero extra notice/spacing and a 60-day horizon. It does not loosen the provider's
+no extra break window, zero extra notice/spacing and a 60-day horizon. It does not loosen the provider's
 rules. Extra spacing covers bookings tracked by Skysay; configure provider
 buffers for other events. A connection's settings affect every AI agent using it.
-Google/Outlook keep their Skysay working hours, conflict-calendar, location and
+Google/Outlook keep their Skysay working hours, lunch break, conflict-calendar, location and
 invitation controls.
 
 Slots must fit within one local calendar day; an appointment may end exactly
@@ -365,3 +366,20 @@ Expired unused offers and OAuth attempts older than 24 hours are removed in boun
 Read-only Google reconciliation holds a 60-second fenced lease. Account resolution is refused while that lease is active. A confirmed result and lease release commit together; a read that finds no proof leaves the interval unconfirmed for account inspection. An expired read lease permits another read or verified resolution, never a repeated booking POST. Verified not-created resolutions also record one safe `call.appointment_not_created` entry in the call event history; identical resolutions do not duplicate it. These appointment events are not currently subscribable webhook events. A stuck submitting result requires support investigation, even after its local request timeout.
 
 The Calls page and its row-detail response include the same safe appointment state and interval. Opening a call does not discard its appointment status.
+
+## View and verify workspace bookings
+
+Open **Agents → Bookings** to inspect every appointment created by your AI agents across inbound calls, outbound calls, and SMS in one workspace list.
+
+- **Summary counters** show upcoming booked appointments, appointments needing verification (`unconfirmed`), and total bookings. Clicking a counter applies its filter.
+- **Filters** narrow the list by time window (`upcoming`, `past`, `all`), status, AI agent, and channel (`inbound_call`, `outbound_call`, `sms`).
+- **Historical destination** shows the calendar or event type the appointment was booked on, even if the connection was later pointed to a different calendar or disconnected. When the destination changed after booking, the row flags that the calendar changed since booking so you inspect the original account.
+- **Verify outcome** lets an authorized workspace user resolve an `unconfirmed` appointment directly from the Bookings table after checking the provider account, either recording the verified provider event ID (`booked`) or releasing the temporary slot hold (`not_created`).
+
+### Bookings REST API and MCP parity
+
+- **`GET /v1/bookings`** (requires `agents:read`) lists project bookings with keyset cursor pagination (`window`, `state`, `agent_id`, `channel`, `limit`, `cursor`) and returns safe metadata, historical calendar destination labels, and summary counts. Caller names and emails for voice bookings are included only when the caller also holds `recordings:read` and the linked call recording has not been deleted; otherwise they are omitted with `contact_details_redacted: true`.
+- **MCP tools**:
+  - `list_bookings` (`agents:read`, read-only): same filters, keyset pagination, and progressive contact redaction as `GET /v1/bookings`.
+  - `configure_calendar` (`agents:write`): saves a connected calendar's booking destination (`target_id`, optional `target_label`), working hours, optional `break_window`, duration, buffer, notice, and horizon.
+  - `resolve_calendar_appointment` (`agents:write`): records a verified `booked` (with `provider_id`) or `not_created` outcome for an `unconfirmed` appointment.
