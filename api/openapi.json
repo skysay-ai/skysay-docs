@@ -4612,6 +4612,51 @@
         ],
         "type": "object"
       },
+      "CallInstruction": {
+        "properties": {
+          "call_id": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "instruction_id": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "sent",
+              "received"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "instruction_id",
+          "call_id",
+          "text",
+          "status",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "CallInstructionRequest": {
+        "properties": {
+          "text": {
+            "maxLength": 500,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
       "CallListenEnded": {
         "properties": {
           "ended": {
@@ -19587,6 +19632,74 @@
         ]
       }
     },
+    "/v1/calls/{call_id}/instructions": {
+      "post": {
+        "description": "The AI agent on a phone call in progress gets the instruction within about ten seconds and acts on it in its own words at the next pause. The other party does not hear it. Something to say or do is meant for one time, a rule for the rest of the call, both on top of the AI agent's own rules, and an instruction cannot be taken back. The same text sent again within a minute returns the first one. GET /v1/calls/{call_id}/live-transcript lists the call's instructions with their status: sent, received once the AI agent has it, or not_delivered when the call ended or changed hands first. received does not say that the AI agent has acted on it: read the lines that follow. The instructions are deleted with the live transcript when the finished one is stored. A call takes at most 20. Needs calls:listen, calls:write and recordings:read. calls:listen must be named when the key is created: the bundles all, all-read and all-write do not include it.",
+        "operationId": "instructCallAgent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "text": "Offer them 10 percent off if they book today."
+              },
+              "schema": {
+                "$ref": "#/components/schemas/CallInstructionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallInstruction"
+                }
+              }
+            },
+            "description": "The instruction, on its way to the AI agent."
+          },
+          "400": {
+            "description": "text is missing, empty or longer than 500 characters, or the request has another field."
+          },
+          "401": {
+            "description": "Missing or invalid authentication credentials."
+          },
+          "403": {
+            "description": "The credential lacks a scope, or belongs to nobody in the workspace."
+          },
+          "404": {
+            "description": "The call is not in the authenticated workspace."
+          },
+          "409": {
+            "description": "reason: not_in_progress, handed_over (a person has the call), transfer_in_progress, scripted_agent (the AI agent follows a workflow; a person can take the call over instead), unsupported_call (not a phone call, or the AI agent's voice engine takes none), instruction_limit (the call already has 20), private_keypad_values, self_hosted_gateway, no_ai_agent or homepage_demo."
+          },
+          "423": {
+            "description": "Reading recordings is paused for the workspace."
+          }
+        },
+        "summary": "Tell the AI agent on a running call what to do",
+        "tags": [
+          "Calls"
+        ],
+        "x-required-scopes": [
+          "calls:listen",
+          "calls:write",
+          "recordings:read"
+        ]
+      }
+    },
     "/v1/calls/{call_id}/listen-sessions": {
       "post": {
         "description": "Opens a listen-only audio connection to a call in progress. Within 30 seconds, connect a LiveKit client to url with token, or, with delivery websocket, open a WebSocket to url with the subprotocol skysay.listen.v1 and the header Authorization: Bearer <token>; a token opens one WebSocket. The audio arrives within about ten seconds with the two sides apart: caller, and ai for the AI agent as it was played. The WebSocket sends JSON: start (encoding pcm_s16le, sample_rate, channels), then media (stream caller or ai, sequence, offset_ms from the start of the recording, gap_ms, audio in base64), and stop with a reason: audio_ended, no_audio, too_slow, refused or shutting_down. The connection cannot speak, and nobody on the call hears or is told about it. For an agent that runs on your own audio service, ai is whatever that service sends. Renew the session every 10 seconds. It ends when the call ends or a person takes the call. A call has at most 2 listeners and a workspace 20. Needs calls:listen and recordings:read. calls:listen must be named when the key is created: the bundles all, all-read and all-write do not include it.",
@@ -19768,7 +19881,7 @@
     },
     "/v1/calls/{call_id}/live-transcript": {
       "get": {
-        "description": "The lines and events of a running call, in the order they were written. Poll about once a second with after set to the previous next_after. An item whose id was returned before replaces that one: an AI agent's line grows while it is spoken, and its state goes from speaking to done or interrupted. The last lines can arrive a few seconds after live turned false, so keep reading from next_after until /transcript returns transcript_settled true, for one minute at most. The finished transcript replaces these items. available is false, with unavailable_reason, for a call that types private values on a phone menu (private_keypad_values), an AI agent that brings its own audio (no_transcript_source), a call without an AI agent, such as a forwarded one (no_ai_agent), a call on a self-hosted gateway (self_hosted_gateway) and a homepage demo call (homepage_demo). handed_over is true once a person took the call by transfer; what is said after that is not here.",
+        "description": "The lines and events of a running call, in the order they were written. Poll about once a second with after set to the previous next_after. An item whose id was returned before replaces that one: an AI agent's line grows while it is spoken, and its state goes from speaking to done or interrupted. The last lines can arrive a few seconds after live turned false, so keep reading from next_after until /transcript returns transcript_settled true, for one minute at most. The finished transcript replaces these items. available is false, with unavailable_reason, for a call that types private values on a phone menu (private_keypad_values), an AI agent that brings its own audio (no_transcript_source), a call without an AI agent, such as a forwarded one (no_ai_agent), a call on a self-hosted gateway (self_hosted_gateway) and a homepage demo call (homepage_demo). handed_over is true once a person took the call by transfer; what is said after that is not here. takes_instructions says whether the AI agent on the call takes an instruction (POST /v1/calls/{call_id}/instructions) now; instructions lists the ones it was sent, whatever after is.",
         "operationId": "getCallLiveTranscript",
         "parameters": [
           {
@@ -19804,7 +19917,7 @@
         ],
         "responses": {
           "200": {
-            "description": "{call_id, status, live, available, unavailable_reason, handed_over, items: [{seq, id, kind: turn, offset_ms, speaker: caller | agent, text, state: speaking | done | interrupted} | {seq, id, kind: tool_call, offset_ms, tool_kind, tool_name, ok, error_class, duration_ms} | {seq, id, kind: language_switch, offset_ms, from_language, to_language, reason} | {seq, id, kind: nav_menu | dtmf_sent | dtmf_unsupported | nav_hold | nav_person, offset_ms, ...the fields of the finished timeline} | {seq, id, kind: caller_spoke_no_transcript | truncated, offset_ms}], next_after, has_more}"
+            "description": "{call_id, status, live, available, unavailable_reason, handed_over, takes_instructions, instructions: [{instruction_id, text, status: sent | received | not_delivered, created_at}], items: [{seq, id, kind: turn, offset_ms, speaker: caller | agent, text, state: speaking | done | interrupted} | {seq, id, kind: tool_call, offset_ms, tool_kind, tool_name, ok, error_class, duration_ms} | {seq, id, kind: language_switch, offset_ms, from_language, to_language, reason} | {seq, id, kind: nav_menu | dtmf_sent | dtmf_unsupported | nav_hold | nav_person, offset_ms, ...the fields of the finished timeline} | {seq, id, kind: caller_spoke_no_transcript | truncated, offset_ms}], next_after, has_more}"
           },
           "403": {
             "description": "The credential lacks recordings:read"
