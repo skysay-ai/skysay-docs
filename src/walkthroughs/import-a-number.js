@@ -3,7 +3,7 @@
 // address is the `skysay` block every workspace gets from
 // GET /v1/sip-connections (a reserved IP; there is no host name for it).
 
-const SIP_HOST = "168.144.8.195";
+const SIP_HOST = "168.144.200.9";
 const SIP_PORT = "5060";
 const NUM = "+44 20 XXXX XXXX";
 const NUM2 = "+44 161 XXX XXXX";
