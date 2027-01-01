@@ -105,10 +105,10 @@ test("Skysay's SIP address always comes with the note that the workspace's own a
   const note = "Your workspace shows the address for your connection when you create it; use that one if it differs.";
   for (const tab of w.tabs) {
     const blocks = tab.steps[0].side.blocks;
-    const shows = JSON.stringify(blocks).includes("168.144.8.195");
+    const shows = JSON.stringify(blocks).includes("168.144.200.9");
     if (shows) assert.ok(blocks.some((b) => b.type === "hint" && b.text === note), `${tab.id} shows the address without the note`);
   }
-  assert.ok(md.includes("168.144.8.195") && md.includes(note), "the text export shows the address and the note");
+  assert.ok(md.includes("168.144.200.9") && md.includes(note), "the text export shows the address and the note");
 });
 
 test("a table in the export never runs straight on from a list item", () => {
