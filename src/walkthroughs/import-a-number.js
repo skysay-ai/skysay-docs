@@ -1,27 +1,30 @@
 // Numbers → Import a number: supported carriers or your own SIP trunk.
 // Labels, hints and buttons are the workspace's own wording. Skysay's SIP
-// address is the `skysay` block every workspace gets from
-// GET /v1/sip-connections (a reserved IP; there is no host name for it).
+// name and address are the `skysay` block every workspace gets from
+// GET /v1/sip-connections. DIDLogic imports take the address only.
 
-const SIP_HOST = "168.144.200.9";
+const SIP_NAME = "sip.skysay.ai";
+const SIP_ADDRESS = "168.144.200.9";
 const SIP_PORT = "5060";
 const NUM = "+44 20 XXXX XXXX";
 const NUM2 = "+44 161 XXX XXXX";
 const NUM3 = "+44 121 XXX XXXX";
 
 const NOW = "Now, at your carrier";
-const ADDRESS_NOTE =
-  "Your workspace shows the address for your connection when you create it; use that one if it differs.";
+const WORKSPACE_NOTE = "Your workspace shows these values for your connection; use those if they differ.";
+const DIDLOGIC_NOTE =
+  "Enter this numeric address as the destination. Skysay's check at DIDLogic compares it exactly, so a host name doesn't pass.";
 
 const sipSide = (tip) => ({
   label: "At your carrier",
   title: "Set these in your carrier's portal",
   tip: { title: NOW, text: tip },
   blocks: [
-    { type: "copy", label: "Send incoming calls to", value: `${SIP_HOST}:${SIP_PORT}` },
+    { type: "copy", label: "Send incoming calls to", value: `${SIP_NAME}:${SIP_PORT}` },
+    { type: "copy", label: "If your phone system doesn't accept a name, use this address", value: `${SIP_ADDRESS}:${SIP_PORT}` },
     { type: "value", label: "Transport", value: "UDP or TCP, the one you chose", mono: false },
-    { type: "copy", label: "Skysay's calls come from", value: SIP_HOST },
-    { type: "hint", text: ADDRESS_NOTE },
+    { type: "copy", label: "Skysay's calls come from", value: SIP_ADDRESS },
+    { type: "hint", text: WORKSPACE_NOTE },
     {
       type: "hint",
       text: "Skysay signs in with your SIP username and password. If you chose **By IP address (no password)**, or your carrier also checks addresses, allow this address.",
@@ -523,10 +526,10 @@ const didlogicSide = (tip) => ({
       items: [
         "The number is purchased and active on your account.",
         "A SIP account for the number, with its caller ID set to the number.",
-        `The number's only active destination points at Skysay's SIP server, \`${SIP_HOST}\`.`,
+        `The number's only active destination points at Skysay's SIP server, \`${SIP_ADDRESS}\`.`,
       ],
     },
-    { type: "hint", text: ADDRESS_NOTE },
+    { type: "hint", text: DIDLOGIC_NOTE },
     { type: "note", text: "DIDLogic keeps billing the rental and carrier traffic. DIDLogic imports are voice-only." },
   ],
 });
