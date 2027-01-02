@@ -99,16 +99,33 @@ for (const w of Object.values(walkthroughs)) {
   });
 }
 
-test("Skysay's SIP address always comes with the note that the workspace's own address wins", () => {
+const SIP_NAME = "sip.skysay.ai";
+const SIP_ADDRESS = "168.144.200.9";
+const WORKSPACE_NOTE = "Your workspace shows these values for your connection; use those if they differ.";
+
+// One tab's part of the import walkthrough's text export.
+function importTabMarkdown(id) {
   const w = getWalkthrough("import-a-number");
   const md = exportedMarkdown([literal("id", w.id)]);
-  const note = "Your workspace shows the address for your connection when you create it; use that one if it differs.";
-  for (const tab of w.tabs) {
-    const blocks = tab.steps[0].side.blocks;
-    const shows = JSON.stringify(blocks).includes("168.144.8.195");
-    if (shows) assert.ok(blocks.some((b) => b.type === "hint" && b.text === note), `${tab.id} shows the address without the note`);
-  }
-  assert.ok(md.includes("168.144.8.195") && md.includes(note), "the text export shows the address and the note");
+  const starts = w.tabs.map((tab) => ({ id: tab.id, at: md.indexOf(`**${tab.label}`) })).sort((a, b) => a.at - b.at);
+  const i = starts.findIndex((start) => start.id === id);
+  assert.ok(i >= 0 && starts[0].at >= 0, `the export has the ${id} tab`);
+  return md.slice(starts[i].at, starts[i + 1]?.at);
+}
+
+test("your own trunk sends calls to the name, and allows the address", () => {
+  const md = importTabMarkdown("sip");
+  assert.ok(md.includes(`- Send incoming calls to: \`${SIP_NAME}:5060\``), "the destination is the name");
+  assert.ok(md.includes(`use this address: \`${SIP_ADDRESS}:5060\``), "the address for a system that takes no name");
+  assert.ok(md.includes(`- Skysay's calls come from: \`${SIP_ADDRESS}\``), "the address to allow");
+  assert.ok(md.includes(WORKSPACE_NOTE), "the workspace's own values win");
+});
+
+test("DIDLogic gets the numeric address and its own instruction, never the name", () => {
+  const md = importTabMarkdown("didlogic");
+  assert.ok(md.includes(`\`${SIP_ADDRESS}\``), "the destination is the address");
+  assert.ok(md.includes("Enter this numeric address as the destination."), "the DIDLogic instruction");
+  assert.ok(!md.includes(SIP_NAME) && !md.includes(WORKSPACE_NOTE), "nothing of the own-trunk tab");
 });
 
 test("a table in the export never runs straight on from a list item", () => {

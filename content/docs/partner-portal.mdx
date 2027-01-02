@@ -15,7 +15,7 @@ You manage every client workspace, AI agent, phone system connection, and wallet
 
 | Partner plan | Price | What it includes |
 | --- | --- | --- |
-| Partner | $299 a month or $2,990 a year | Your own domain with SSL, brand colors and logo, up to 100 client workspaces, client wallet transfers |
+| Partner | $299 a month or $2,990 a year | Your own domain with SSL, custom email sender domain, brand colors and logo, up to 100 client workspaces, client wallet transfers |
 | Partner Pro | $799 a month or $7,990 a year | Everything in Partner plus [the portal embedded in your PBX](#embed-the-client-portal-inside-your-pbx-signed-sso-iframe) |
 
 Calling minutes on both plans are pay as you go from your partner funding wallet. See [White-label partner plans](/docs/plans#white-label-partner-plans).
@@ -36,14 +36,13 @@ Custom domains use DNS CNAME routing with automatic TLS certificates. You need a
 2. Enter the subdomain you want clients to visit (for example, `ai.yourcompany.com`) and select **Save domain**.
 3. Add the DNS records in one of two ways:
    - **Automatic DNS (Domain Connect):** select **Check automatic setup**. If your DNS provider supports it, select **Configure DNS with** your provider and approve the records in the provider's window. This is free. If your provider isn't supported, or its window doesn't accept the records, use manual DNS.
-   - **Manual or self-hosted DNS:** add the records from the **Required DNS records** table at any DNS host.
-4. Return to **Brand & Domain** and select **Verify DNS**. Once DNS ownership and the TLS certificate are both active, the domain status changes to **Active** and client sign-in goes live at `https://<your-subdomain>/start`.
+   - **Manual or self-hosted DNS:** add the two records shown in the **Manual or self-hosted DNS** table at any DNS host.
+4. Return to **Brand & Domain** and select **Verify DNS**. Each row in the DNS table refreshes with its live status (**Found**, **Missing**, or **Mismatch**) so you can see immediately which records are live and which still need attention. Once DNS ownership and the automatic TLS certificate are both active, the domain status changes to **Active** and client sign-in goes live at `https://<your-subdomain>/start`.
 
-The **Required DNS records** table lists:
+The DNS table lists the two records required to go live:
 
-- **CNAME record:** points your subdomain to `partners.skysay.ai`.
+- **CNAME record:** points your subdomain to `partners.skysay.ai`. TLS certificates issue and renew automatically over this CNAME.
 - **Ownership TXT record:** `_skysay-verify.<your-subdomain>` with the exact verification token shown.
-- **Certificate validation TXT record:** may appear once ownership is confirmed. If it does, add it too.
 
 ### Replace or remove a custom domain
 
@@ -57,8 +56,30 @@ From **Partner** -> **Brand & Domain**, you can configure what your clients see 
 - **Brand display name:** shown in the browser tab, portal header, sign-in card, web app manifest, and verification emails.
 - **Primary and accent colors:** six-digit hex colors. Skysay calculates WCAG 2.1 AA contrast live across primary actions, hover states, soft surfaces, and focus rings so buttons and labels stay legible.
 - **Support email and HTTPS support link:** shown on the sign-in screen so invited users can reach your team directly.
-- **Email sender display name:** used as the sender name on one-time sign-in code emails sent for your domain.
+- **Email sender display name:** used as the sender name on one-time sign-in code emails sent for your domain (unless overridden in [Send emails from your own domain](#send-emails-from-your-own-domain)).
 - **Logo and favicon:** upload a static PNG, JPEG, or WebP file (up to 2 MB, between 16x16 and 4096x4096 pixels). Skysay strips image metadata and generates same-origin PNG assets for the portal header logo, browser favicons (32x32 and 192x192), and Apple touch icon automatically. SVG and animated images are refused.
+
+## Send emails from your own domain
+
+By default, post-call lead alerts and portal sign-in codes are sent from the platform sender address using your brand display name. You can verify your own domain so every email arrives from an address you control (for example, `noreply@yourcompany.com`) with your brand logo, display name, and links to your custom portal domain.
+
+### Configure and verify an email sender domain
+
+1. Open **Partner** -> **Brand & Domain** and scroll to **Email sender domain**.
+2. Enter your **From email address** (free webmail domains are not accepted), an optional **Reply-To email**, and an optional **Sender display name**, then select **Save sender**.
+3. Add the DNS records in one of two ways:
+   - **Automatic DNS (Domain Connect):** select **Check automatic setup**. If your DNS host supports Domain Connect, select **Configure DNS with** your provider and approve the records in the provider's window. This is free. If your DNS host is self-hosted or not supported, use manual DNS.
+   - **Manual or self-hosted DNS:** add the records listed under **DNS records for email verification** at any DNS host:
+     - **Ownership TXT record (required):** `_skysay-email-verify.<your-domain>` with the exact verification token shown.
+     - **Three DKIM CNAME records (required):** authenticate outgoing mail sent on behalf of your domain.
+     - **MAIL FROM MX and SPF TXT records (optional):** point `bounce.<your-domain>` to the mail feedback host to improve SPF alignment without changing your main inbox MX records.
+4. Return to **Brand & Domain** and select **Verify DNS**. Each row in the DNS table refreshes with its live status (**Found**, **Missing**, or **Mismatch**) so you can see immediately which records are live and which still need attention. Once ownership and DKIM checks pass, the status changes to **Verified**.
+
+### Delivery requirements, fallback, and unsubscribe links
+
+- **Active portal domain required:** Custom-domain sending starts once your email sender domain is **Verified** and your [custom portal domain](#set-up-your-custom-domain) is **Active**. Call alert buttons (`https://<your-subdomain>/calls?call_id=...`) and one-click unsubscribe links (`https://<your-subdomain>/email/unsubscribe`) stay completely on your own hostname.
+- **Safe fallback:** Until verification passes, or if you remove the sender or DNS checks later lapse, alerts automatically fall back to the default platform sender so client teams never miss a lead.
+- **Unsubscribe and bounce protection:** Every post-call alert includes a one-click unsubscribe link on your portal domain. Recipients who unsubscribe or report spam stop receiving future alerts for that client workspace, and hard-bouncing addresses are suppressed automatically to protect your sender reputation.
 
 ## Create a partner-funded client workspace
 

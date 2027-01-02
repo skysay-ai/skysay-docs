@@ -28,6 +28,17 @@ If you use the API, `handler_mode` tracks takeover. A thread can start in `ai` m
 
 New messages appear in the inbox as they arrive. A takeover pauses AI replies immediately, including a reply the agent is still preparing.
 
+## Photos, voice messages and files
+
+On WhatsApp and Telegram, customers can also send a photo, a voice message, audio, a video, a file, a sticker, a location or a contact.
+
+- **In the thread:** you see what arrived, for example **[Photo received, cannot be opened here]**, with the customer's caption below it. Skysay does not download the content, so you cannot open it in **Messages**. If you use [Coexistence](/docs/whatsapp#whatsapp-business-app-coexistence), open the chat in the WhatsApp Business app instead.
+- **The AI agent's reply:** the agent sees the same line and the caption, and replies as it does to a text message. For example, a customer sends a voice message and the agent answers: "I can't open voice messages here. Could you write what you need?"
+- **Several photos at once:** each photo gets its own line. Photos that arrive together usually get one reply.
+- **Opting out:** `STOP` as the caption counts like `STOP` in a text message. After that, a photo or voice message without a caption gets no reply until the customer writes again. To opt back in, the customer sends `START` as a text message.
+
+A reaction to a message is not shown and gets no reply.
+
 ## Automatic replies to texts
 
 When someone texts one of your numbers, the AI agent that answers that number's calls replies to them, at any hour. Two things have to be in place first.
@@ -122,11 +133,23 @@ If Skysay cannot send the reply, the thread shows it as **Failed** with the reas
 
 Over REST and MCP, such a reply comes back with `delivery_status` `failed` and an `error_code` naming the reason, for example `route_unavailable`.
 
+## When WhatsApp or Telegram cannot be reached
+
+When Skysay cannot connect to WhatsApp or Telegram for a moment, it sends the AI agent's reply again:
+
+- **Timing:** the first new attempt comes after 3 seconds. After five new attempts, about three minutes later, the reply shows as **Failed**.
+- **Order:** while a reply waits for a new attempt, the agent's next reply in the thread waits behind it. If a newer reply has already gone out, the waiting one is not sent and shows as **Failed**.
+- **When your team steps in:** if someone on your team replies or takes over first, the waiting reply is not sent.
+- **No duplicates:** a reply that WhatsApp or Telegram may already have received is not sent again. It shows as **Failed**, although the customer may have it.
+
+This covers the AI agent's replies. A message your team sends shows as **Failed** at once, and you can send it again.
+
 ## Two-level contact suppressions
 
 Every AI and staff reply honors two simple suppression levels per canonical person:
 
 - **`channel_opt_out`**: blocks business-initiated messages on one channel. When a customer writes in on that channel (for example after texting `STOP`), replies remain allowed only within 24 hours of a non-`STOP` inbound message. Texting `START` revokes a `channel_opt_out`.
+  - **Messages that arrive late:** on WhatsApp, Telegram and SMS, a message can reach Skysay after one the customer wrote later. What counts is when they wrote it. A message written before `STOP` does not allow replies again, and a `START` or `YES` written before `STOP` does not cancel the opt-out.
 - **`do_not_contact`**: blocks outbound messages across all channels until explicitly revoked with an audit record. Inbound keywords never clear `do_not_contact`.
 
 ## Connect a WhatsApp Business number
