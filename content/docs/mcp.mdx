@@ -462,6 +462,30 @@ its totals and up to 10 line items; and, for `agents`, `numbers`,
 The overview never includes SMS message content. Read messages with
 `list_conversations` (`sms:read`).
 
+### Find number ranges and check verification
+
+Use `get_number_catalog` to compare ranges and `check_number_requirements` to
+check the documents you need. Both require `coverage:read`. You can start with
+no filters. The tools return up to 10 entries by default, or set `limit` from
+1 to 50. The 25,000-character budget includes the assistant's guidance.
+
+1. Read `rows` for ranges or `requirements` for verification. Each range's
+   setup and monthly prices are customer prices. Only offer a range with
+   `orderable: true`; this does not guarantee a specific number.
+2. While `pagination.has_more` is true, pass `pagination.next_cursor` back as
+   `cursor` with the same filters. Even an empty page can have more matches
+   later: capability and onboarding filters apply to each group of ranges.
+3. Check `pagination.omitted` for entries too large to display. A missing entry
+   does not prove a number is unavailable or that no verification is needed.
+
+The catalogue's `summary` shows market totals for the country and number type
+of each displayed range, not totals for your search. The same market may
+appear on multiple pages. Don't add its totals together. If inventory changes
+during a search, restart the search before relying on the results.
+
+Keep filters short: each list accepts up to 128 strings of 96 characters
+each. Together the filters must fit in 4,096 characters of escaped JSON.
+
 ### Migration for custom MCP clients
 
 Read `result.structuredContent` instead of `result.content[0].json`, inspect
@@ -471,6 +495,9 @@ Standard MCP clients already understand these result types.
 
 Since the bounded results above:
 
+- Follow `pagination` on both number lookups. The catalogue now puts missing
+  values last, breaks ties by ID and returns `summary_scope: "markets_on_this_page"`.
+  The REST catalogue and regulatory requirements responses are unchanged.
 - `list_calls` and `list_numbers` return `{ calls | numbers, pagination }`
   instead of a list (`structuredContent.items`). Follow `next_cursor` while
   `has_more` is true to read everything.
