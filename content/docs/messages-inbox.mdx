@@ -12,6 +12,82 @@ Open **Workspace → Messages → Inbox** to read and reply to WhatsApp, SMS, we
 
 Opening `/sms` takes you to the SMS filter in the inbox (`/messages?channel=sms`).
 
+## Ask for a review after a visit
+
+Reviews is available only in workspaces where Skysay has enabled it. Turning it off hides the page and blocks the Reviews API and assistant tools. Saved locations stay intact. Invitations still waiting to go out are held, even if Reviews is turned back on. Printed QR codes still point directly to Google.
+
+In **Reviews**, choose **Add location**. Enter the business name, its time zone and the review link from the Google Business Profile for that location. Check the destination before printing a QR code. **Link & QR** opens Google directly. It does not connect Google or import reviews. Printed codes still work after you archive the location.
+
+Select one location and choose **New request**. Pick a contact and a sending account, then enter the reference for the completed visit. Record permission only if the customer agreed to receive invitations on that channel. Check the recipient, message, evidence and local send time before you confirm. For SMS, check the actual sender and price too. A location shares the workspace plan and wallet. The request uses the existing messaging charge and spend controls. No extra subscription starts.
+
+Use **Automation** under **Edit location** to pause invitations or change the delay and the time between requests to a contact. The defaults are one hour and 30 days. Invitations go out between 09:00 and 18:00 in the location's time zone. Changes hold pending requests for inspection. You can cancel a scheduled request in its location. **Delivered** means the provider reported delivery. It tells you nothing about whether the customer posted a review.
+
+### Choose wording and send several invitations
+
+Under **Edit location**, expand **Invitation templates**. Pick a language and choose a standard, brief or warm opening separately for SMS and email. Your invitation language is independent of your dashboard language. Each template keeps the request neutral and explains how to opt out. Save after checking the preview. Editing a location holds its pending requests.
+
+Choose **Bulk invitations**, select a sending account, then select existing contacts and enter a different completed visit reference for each. Alternatively, upload a CSV with up to 25 visits, one per contact, with this header and plain values. Do not include quotes, commas inside fields or names in place of IDs.
+
+```csv
+person_id,job_ref
+person-example-1,visit-101
+person-example-2,visit-102
+```
+
+For contacts outside the recent list, add a third column, `consent_ref`, with the existing opt-in ID for each row. Uploading a file replaces your selection. It cannot create a contact or grant consent. Check the recipients, times, consent and total charge. Only eligible visits are scheduled when you confirm. Each visit is checked separately, including at delivery. If an operation is interrupted, check **Requests** and retry using the same references.
+
+### See clicks and costs
+
+Choose one or more locations to see their combined request totals. **SMS spend** uses captured charges, grouped by currency. A quote or pending reservation does not count as spending. Check the wallet for adjustments.
+
+By default, invitations go directly to Google. If you turn on **Count clicks**, a short confirmation page explains the measurement and opens the location's Google link when someone presses the button. The sample link in the preview is replaced on sending. Each invitation counts at most once. Opening the confirmation page alone does not count. A click cannot tell you if someone wrote a review.
+
+If you archive a location or lose access to Reviews, tracked links stop working. Direct links and printed codes remain valid. To print a card or save it as a PDF, open **Link & QR** and select **Print or save PDF**.
+
+### Connect a booking system
+
+Use a server-side Skysay API key with the scopes listed below. Recording a visit requires messaging access and explicit billing permission, including for email. Staff can also use the Reviews page.
+
+1. Read the location ID and revision from `GET /v1/reviews/locations`. For another page, pass the last location ID as `after`. Use the same project throughout.
+2. Use a confirmed visit from your booking system. Give each occurrence a stable `job_ref`. Use this same reference if staff enter it too. Neither a call nor elapsed appointment time proves a visit.
+3. Preview with `POST /v1/reviews/events`. Use a contact with exactly one matching address and an active project opt-in from `POST /v1/messaging/people/{person_id}/opt-ins`. Set `consent_ref` to the opt-in ID. For email use the connected account ID. For SMS use an active project number ID. The preview shows the actual managed SMS sender, which can differ from the selected number.
+
+```json
+{
+  "event": "completed",
+  "job_ref": "visit-example",
+  "project_id": "project-id",
+  "location_id": "location-id",
+  "revision": 1,
+  "person_id": "person-id",
+  "channel": "email",
+  "sender_id": "email-account-id",
+  "consent_ref": "opt-in-id"
+}
+```
+
+4. If the preview is eligible, repeat the same request with `confirm: true` and the unchanged `approval` object from the preview. Only approve the price and address the customer authorised. An unavailable route or insufficient funds prevents a paid send. The service never changes channels automatically.
+5. For `cancelled`, `no_show` or `rescheduled`, send that event with the same project, location, revision and job reference and `confirm: true`. A cancellation received first prevents a later completion from sending. A replacement appointment needs its own reference. A message already submitted cannot be recalled.
+6. Read `GET /v1/reviews/requests` for the journal. Pass repeated `location_ids` to filter and use the last ID as `before` to page back. If a submission is uncertain, check the message in **Messages** before taking action. Retrying the same reference returns the recorded decision. Changing its contact or channel causes a conflict.
+
+| Operation | MCP tool | Required scopes |
+| --- | --- | --- |
+| `GET /v1/reviews/locations` | `list_review_locations` | `sms:read` |
+| `POST /v1/reviews/locations` | `save_review_location` | `sms:send`, `wallet:write` |
+| `POST /v1/reviews/locations/archive` | `archive_review_location` | `sms:send`, `wallet:write` |
+| `GET /v1/reviews/requests` | `list_review_requests` | `sms:read` |
+| `POST /v1/reviews/events` | `record_review_event` | `sms:read`, `sms:send`, `wallet:write` |
+
+### Run the booking workflow in n8n
+
+[Download the review visits workflow](https://raw.githubusercontent.com/skysay-ai/skysay-docs/refs/heads/main/examples/n8n/review-visits.json) and import it into n8n. We tested the workflow with n8n 2.43.6 and a local test workspace. It starts in preview mode.
+
+1. Connect the two HTTP Request nodes to a dedicated n8n Header Auth credential with the event scopes above. Store the key in n8n only.
+2. In **Location policy**, set your project ID, location ID, current revision, sender ID and channel. Use a separate policy for each location. For SMS, set `smsSender` to the actual sender shown in the preview, then set the wallet currency and the maximum approved charge per invitation in minor units. Zero blocks paid sends.
+3. Call this sub-workflow from a trusted booking workflow. Authenticate the source and verify any webhook before calling it. Restrict which parent workflows can call it. Send one event at a time with the location ID, event type and visit reference. A completion also needs the contact and opt-in IDs. Never use an open webhook or accept a customer-supplied location mapping.
+4. Keep `autoConfirm` false for the first run. Inspect **Preview visit**. Check the consent, destination, message, sender and cost. Only after an owner has approved the mapping and limits, set `autoConfirm` to true for that workflow. Test with a consenting contact.
+5. Forward cancellations, no-shows and reschedules with the original reference. Check the journal before retrying. If you edit the location, review the new settings before updating the pinned revision in n8n.
+
 ## Human takeover and handback
 
 The **Human** filter includes both conversations without an AI agent and conversations your team has taken over. Check the badge at the top of the thread to tell them apart.
