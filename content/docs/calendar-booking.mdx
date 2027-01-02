@@ -165,8 +165,10 @@ external MCP client is not required. Their definitions are part of the
 ## During a conversation
 
 1. The AI agent checks local civil dates in an IANA timezone against your
-   calendar and rules. It receives up to five offers with local time, timezone,
-   current server time, exact searched bounds and a three-minute expiry.
+   calendar and rules. It receives up to five offers, each with its start and end
+   on your calendar's clock, the calendar's timezone and a three-minute expiry,
+   plus the current server time. See
+   [Which clock an offer uses](#which-clock-an-offer-uses).
    Unclear or past dates/times require clarification. A failed or incomplete
    search does not mean there are no free times. The result also identifies
    required caller details and whether the caller receives a confirmation email.
@@ -220,6 +222,38 @@ connections to the same destination. Google Calendar's free/busy check and event
 insertion cannot prevent an unrelated external application from writing between
 those requests.
 
+### Which clock an offer uses
+
+The times in an offer are always on your calendar's clock, the same clock as the
+read-back and the booking.
+
+- The caller can ask in another timezone. The search uses the caller's dates and
+  times, and the offers come back in your calendar's time.
+- The AI agent is instructed to say whose time it is when the two differ. The
+  read-back gives the day and time without a timezone name.
+
+For example, your calendar is in New York and a caller in Dubai asks for half
+past midnight on Tuesday:
+
+> **Agent:** That is Monday at 3:30 PM, New York time. Does that work?\
+> **Caller:** Yes, I'm Alex.\
+> **Agent:** Alex, an appointment, Monday, January 7, 3:30 PM. Shall I book it?\
+> **Caller:** Yes.
+
+The same fields come back from
+`POST /v1/sms-conversations/{conversation_id}/tool-reads`:
+
+| Field | Meaning |
+| --- | --- |
+| `local_start`, `local_end` | The offer's start and end on your calendar's clock, with the UTC offset |
+| `calendar_timezone` | The timezone of `local_start` and `local_end` |
+| `timezone`, `local_now` | On a successful search, the timezone used to interpret the requested dates, and the current time there |
+
+On a successful search, `timezone` identifies the zone used to interpret the
+requested dates. Each offer's `calendar_timezone` identifies the zone of its
+`local_start` and `local_end`. The exact searched bounds are returned only when a
+search has no offers. An offer has no `start_utc`, `end_utc` or `timezone` field.
+
 ### Availability tool arguments
 
 `calendar_check_availability` accepts one structured range:
@@ -246,7 +280,7 @@ widen or retry a refused range.
 
 Successful results include `returned_count` (at most five) and `has_more`.
 `complete: true` means the provider search finished; the offer list can still
-omit later times when `has_more: true`. The fixed `offer_guidance` in the result
+omit later times when `has_more: true`. The `offer_guidance` in the result
 reminds the agent to search a caller's exact time with paired clock bounds
 before saying it is unavailable. That narrower query uses the normal search
 budget and replaces previous offers; Skysay does not retry automatically.
