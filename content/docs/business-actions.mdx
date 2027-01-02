@@ -315,6 +315,28 @@ This provides action confirmation, not an autonomous AI SMS chat agent. Reads
 use `POST /v1/sms-conversations/{conversation_id}/tool-reads`. See the
 [REST reference](/docs/api-reference) for exact fields and scopes.
 
+## A call-back without a time
+
+An AI agent that is set up to ask for the time of a call-back is told to ask when
+the time is missing. If the person's answer has no usable time, such as “a bit
+later”, the request can go on without one. The read-back then says that the time
+was not given, and a yes to it saves the request without a time:
+
+> **Caller:** This is Anna, a claw trim for my cat. Please call me back on Monday.\
+> **Agent:** What time suits you?\
+> **Caller:** A bit later.\
+> **Agent:** Anna, a claw trim, Monday, January 18, time not given. Do you confirm?\
+> **Caller:** Yes.
+
+- Vague words are never saved as the time. The saved request has no time.
+- The yes must still be valid when the request is saved, and the other checks on
+  the request must pass. Otherwise it is not saved.
+- The same holds for a request prepared in an SMS conversation through the API.
+- If your system sends that SMS request again with a new `idempotency_key` and the
+  same vague words, it gets an error and nothing further is saved. The error text
+  may read as if nothing was saved at all; it refers to the repeated request. The
+  request saved before stays saved. The same key returns the saved result.
+
 ## More than one call-back request
 
 Every request to be called back that a caller confirms in a call is kept. Each
